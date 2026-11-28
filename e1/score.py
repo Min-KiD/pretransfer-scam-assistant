@@ -13,6 +13,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from e1.extract import extract
+from core.prices import PRICES  # noqa: F401  (used below; experiment scripts also import it from here)
 from e1.scenarios import NORMALIZERS, amount_value
 
 TYPES = ("account", "phone", "link", "amount")
@@ -20,10 +21,6 @@ TYPE_VI = {"account": "Số TK", "phone": "SĐT", "link": "Link", "amount": "S�
 VARIANTS = ("orig", "dark", "crop", "jpeg40", "half", "blur")
 VARIANT_VI = {"orig": "gốc", "dark": "tối", "crop": "cắt mép trên", "jpeg40": "JPEG q40", "half": "thu nhỏ 50%",
               "blur": "mờ nhẹ"}
-# USD per 1M tokens (input, output incl. thinking), read 2026-11-20 from aistudio.google.com/docs/latest-model
-# and ai.google.dev/gemini-api/docs/pricing. Intro prices: 3.8-flash until 2026-12-31 (then 1.50/7.50),
-# 4-carbon until 2026-11-30 (then 4.00/20.00 from 2026-12-01).
-PRICES = {"gemini-3.5-flash-lite": (0.30, 2.50), "gemini-3.8-flash": (0.75, 3.75), "gemini-4-carbon": (2.00, 10.00)}
 VLM_KEYS = {"account": "accounts", "phone": "phones", "link": "links", "amount": "amounts"}
 
 

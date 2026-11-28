@@ -8,7 +8,7 @@ e1.vlm.SCHEMA JSON. Runs on the server in .venv-e4 (torch, transformers 5, peft)
 
 --base is a HF repo id (resolved offline with e1.open_models.snapshot) or a local snapshot dir.
 
-Every example is exactly what phase-A J mode sends to `vllm serve` (e1.e4_run -> core.llm._generate_openai, provider
+Every example is exactly what phase-A J mode sends to `vllm serve` (e1.e4_run -> core.llm.generate, provider
 "local"): no system message, one user turn whose content is [image, text], text = e1.vlm.PROMPT, rendered by the
 model's own chat template with add_generation_prompt=True and enable_thinking=False; the image goes through the HF
 processor with size.longest_edge = max_pixels (what vLLM does with --mm-processor-kwargs {"max_pixels": ...}).
