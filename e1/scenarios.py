@@ -9,6 +9,9 @@ import random
 import re
 from dataclasses import dataclass, field
 
+# the product's string normalisation, so the scorers compare strings exactly as the app does
+from core.reader import NORMALIZERS, norm_amount, norm_digits, norm_link, norm_phone  # noqa: F401
+
 TYPES = ("account", "phone", "link", "amount")
 
 SCENARIOS = {
@@ -130,34 +133,6 @@ class Target:
     extra: dict = field(default_factory=dict)
 
 
-def norm_digits(s: str) -> str:
-    return re.sub(r"\D", "", s)
-
-
-def norm_phone(s: str) -> str:
-    d = norm_digits(s)
-    if d.startswith("84") and len(d) == 11:
-        d = "0" + d[2:]
-    return d
-
-
-def norm_link(s: str) -> str:
-    s = s.strip().rstrip(".,;:!?)")
-    s = re.sub(r"\s+", "", s)
-    s = re.sub(r"^(https?://)", "", s, flags=re.I)
-    s = re.sub(r"^www\.", "", s, flags=re.I)
-    host, sep, path = s.partition("/")
-    return host.lower() + sep + path.rstrip("/")
-
-
-def norm_amount(s: str) -> str:
-    s = re.sub(r"\s+", "", s.strip()).lower()
-    s = re.sub(r"(?<=\d)[.,](?=\d{3}(\D|$))", "", s)  # thousands separators only
-    s = s.replace("vnđ", "vnd").replace("đồng", "đ")
-    return s
-
-
-NORMALIZERS = {"account": norm_digits, "phone": norm_phone, "link": norm_link, "amount": norm_amount}
 
 
 def amount_value(s: str) -> int | None:

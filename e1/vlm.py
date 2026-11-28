@@ -36,6 +36,8 @@ def set_items(d: Path, s: str):
             items.append({"image_id": g.stem, "variant": v, "path": f"images/{img.name}"})
     return items
 
+# Frozen for the E1-E4 experiments (open models were trained on this exact schema and PROMPT). The app's reader
+# is core/reader.py: READER_PROMPT and ScreenshotReading reproduce these plus the story fields.
 SCHEMA = {
     "type": "object",
     "properties": {

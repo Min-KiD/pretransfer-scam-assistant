@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from dataclasses import asdict
 
-from . import dialog, vision
+from . import dialog, reader
 from .infer import MAX_QUESTIONS, choose_field, conclude, posterior, should_stop
 from .scenarios import Scenario
 from .lookup import ten_khop_tu_xung as name_match
@@ -118,7 +118,7 @@ def add_image(state: dict, image: bytes) -> dict:
     """Read a chat screenshot into the table. Values the user already told us win; if the image says otherwise,
     mau_thuan_loi_ke_va_anh = co. An account in the image one character off the account being paid goes to khong_chac
     (an E1 finding: that is usually a misread, not a contradiction) and triggers the one confirmation question."""
-    fields, strings, unsure, results = vision.read_image(image)
+    fields, strings, unsure, results = reader.read_screenshot(image)
     for r in results:
         _log_call(state, "doc_anh", r)
     state["co_anh"] = True
@@ -140,7 +140,7 @@ def add_image(state: dict, image: bytes) -> dict:
     paying = state.get("so_tk")
     accs = strings["account"]
     if paying and accs and paying not in accs:
-        near = [a for a in accs if vision.one_char_off(a, paying)]
+        near = [a for a in accs if reader.one_char_off(a, paying)]
         if near:
             t["khong_chac"] = sorted(set(t["khong_chac"]) | {"chuoi:account"})
             state["confirm"] = (f"Số tài khoản trong ảnh mình đọc là {near[0]}, lệch một ký tự so với số bạn đang nhập "
