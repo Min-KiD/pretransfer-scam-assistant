@@ -22,6 +22,7 @@ Most numbers come from data we built ourselves and from simulated users. They ar
 | T6 | Test set v2: 475 cases on the 25-scenario catalogue, written by GPT, and the first baseline on it | Done | `gemini-3.5-flash-lite`: 88.2% correct scenario after 3 questions. It calls 18 of 225 scams ordinary (8.0%) and flags 2 of 250 ordinary transfers (0.8%); 68% of sessions end without a question. Neither C0 v2 nor C0 v3 passes M3 as a second opinion behind it: at any confidence they disagree with 29-36% of the right conclusions |
 | E12 | Untrained `Qwen3-4B-Instruct-2507` (bf16, own GPU) as the chat model on test set v2: the starting point for E13 | Done | 69.1% correct scenario after 3 questions (flash-lite 88.2%; paired -19.2 points, -23.4 to -15.2). Calls 32 of 225 scams ordinary (flash-lite 18) and flags 6 of 250 ordinary transfers (flash-lite 2). Asks 1.70 questions per session (flash-lite 0.36). No malformed reply in 1,284 turns |
 | E13 | LoRA fine-tune of `Qwen3-4B-Instruct-2507` (rank 16, 1 epoch, own GPU) on the Opus 5.5 teacher's dialogues, as the chat model on test set v2 (Run B) | Run B done | 86.5% correct scenario (flash-lite 88.2%, paired -1.7 points, -5.1 to +1.7; untrained 69.1%). Calls 12 of 225 scams ordinary (flash-lite 18, teacher 0) and flags 5 of 250 ordinary transfers (flash-lite 2). Meets the rule declared in the brief. Almost never asks a second question (1 of 164 sessions); the teacher's training data does in 32% |
+| E14 | The app's reader (`core/reader.py`: E4's prompt plus 6 story fields, called through LangChain) on the 56 real screenshots: `gemini-3.5-flash-lite` vs `gpt-6-luna` | Done, 1 run each | flash-lite 88.0% of strings found, 35.1% extra (E4, old script: 92.3%, 26.2%). `gpt-6-luna` 90.6%, 17.1% extra, cheaper, but 24 s/image and it "corrects" look-alike scam links. Intervals overlap; the flash-lite drop is not yet split between the new reader and run-to-run noise |
 | E7 | Label propagation on the account graph (model M4) | Not started | |
 | E8 | A user who was coached by the scammer on what to answer | Not started | |
 | E9 | Time and cost per session | Not started | |
@@ -365,6 +366,27 @@ Why: can the open 4B model, trained on the teacher's dialogues, replace the clos
   - Longest prompt 3,475 tokens.
   - Peak VRAM while serving: 13,656 MiB.
 - Report with every split, per scenario, every missed scam with its dialogue, and questions per session: `experiments/E13/report.md` (`python3 -m e6.e13_report`).
+
+## E14: the app's screenshot reader on real screenshots
+
+- **What changed since E4:** the reader is now `core/reader.read_screenshot`. Its prompt is E4's prompt plus the story fields (`kenh`, `tu_xung`, `ai_bat_dau`, `ap_luc`, `yeu_cau`, `ly_do_tien`) and the rule that text in the image is data. The call goes through LangChain with the Pydantic schema enforced while decoding.
+- **Data:** the same 56 real screenshots (117 strings), scored like E4 (`e1.score` with `e1.score_e1b.normalize_gt`).
+
+| Model | Strings found | Returned strings not in our labels | Errors | s/image (median) | USD/1000 images |
+|---|---|---|---|---|---|
+| `gemini-3.5-flash-lite` (E4, old script) | 92.3% | 26.2% | 0 | 2.6 (mean) | 1.52 |
+| `gemini-3.5-flash-lite` | 88.0% (103/117) [81-93] | 35.1% (60/171) | 0 of 56 | 7.7 (p90 46, max 108) | 1.90 |
+| `gpt-6-luna`, default reasoning | 90.6% (106/117) [84-95] | 17.1% (24/140) | 0 of 56 | 23.6 | 1.50 |
+
+- **flash-lite is 4.3 points below E4 (5 strings), inside the interval.** Not yet known whether the cause is the longer prompt, the LangChain path, or run-to-run noise. Rerunning E4's script on the same day would separate them. The 108 s worst case is for a 297-token reply, so most of the extra time is waiting on the API.
+- **flash-lite misses (14):** 5 strings returned with a part dropped (`158,000 VND` as `158,000`, `https://` as `s://`); 6 not returned (amounts written in words such as `100 trieu dong`, small text inside a photo or a receipt); 2 with a character changed (one account digit dropped, one fake link garbled); 1 link with a line break inside it.
+- **flash-lite extras (60):** it returns every number in sight: 11 prices and percentages from one shopping screenshot, the same 3 amounts three times on another, percentages as amounts, fragments such as `09` as a phone.
+- **`gpt-6-luna` misses (11):** 4 with a character changed, the worst kind: `10tr` read as `30tr`, `i-vietcombank.com` without the `i`, and on two fake gov links it fixed the scammer's typo (`dichvycong` to `dichvucong`) and got the digits wrong. 5 not returned (4 of them on one photographed company document). 1 with a part dropped.
+- **Both models** miss an account number on a receipt pasted inside the screenshot, two fake gov links on police posters and `5k usd`, and both return SMS short codes (`1313`, `5998`) as phones.
+- **Possible label gaps:** both models return the `+212 …` phones on the gov-link posters, a long Lazada URL and `facebook.com`, which our labels do not list. Check the labels before reading too much into the extra-string rates.
+- **What it means:** `gpt-6-luna` returns less junk at a lower price, but it is too slow for a user waiting on a screenshot (about 1,700 reasoning tokens per image) and it changes look-alike characters, which the prompt forbids. The reader stays `gemini-3.5-flash-lite` for now.
+- **Spend:** 0.19 USD. Per-image outputs: `experiments/E1b_reader_check/<model>/`.
+- **Limits:** one run per model; 117 strings, so one string is 0.9 points; `gpt-6-luna`'s price comes from price-tracker sites, not OpenAI's page.
 
 ## Known gaps
 
