@@ -3,7 +3,8 @@
 Gemini: read 2026-11-20 from aistudio.google.com/docs/latest-model and ai.google.dev/gemini-api/docs/pricing. Intro
 prices: 3.8-flash until 2026-12-31 (then 1.50/7.50), 4-carbon until 2026-11-30 (then 4.00/20.00 from 2026-12-01).
 Others: official price pages, the mid-tier model of each vendor (read 2026-11-22); claude-haiku-5-5 for prompts up to
-100,000 tokens (read 2026-11-23; longer prompts cost more, ours are far shorter). Open models on our GPU are not listed
+100,000 tokens (read 2026-11-23; longer prompts cost more, ours are far shorter). gpt-6-luna: price-tracker sites,
+read 2026-11-29 (all agree; the official page was not checked). Open models on our GPU are not listed
 (cost 0).
 """
 PRICES = {
@@ -11,6 +12,7 @@ PRICES = {
     "gemini-3.8-flash": (0.75, 3.75),
     "gemini-4-carbon": (2.00, 10.00),
     "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6-luna": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-haiku-5-5": (0.10, 0.50),
 }
