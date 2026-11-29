@@ -18,9 +18,10 @@ import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from core import llm, session
+from core import llm
 from core.chat import CHUA_DU, FREE_PROMPT, INSTRUCTION_ASK, INSTRUCTION_LAST, history_text  # noqa: F401
 from core.chat import account_line as _account_line
+from sim import entropy_session as session
 from core.scenarios import ROOT, load
 from sim.cases import CASE_DIR, PER_SCENARIO, PERSONAS, story_text
 

@@ -4,7 +4,7 @@ import importlib
 import pytest
 from fastapi.testclient import TestClient
 
-from core import dialog, llm
+from core import chat, dialog, llm
 
 
 def fake(text="", output=None):
@@ -19,12 +19,21 @@ SHIP = [{"truong": "tu_xung", "gia_tri": ["shipper"], "trich": "shipper"},
         {"truong": "ly_do_tien", "gia_tri": ["khac_phuc_loi"], "trich": "đơn lỗi"}]
 
 
+def ask_next(history, scen, account, asked, reading=None, model=None):
+    """Stub chat model: a shipper story is gia_shipper at once; otherwise it keeps asking, and says chua_du at the end."""
+    said = " ".join(m["text"] for m in history if m["role"] == "user")
+    du_doan, q = ("gia_shipper", "") if "shipper" in said else (chat.CHUA_DU, f"hỏi {asked + 1}?")
+    r = fake()
+    r.parsed = chat.ChatTurn(du_doan=du_doan, cau_hoi=q)
+    return r
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_DB", str(tmp_path / "t.sqlite"))
     monkeypatch.setattr(dialog, "dien_bang",
                         lambda text, f, h: (dialog.clean_fills(SHIP if "shipper" in text else []), fake(), 0))
-    monkeypatch.setattr(dialog, "viet_cau_hoi", lambda f, t, h, co_anh=False: fake(f"hỏi {f}?"))
+    monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table: fake(f"kết luận {c.muc}"))
     import app.db
     import app.main
@@ -46,7 +55,7 @@ def test_transfer_check_by_label(client):
 def test_report_turns_label_and_staff_confirms_and_removes(client):
     acc = "000123450004"  # moi, ca_nhan
     s = client.post("/sessions", json={"so_tk": acc, "so_tien": 30000}).json()
-    assert s["kind"] == "cau_hoi" and s["vi_sao"]["truong"] and s["phan_phoi"]
+    assert s["kind"] == "cau_hoi" and s["vi_sao"] == {"du_doan": chat.CHUA_DU, "ten": "chưa đủ căn cứ"}
     assert client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "dung_lai"}).status_code == 409
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()
     assert t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua" and t["ket_luan"]["top"] == "gia_shipper"
