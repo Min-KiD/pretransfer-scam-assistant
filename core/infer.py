@@ -101,6 +101,10 @@ def should_stop(post: dict[str, float], n_asked: int) -> bool:
     return max(post.values()) >= STOP_TOP or n_asked >= MAX_QUESTIONS
 
 
+GENERIC_CHECKS = ("Gọi lại cho người hoặc tổ chức qua số in trên thẻ, website chính thức, không dùng số họ đưa",
+                  "Hỏi một người thân trước khi chuyển")
+
+
 @dataclass
 class Conclusion:
     muc: str  # giong_chieu_lua | giong_binh_thuong | chua_du_can_cu
@@ -131,9 +135,8 @@ def conclude(table: dict, scen: dict[str, Scenario], asked: list[str] | None = N
     if p < DECIDE_TOP:
         _, gains = choose_field(table, asked or [], scen, post)
         missing = sorted(gains, key=gains.get, reverse=True)[:3]
-        generic = ["Gọi lại cho người hoặc tổ chức qua số in trên thẻ, website chính thức, không dùng số họ đưa",
-                   "Hỏi một người thân trước khi chuyển"]
-        return Conclusion("chua_du_can_cu", top, p, dist, [], generic, evidence(table, top, second, scen), missing)
+        return Conclusion("chua_du_can_cu", top, p, dist, [], list(GENERIC_CHECKS), evidence(table, top, second, scen),
+                          missing)
     s = scen[top]
     muc = "giong_chieu_lua" if s.nhom == "lua_dao" else "giong_binh_thuong"
     return Conclusion(muc, top, p, dist, list(s.dau_hieu), list(s.viec_can_kiem_tra), evidence(table, top, second, scen))
