@@ -41,8 +41,7 @@ def build_prompt(case: dict, history: list, asked: int, scen=None) -> tuple[str,
     scen = scen or SCEN
     catalog = "\n".join(f"- {s.id}: {s.ten} - {s.mo_ta}" for s in scen.values())
     last = asked >= R.K
-    instr = ("Đã hết lượt hỏi: chỉ đưa ra du_doan, cau_hoi để rỗng." if last else
-             "Nếu đã đủ chắc thì dừng (cau_hoi rỗng), nếu chưa thì hỏi một câu giúp phân biệt các kịch bản.")
+    instr = R.INSTRUCTION_LAST if last else R.INSTRUCTION_ASK
     prompt = R.FREE_PROMPT.format(catalog=catalog, chua_du=R.CHUA_DU, account=R.account_line(case), asked=asked,
                                   instruction=instr, history=R.history_text(history), image_block="")
     return prompt, R.free_schema(list(scen))
