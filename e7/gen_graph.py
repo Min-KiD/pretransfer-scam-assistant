@@ -782,12 +782,66 @@ def save_dataset(data: dict[str, Any], out_dir: Path) -> Path:
     return mp
 
 
+def staff_outcome(
+    account: dict[str, Any],
+    day: int,
+    preset: dict[str, Any] | GenPreset,
+    seed: int,
+    n_prior_reviews: int = 0,
+    observed_correct_override: int | None = None,
+) -> tuple[str, int]:
+    """Deterministic staff review outcome for replaying alternative queue orders.
+
+    Uses only `account`'s true status on `day` plus a deterministic hash of
+    `(seed, so_tk, n_prior_reviews)` so the same account meets the same staff
+    mistake regardless of queue order.
+    Returns `(label, gt_staff_correct)` where label is `da_xac_nhan` or `verified_normal`.
+    """
+    p = asdict(preset) if isinstance(preset, GenPreset) else preset
+    wrong_red = float(p.get("staff_wrong_red_prob", 0.03))
+    wrong_clear = float(p.get("staff_wrong_clear_prob", 0.08))
+
+    is_scam_now = bool(account.get("gt_is_scam", 0))
+    if is_scam_now and account.get("gt_role") == "hijacked_account":
+        hday = account.get("gt_hijack_day", account.get("hijack_day"))
+        if hday is not None and day < int(hday):
+            is_scam_now = False
+
+    if observed_correct_override is not None:
+        correct = int(bool(observed_correct_override))
+    else:
+        key = f"{seed}|{account['so_tk']}|{n_prior_reviews}".encode("utf-8")
+        u = int.from_bytes(hashlib.blake2b(key, digest_size=8).digest(), "big") / float(1 << 64)
+        err_prob = wrong_clear if is_scam_now else wrong_red
+        correct = 0 if u < err_prob else 1
+
+    if is_scam_now:
+        label = "da_xac_nhan" if correct else "verified_normal"
+    else:
+        label = "verified_normal" if correct else "da_xac_nhan"
+    return label, correct
+
+
 def load_dataset(data_dir: Path) -> dict[str, Any]:
     manifest = json.loads((data_dir / "graph_manifest.json").read_text(encoding="utf-8"))
-    out = {"manifest": manifest, "preset": manifest["preset"], "seed": manifest["seed"], "summary": manifest["summary"]}
+    out: dict[str, Any] = {
+        "manifest": manifest,
+        "schema_version": manifest.get("schema_version", "e7-synth-v1"),
+        "preset": manifest["preset"],
+        "seed": manifest["seed"],
+        "summary": manifest["summary"],
+    }
     for name in ("accounts", "entities", "reports", "label_events"):
         with (data_dir / f"{name}.jsonl").open("r", encoding="utf-8") as f:
             out[name] = [json.loads(line) for line in f if line.strip()]
+    pub_path = data_dir / "public_entities.json"
+    out["public_entities"] = json.loads(pub_path.read_text(encoding="utf-8")) if pub_path.exists() else []
+    cal_path = data_dir / "staff_calendar.jsonl"
+    if cal_path.exists():
+        with cal_path.open("r", encoding="utf-8") as f:
+            out["staff_calendar"] = [json.loads(line) for line in f if line.strip()]
+    else:
+        out["staff_calendar"] = []
     return out
 
 

@@ -30,6 +30,9 @@ def normalise_phone(raw: str) -> str:
     digits = "".join(ch for ch in str(raw) if ch.isdigit())
     if digits.startswith("84") and len(digits) >= 10:
         digits = "0" + digits[2:]
+    # Reject junk short numbers (e.g. years "2026", short codes "113") while keeping 8-digit 1800/1900 hotlines
+    if len(digits) < 8 or len(digits) > 12:
+        return ""
     return digits
 
 
@@ -38,7 +41,11 @@ def normalise_domain(raw: str) -> str:
     for prefix in ("https://", "http://"):
         if s.startswith(prefix):
             s = s[len(prefix):]
-    return s.split("/", 1)[0].split("?", 1)[0].removeprefix("www.")
+    host = s.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0].split(":", 1)[0]
+    host = host.strip(".").removeprefix("www.")
+    if "." not in host or len(host) < 4:
+        return ""
+    return host
 
 
 def mask_entity(entity_type: str, value: str) -> str:
@@ -129,15 +136,55 @@ def _edge_bucket(entity_type: str, degree: int) -> str:
     return f"{entity_type}_{'rare' if degree <= 5 else 'mid'}"
 
 
+def normalise_public_entities(
+    raw: set[tuple[str, str]] | list[dict[str, Any]] | None,
+) -> set[tuple[str, str]]:
+    """Normalise public entity entries from either `public_entities.json` dicts or `(type, value)` tuples."""
+    if not raw:
+        return set()
+    out: set[tuple[str, str]] = set()
+    for item in raw:
+        if isinstance(item, dict):
+            et, val = str(item.get("type", "")), str(item.get("value", ""))
+        else:
+            et, val = str(item[0]), str(item[1])
+        if et == "phone":
+            nval = normalise_phone(val)
+        elif et == "domain":
+            nval = normalise_domain(val)
+        else:
+            nval = val.strip().lower()
+        if nval:
+            out.add((et, nval))
+    return out
+
+
+def _is_known_public_entity(
+    ek: tuple[str, str],
+    pub_set: set[tuple[str, str]],
+    pub_domains: tuple[str, ...],
+) -> bool:
+    """Match exact public phone/domain OR subdomain of a known public domain (e.g. m.shopee.vn -> shopee.vn)."""
+    if ek in pub_set:
+        return True
+    if ek[0] == "domain" and pub_domains:
+        val = ek[1]
+        return any(val.endswith("." + pd) for pd in pub_domains)
+    return False
+
+
 def build_bipartite_graph(
     accounts: list[dict[str, Any]],
     reports: list[dict[str, Any]],
     *,
     cutoff_ts: float | None = None,
     config: GraphRiskConfig | None = None,
+    public_entities: set[tuple[str, str]] | list[dict[str, Any]] | None = None,
 ) -> BipartiteGraph:
     """Build a temporally filtered Account <-> Phone/Domain bipartite graph and hub-penalised W."""
     cfg = config or GraphRiskConfig()
+    pub_set = normalise_public_entities(public_entities)
+    pub_domains = tuple(sorted(v for et, v in pub_set if et == "domain"))
 
     acc_meta: dict[str, dict[str, Any]] = {}
     for a in accounts:
@@ -207,6 +254,15 @@ def build_bipartite_graph(
     for ek in entity_keys:
         deg = entity_degree[ek]
         etype, val = ek
+        if _is_known_public_entity(ek, pub_set, pub_domains):
+            filtered_hubs.append({
+                "entity_type": etype,
+                "value": val,
+                "value_masked": mask_entity(etype, val),
+                "degree": deg,
+                "reason": "known_public_entity",
+            })
+            continue
         if deg > cfg.hub_degree_cap:
             filtered_hubs.append({
                 "entity_type": etype,
@@ -305,23 +361,34 @@ def personalized_pagerank(
     W: sparse.csr_matrix,
     positive_idx: list[int] | np.ndarray,
     *,
+    blocked_idx: list[int] | np.ndarray | None = None,
     alpha: float = 0.70,
     max_iter: int = 80,
     tol: float = 1e-7,
 ) -> np.ndarray:
-    """Absorbing-seed fading-ink PPR (expected discounted hitting probability E[alpha^tau])."""
+    """Absorbing-seed fading-ink PPR (expected discounted hitting probability E[alpha^tau]).
+
+    If `blocked_idx` (e.g. `verified_normal`) is provided, those nodes act as absorbing 0-sinks:
+    risk never spreads through them and they remain 0.0 without injecting -1.0 into neighbors.
+    """
     n = W.shape[0]
     if n == 0 or len(positive_idx) == 0:
         return np.zeros(n, dtype=np.float64)
     P = _row_normalise(W)
     seed_mask = np.zeros(n, dtype=bool)
     seed_mask[np.asarray(positive_idx, dtype=int)] = True
+    blocked_mask = np.zeros(n, dtype=bool)
+    if blocked_idx is not None and len(blocked_idx) > 0:
+        blocked_mask[np.asarray(blocked_idx, dtype=int)] = True
+        blocked_mask &= ~seed_mask
 
     f = np.zeros(n, dtype=np.float64)
     f[seed_mask] = 1.0
     for _ in range(max_iter):
         f_next = alpha * (P @ f)
         f_next[seed_mask] = 1.0
+        if np.any(blocked_mask):
+            f_next[blocked_mask] = 0.0
         if np.max(np.abs(f_next - f)) < tol:
             f = f_next
             break
@@ -334,6 +401,7 @@ def label_spreading(
     positive_idx: list[int] | np.ndarray,
     *,
     negative_idx: list[int] | np.ndarray | None = None,
+    neg_weight: float = -1.0,
     weak_idx: list[int] | np.ndarray | None = None,
     weak_weight: float = 0.20,
     alpha: float = 0.65,
@@ -345,13 +413,13 @@ def label_spreading(
     if n == 0 or (len(positive_idx) == 0 and not weak_idx):
         return np.zeros(n, dtype=np.float64)
     S = sym_normalise(W)
-    has_neg = negative_idx is not None and len(negative_idx) > 0
+    has_neg = negative_idx is not None and len(negative_idx) > 0 and neg_weight < 0.0
 
     y = np.zeros(n, dtype=np.float64)
     if weak_idx is not None and len(weak_idx) > 0 and weak_weight != 0.0:
         y[np.asarray(weak_idx, dtype=int)] = float(weak_weight)
     if has_neg:
-        y[np.asarray(negative_idx, dtype=int)] = -1.0
+        y[np.asarray(negative_idx, dtype=int)] = float(neg_weight)
     if len(positive_idx) > 0:
         y[np.asarray(positive_idx, dtype=int)] = 1.0
 
@@ -414,6 +482,7 @@ def typed_linbp(
     positive_idx: list[int] | np.ndarray,
     *,
     negative_idx: list[int] | np.ndarray | None = None,
+    neg_weight: float = -1.0,
     weak_idx: list[int] | np.ndarray | None = None,
     h_by_type: dict[str, float] | None = None,
     weak_prior: float = 0.15,
@@ -448,11 +517,12 @@ def typed_linbp(
     if inf_norm_bound > 0.85:
         M = M * (0.85 / inf_norm_bound)
 
+    has_neg = negative_idx is not None and len(negative_idx) > 0 and neg_weight < 0.0
     e = np.zeros(n, dtype=np.float64)
     if weak_idx is not None and len(weak_idx) > 0 and weak_prior != 0.0:
         e[np.asarray(weak_idx, dtype=int)] = float(weak_prior)
-    if negative_idx is not None and len(negative_idx) > 0:
-        e[np.asarray(negative_idx, dtype=int)] = -1.0
+    if has_neg:
+        e[np.asarray(negative_idx, dtype=int)] = float(neg_weight)
     if len(positive_idx) > 0:
         e[np.asarray(positive_idx, dtype=int)] = 1.0
 
@@ -464,7 +534,6 @@ def typed_linbp(
             break
         b = b_next
 
-    has_neg = negative_idx is not None and len(negative_idx) > 0
     if has_neg:
         return 1.0 / (1.0 + np.exp(-np.clip(2.0 * b, -20.0, 20.0)))
     pos_b = np.maximum(b, 0.0)
@@ -476,11 +545,13 @@ def find_evidence_paths(
     graph: BipartiteGraph,
     confirmed_scam_ids: set[str],
     *,
+    blocked_ids: set[str] | None = None,
     max_hops: int = 3,
     top_k: int = 2,
 ) -> dict[str, list[dict[str, Any]]]:
     """Multi-source Dijkstra over the hub-filtered bipartite graph (`Account <-> Entity`)."""
     seeds = sorted(s for s in (normalise_account(x) for x in confirmed_scam_ids) if s in graph.account_index)
+    blocked = {normalise_account(x) for x in (blocked_ids or set())} - set(seeds)
     if not seeds or not graph.kept_entities:
         return {}
 
@@ -499,6 +570,8 @@ def find_evidence_paths(
 
     while pq:
         cost, hops, acc, seed_id, via = heapq.heappop(pq)
+        if hops > 0 and acc in blocked:
+            continue
         sig = (seed_id, tuple((et, val) for et, val, _ in via))
         if acc in found and len(found[acc]) >= top_k:
             continue
@@ -544,7 +617,7 @@ def find_evidence_paths(
             next_cost = cost + step_cost
             etype, val = ek
             for nbr in graph.ent_to_acc.get(ek, {}):
-                if nbr == acc or nbr == seed_id:
+                if nbr == acc or nbr == seed_id or nbr in blocked:
                     continue
                 if nbr in found and len(found[nbr]) >= top_k:
                     continue
@@ -696,13 +769,17 @@ def score_account_graph(
     verified_normal_ids: set[str] | None = None,
     *,
     weak_reported_ids: set[str] | None = None,
+    public_entities: set[tuple[str, str]] | list[dict[str, Any]] | None = None,
     method: str = "ppr",
     cutoff_ts: float | None = None,
     config: GraphRiskConfig | None = None,
+    prebuilt_graph: BipartiteGraph | None = None,
 ) -> GraphRiskResult:
     """Pure read-only entry point returning scores, statuses, evidence trails, and clean clusters."""
     cfg = config or GraphRiskConfig()
-    graph = build_bipartite_graph(accounts, reports, cutoff_ts=cutoff_ts, config=cfg)
+    graph = prebuilt_graph if prebuilt_graph is not None else build_bipartite_graph(
+        accounts, reports, cutoff_ts=cutoff_ts, config=cfg, public_entities=public_entities,
+    )
 
     pos_set = {normalise_account(x) for x in confirmed_scam_ids}
     pos_idx = [graph.account_index[s] for s in sorted(pos_set) if s in graph.account_index]
@@ -714,7 +791,7 @@ def score_account_graph(
     weak_idx = [graph.account_index[s] for s in sorted(weak_set) if s in graph.account_index]
 
     if method == "ppr":
-        raw_scores = personalized_pagerank(graph.W, pos_idx, alpha=cfg.ppr_alpha)
+        raw_scores = personalized_pagerank(graph.W, pos_idx, blocked_idx=neg_idx or None, alpha=cfg.ppr_alpha)
     elif method == "label_spreading":
         raw_scores = label_spreading(
             graph.W, pos_idx, negative_idx=neg_idx or None,
@@ -730,7 +807,7 @@ def score_account_graph(
     else:
         raise ValueError(f"Unknown method: {method}")
 
-    evidence = find_evidence_paths(graph, pos_set, max_hops=cfg.max_hops, top_k=2)
+    evidence = find_evidence_paths(graph, pos_set, blocked_ids=neg_set, max_hops=cfg.max_hops, top_k=2)
     row_support = np.asarray(graph.W.sum(axis=1)).ravel()
 
     account_scores: dict[str, dict[str, Any]] = {}

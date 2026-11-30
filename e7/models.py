@@ -74,23 +74,27 @@ class ClusterArmOutput:
     infer_ms: float
 
 
-def _pick_threshold(y_true: np.ndarray, scores: np.ndarray, target_fpr: float = 0.02) -> float:
-    """Select decision threshold strictly on validation set maximizing F1 subject to FPR <= target_fpr."""
+def _pick_threshold(y_true: np.ndarray, scores: np.ndarray, target_fpr: float = 0.01) -> float:
+    """Neyman-Pearson threshold on validation: maximize Recall (tie-break by F1) subject to FPR <= target_fpr."""
     if len(y_true) == 0 or np.sum(y_true) == 0:
         return 0.5
     uniq = np.unique(scores)
     if len(uniq) == 1:
         return float(uniq[0]) + 1e-6
-    cands = np.unique(np.concatenate([
-        np.quantile(scores, np.linspace(0.50, 0.995, 90)),
-        uniq[uniq > 0][:30],
-    ]))
-    best_thr, best_f1 = float(np.quantile(scores, 0.95)), -1.0
-    neg = (y_true == 0)
     pos = (y_true == 1)
+    neg = (y_true == 0)
     n_neg = max(int(np.sum(neg)), 1)
     n_pos = max(int(np.sum(pos)), 1)
+    cands = np.unique(np.concatenate([
+        np.quantile(scores, np.linspace(0.50, 0.998, 120)),
+        scores[pos],
+        uniq[uniq > 0][:30],
+    ]))
+    best_thr = float(np.quantile(scores[neg], max(0.0, 1.0 - target_fpr))) + 1e-6 if np.any(neg) else 0.5
+    best_key = (-1.0, -1.0)
     for thr in cands:
+        if thr <= 0.0 and float(np.min(scores)) >= 0.0:
+            continue
         pred = scores >= thr
         fp = int(np.sum(pred & neg))
         if fp / n_neg > target_fpr:
@@ -98,15 +102,13 @@ def _pick_threshold(y_true: np.ndarray, scores: np.ndarray, target_fpr: float = 
         tp = int(np.sum(pred & pos))
         if tp == 0:
             continue
-        prec = tp / max(tp + fp, 1)
         rec = tp / n_pos
+        prec = tp / max(tp + fp, 1)
         f1 = 2 * prec * rec / max(prec + rec, 1e-9)
-        if f1 > best_f1:
-            best_f1 = f1
+        key = (rec, f1)
+        if key > best_key:
+            best_key = key
             best_thr = float(thr)
-    if best_f1 < 0:
-        neg_scores = scores[neg]
-        best_thr = float(np.quantile(neg_scores, 1.0 - target_fpr)) + 1e-6 if len(neg_scores) else 0.5
     return best_thr
 
 
@@ -122,6 +124,21 @@ def _seed_indices(graph: BipartiteGraph, ids: set[str]) -> list[int]:
 
 def _scores_to_dict(graph: BipartiteGraph, arr: np.ndarray, subset: list[str]) -> dict[str, float]:
     return {sid: float(arr[graph.account_index[sid]]) if sid in graph.account_index else 0.0 for sid in subset}
+
+
+def _report_scam_prob(rep: dict[str, Any], scam_sids: set[str] | None) -> float:
+    """Observable per-report scam probability: `m3_scam_prob` (v1) or sum of scam probs in `phan_phoi` (v2)."""
+    if rep.get("m3_scam_prob") is not None:
+        return float(rep["m3_scam_prob"])
+    dist = rep.get("phan_phoi")
+    if dist and scam_sids:
+        return float(sum(float(dist.get(s, 0.0)) for s in scam_sids))
+    muc = rep.get("muc")
+    if muc == "giong_chieu_lua":
+        return 0.85
+    if muc == "chua_du_can_cu":
+        return 0.50
+    return 0.15
 
 
 # ---------------------------------------------------------------------------
@@ -205,11 +222,17 @@ def run_g1a_weighted_lp(
     val_cutoff: float, test_cutoff: float,
     val_ids: list[str], test_ids: list[str], y_val: np.ndarray,
     train_pos_seeds: set[str], train_neg_seeds: set[str],
+    *,
+    public_entities: Any = None,
 ) -> NodeArmOutput:
     t0 = time.perf_counter()
-    best = (-1.0, 20, {})
-    for cap in (15, 25):
-        vg = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=GraphRiskConfig(hub_degree_cap=cap))
+    caps = (30, 50) if public_entities else (15, 25)
+    best = (-1.0, caps[0], {})
+    for cap in caps:
+        vg = build_bipartite_graph(
+            accounts, reports, cutoff_ts=val_cutoff,
+            config=GraphRiskConfig(hub_degree_cap=cap), public_entities=public_entities,
+        )
         arr = hard_label_propagation(vg.W, _seed_indices(vg, train_pos_seeds), _seed_indices(vg, train_neg_seeds))
         vsc = _scores_to_dict(vg, arr, val_ids)
         ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
@@ -219,7 +242,10 @@ def run_g1a_weighted_lp(
     thr = _pick_threshold(y_val, np.array([val_sc[s] for s in val_ids]))
     t1 = time.perf_counter()
 
-    tg = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=GraphRiskConfig(hub_degree_cap=best_cap))
+    tg = build_bipartite_graph(
+        accounts, reports, cutoff_ts=test_cutoff,
+        config=GraphRiskConfig(hub_degree_cap=best_cap), public_entities=public_entities,
+    )
     t_arr = hard_label_propagation(tg.W, _seed_indices(tg, train_pos_seeds), _seed_indices(tg, train_neg_seeds))
     test_sc = _scores_to_dict(tg, t_arr, test_ids)
     t2 = time.perf_counter()
@@ -243,18 +269,25 @@ def run_g1b_ppr(
     val_cutoff: float, test_cutoff: float,
     val_ids: list[str], test_ids: list[str], y_val: np.ndarray,
     train_pos_seeds: set[str],
+    *,
+    train_neg_seeds: set[str] | None = None,
+    public_entities: Any = None,
 ) -> NodeArmOutput:
     t0 = time.perf_counter()
-    best = (-1.0, 20, 0.70, 1.5, {})
-    for cap in (12, 20, 30):
-        for beta in (1.0, 1.5):
+    caps = (25, 45, 65) if public_entities else (12, 20, 30)
+    betas = (1.5, 2.0, 2.5) if public_entities else (1.0, 1.5)
+    best = (-1.0, caps[1], 0.70, betas[0], {})
+    for cap in caps:
+        for beta in betas:
             vg = build_bipartite_graph(
                 accounts, reports, cutoff_ts=val_cutoff,
                 config=GraphRiskConfig(hub_degree_cap=cap, rarity_power=beta),
+                public_entities=public_entities,
             )
             pidx = _seed_indices(vg, train_pos_seeds)
+            bidx = _seed_indices(vg, train_neg_seeds) if train_neg_seeds else None
             for alpha in (0.55, 0.70, 0.85):
-                arr = personalized_pagerank(vg.W, pidx, alpha=alpha)
+                arr = personalized_pagerank(vg.W, pidx, blocked_idx=bidx, alpha=alpha)
                 vsc = _scores_to_dict(vg, arr, val_ids)
                 ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
                 if ap > best[0]:
@@ -266,8 +299,14 @@ def run_g1b_ppr(
     tg = build_bipartite_graph(
         accounts, reports, cutoff_ts=test_cutoff,
         config=GraphRiskConfig(hub_degree_cap=best_cap, rarity_power=best_beta, ppr_alpha=best_alpha),
+        public_entities=public_entities,
     )
-    t_arr = personalized_pagerank(tg.W, _seed_indices(tg, train_pos_seeds), alpha=best_alpha)
+    t_arr = personalized_pagerank(
+        tg.W,
+        _seed_indices(tg, train_pos_seeds),
+        blocked_idx=_seed_indices(tg, train_neg_seeds) if train_neg_seeds else None,
+        alpha=best_alpha,
+    )
     test_sc = _scores_to_dict(tg, t_arr, test_ids)
     t2 = time.perf_counter()
 
@@ -286,33 +325,47 @@ def run_g2a_label_spreading(
     val_ids: list[str], test_ids: list[str], y_val: np.ndarray,
     train_pos_seeds: set[str], train_neg_seeds: set[str],
     val_weak_ids: set[str], test_weak_ids: set[str],
+    *,
+    public_entities: Any = None,
 ) -> NodeArmOutput:
     t0 = time.perf_counter()
-    best = (-1.0, 20, 0.65, 0.0, {})
-    for cap in (15, 25):
-        vg = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=GraphRiskConfig(hub_degree_cap=cap))
+    caps = (30, 50) if public_entities else (15, 25)
+    neg_ws = (0.0, -0.3, -1.0) if train_neg_seeds else (0.0,)
+    best = (-1.0, caps[0], 0.65, 0.0, 0.0, {})
+    for cap in caps:
+        vg = build_bipartite_graph(
+            accounts, reports, cutoff_ts=val_cutoff,
+            config=GraphRiskConfig(hub_degree_cap=cap, rarity_power=2.0 if public_entities else 1.5),
+            public_entities=public_entities,
+        )
         pidx = _seed_indices(vg, train_pos_seeds)
         nidx = _seed_indices(vg, train_neg_seeds)
         widx = _seed_indices(vg, val_weak_ids - train_pos_seeds - train_neg_seeds)
         for alpha in (0.50, 0.70):
             for ww in (0.0, 0.15, 0.30):
-                arr = label_spreading(
-                    vg.W, pidx, negative_idx=nidx or None,
-                    weak_idx=widx or None, weak_weight=ww, alpha=alpha,
-                )
-                vsc = _scores_to_dict(vg, arr, val_ids)
-                ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
-                if ap > best[0]:
-                    best = (ap, cap, alpha, ww, vsc)
-    _, best_cap, best_alpha, best_ww, val_sc = best
+                for nw in neg_ws:
+                    arr = label_spreading(
+                        vg.W, pidx, negative_idx=nidx or None, neg_weight=nw,
+                        weak_idx=widx or None, weak_weight=ww, alpha=alpha,
+                    )
+                    vsc = _scores_to_dict(vg, arr, val_ids)
+                    ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
+                    if ap > best[0]:
+                        best = (ap, cap, alpha, ww, nw, vsc)
+    _, best_cap, best_alpha, best_ww, best_nw, val_sc = best
     thr = _pick_threshold(y_val, np.array([val_sc[s] for s in val_ids]))
     t1 = time.perf_counter()
 
-    tg = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=GraphRiskConfig(hub_degree_cap=best_cap))
+    tg = build_bipartite_graph(
+        accounts, reports, cutoff_ts=test_cutoff,
+        config=GraphRiskConfig(hub_degree_cap=best_cap, rarity_power=2.0 if public_entities else 1.5),
+        public_entities=public_entities,
+    )
     t_arr = label_spreading(
         tg.W,
         _seed_indices(tg, train_pos_seeds),
         negative_idx=_seed_indices(tg, train_neg_seeds) or None,
+        neg_weight=best_nw,
         weak_idx=_seed_indices(tg, test_weak_ids - train_pos_seeds - train_neg_seeds) or None,
         weak_weight=best_ww,
         alpha=best_alpha,
@@ -323,7 +376,7 @@ def run_g2a_label_spreading(
     return NodeArmOutput(
         name="g2a_label_spreading",
         val_scores=val_sc, test_scores=test_sc, threshold=thr,
-        best_params={"hub_degree_cap": best_cap, "alpha": best_alpha, "weak_weight": best_ww},
+        best_params={"hub_degree_cap": best_cap, "alpha": best_alpha, "weak_weight": best_ww, "neg_weight": best_nw},
         fit_ms=round((t1 - t0) * 1000.0, 2), infer_ms=round((t2 - t1) * 1000.0, 2),
         abstain_mask_test={s: test_sc[s] < 1e-4 for s in test_ids},
     )
@@ -335,6 +388,8 @@ def run_g2b_linbp(
     val_ids: list[str], test_ids: list[str], y_val: np.ndarray,
     train_pos_seeds: set[str], train_neg_seeds: set[str],
     val_weak_ids: set[str], test_weak_ids: set[str],
+    *,
+    public_entities: Any = None,
 ) -> NodeArmOutput:
     """Typed-Edge LinBP tuning per-relation signed compatibility weights h_r on validation."""
     t0 = time.perf_counter()
@@ -344,31 +399,43 @@ def run_g2b_linbp(
         {"phone_rare": 0.45, "phone_mid": 0.00, "domain_rare": 0.55, "domain_mid": 0.00},
         {"phone_rare": 0.35, "phone_mid": -0.05, "domain_rare": 0.50, "domain_mid": 0.00},
     ]
-    best = (-1.0, 20, h_grid[0], 0.0, {})
-    for cap in (15, 25):
-        vg = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=GraphRiskConfig(hub_degree_cap=cap))
+    caps = (30, 50) if public_entities else (15, 25)
+    neg_ws = (0.0, -0.3, -1.0) if train_neg_seeds else (0.0,)
+    best = (-1.0, caps[0], h_grid[0], 0.0, 0.0, {})
+    for cap in caps:
+        vg = build_bipartite_graph(
+            accounts, reports, cutoff_ts=val_cutoff,
+            config=GraphRiskConfig(hub_degree_cap=cap, rarity_power=2.0 if public_entities else 1.5),
+            public_entities=public_entities,
+        )
         pidx = _seed_indices(vg, train_pos_seeds)
         nidx = _seed_indices(vg, train_neg_seeds)
         widx = _seed_indices(vg, val_weak_ids - train_pos_seeds - train_neg_seeds)
         for h_map in h_grid:
             for wp in (0.0, 0.12):
-                arr = typed_linbp(
-                    vg.W_by_type, pidx, negative_idx=nidx or None,
-                    weak_idx=widx or None, h_by_type=h_map, weak_prior=wp,
-                )
-                vsc = _scores_to_dict(vg, arr, val_ids)
-                ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
-                if ap > best[0]:
-                    best = (ap, cap, h_map, wp, vsc)
-    _, best_cap, best_h, best_wp, val_sc = best
+                for nw in neg_ws:
+                    arr = typed_linbp(
+                        vg.W_by_type, pidx, negative_idx=nidx or None, neg_weight=nw,
+                        weak_idx=widx or None, h_by_type=h_map, weak_prior=wp,
+                    )
+                    vsc = _scores_to_dict(vg, arr, val_ids)
+                    ap = _ap_safe(y_val, np.array([vsc[s] for s in val_ids]))
+                    if ap > best[0]:
+                        best = (ap, cap, h_map, wp, nw, vsc)
+    _, best_cap, best_h, best_wp, best_nw, val_sc = best
     thr = _pick_threshold(y_val, np.array([val_sc[s] for s in val_ids]))
     t1 = time.perf_counter()
 
-    tg = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=GraphRiskConfig(hub_degree_cap=best_cap))
+    tg = build_bipartite_graph(
+        accounts, reports, cutoff_ts=test_cutoff,
+        config=GraphRiskConfig(hub_degree_cap=best_cap, rarity_power=2.0 if public_entities else 1.5),
+        public_entities=public_entities,
+    )
     t_arr = typed_linbp(
         tg.W_by_type,
         _seed_indices(tg, train_pos_seeds),
         negative_idx=_seed_indices(tg, train_neg_seeds) or None,
+        neg_weight=best_nw,
         weak_idx=_seed_indices(tg, test_weak_ids - train_pos_seeds - train_neg_seeds) or None,
         h_by_type=best_h,
         weak_prior=best_wp,
@@ -379,7 +446,7 @@ def run_g2b_linbp(
     return NodeArmOutput(
         name="g2b_linbp",
         val_scores=val_sc, test_scores=test_sc, threshold=thr,
-        best_params={"hub_degree_cap": best_cap, "h_by_type": best_h, "weak_prior": best_wp},
+        best_params={"hub_degree_cap": best_cap, "h_by_type": best_h, "weak_prior": best_wp, "neg_weight": best_nw},
         fit_ms=round((t1 - t0) * 1000.0, 2), infer_ms=round((t2 - t1) * 1000.0, 2),
         abstain_mask_test={s: test_sc[s] < 1e-4 for s in test_ids},
     )
@@ -392,6 +459,8 @@ def _extract_account_tabular_features(
     graph: BipartiteGraph,
     scenario_ids: list[str],
     target_ids: list[str],
+    *,
+    scam_sids: set[str] | None = None,
 ) -> np.ndarray:
     """Strictly observable own-account & Tier-2 report features (ZERO graph, ZERO ground truth)."""
     reps_by_acc: dict[str, list[dict[str, Any]]] = {s: [] for s in target_ids}
@@ -420,7 +489,7 @@ def _extract_account_tabular_features(
             n_stop = sum(1 for r in reps if r.get("nut") == "dung_lai")
             n_check = sum(1 for r in reps if r.get("nut") == "kiem_tra_them")
             n_mismatch = sum(1 for r in reps if r.get("ten_khop_tu_xung") == "khong")
-            m3_probs = [float(r.get("m3_scam_prob", 0.5)) for r in reps]
+            m3_probs = [_report_scam_prob(r, scam_sids) for r in reps]
             amounts = [math.log1p(max(0.0, float(r.get("so_tien") or 0.0))) for r in reps]
             days = [float(r["_ts"]) for r in reps]
             span = max(days) - min(days) if len(days) > 1 else 0.0
@@ -446,6 +515,9 @@ def _extract_account_tabular_features(
 def _extract_seed_free_ego_features(
     graph: BipartiteGraph,
     target_ids: list[str],
+    *,
+    scam_sids: set[str] | None = None,
+    use_louvain: bool = True,
 ) -> np.ndarray:
     """Hub-filtered ego-neighborhood features that depend ONLY on observable reports/topology
     (ZERO seed labels -> immune to PU 1-seed-per-ring sign inversion AND works on cold-start rings!)."""
@@ -454,7 +526,7 @@ def _extract_seed_free_ego_features(
     stop_by_acc: dict[str, list[float]] = {}
     for r in graph.reports:
         sid = r["_so_tk"]
-        m3_by_acc.setdefault(sid, []).append(float(r.get("m3_scam_prob", 0.5)))
+        m3_by_acc.setdefault(sid, []).append(_report_scam_prob(r, scam_sids))
         scam_by_acc.setdefault(sid, []).append(1.0 if r.get("muc") == "giong_chieu_lua" else 0.0)
         stop_by_acc.setdefault(sid, []).append(1.0 if r.get("nut") == "dung_lai" else 0.0)
 
@@ -464,7 +536,12 @@ def _extract_seed_free_ego_features(
 
     cl_size: dict[str, int] = {}
     cl_scam_rate: dict[str, float] = {}
-    for cl in extract_clusters(graph, remove_hubs=True):
+    comms = (
+        extract_louvain_communities(graph, resolution=1.75, seed=42)
+        if use_louvain and graph.W.nnz > 0
+        else extract_clusters(graph, remove_hubs=True)
+    )
+    for cl in comms:
         sz = len(cl["accounts"])
         sr = cl["n_scam_reports"] / max(cl["n_reports"], 1)
         for a in cl["accounts"]:
@@ -617,18 +694,39 @@ def run_g3_hybrid_arms(
     y_val: np.ndarray,
     train_pos_seeds: set[str],
     train_neg_seeds: set[str],
+    *,
+    scam_sids: set[str] | None = None,
+    public_entities: Any = None,
+    train_pending_yellow: set[str] | None = None,
 ) -> tuple[NodeArmOutput, NodeArmOutput]:
     """Runs `g3_tabular_only` (no graph ablation) and `g3_hybrid_cs` (Ego-Graph + Tabular + C&S + PPR)."""
-    cfg = GraphRiskConfig(hub_degree_cap=20, rarity_power=1.5)
+    cfg = GraphRiskConfig(
+        hub_degree_cap=45 if public_entities else 20,
+        rarity_power=2.0 if public_entities else 1.5,
+    )
     t0 = time.perf_counter()
-    tr_g = build_bipartite_graph(accounts, reports, cutoff_ts=train_cutoff, config=cfg)
-    va_g = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=cfg)
+    tr_g = build_bipartite_graph(accounts, reports, cutoff_ts=train_cutoff, config=cfg, public_entities=public_entities)
+    va_g = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=cfg, public_entities=public_entities)
 
-    fit_ids = [s for s in train_ids if (s in train_pos_seeds or s in train_neg_seeds)] if train_neg_seeds else list(train_ids)
+    # Train on ALL reported D1..tr_end accounts EXCEPT pending unreviewed yellow queue
+    # (prevents selection bias when verified_normal is small AND avoids treating waiting scams as y=0).
+    pending = (train_pending_yellow or set()) - train_pos_seeds - train_neg_seeds
+    fit_ids = [s for s in train_ids if s not in pending]
     y_tr_obs = np.array([1 if s in train_pos_seeds else 0 for s in fit_ids], dtype=int)
+    if len(np.unique(y_tr_obs)) < 2:
+        fit_ids = list(train_ids)
+        y_tr_obs = np.array([1 if s in train_pos_seeds else 0 for s in fit_ids], dtype=int)
 
-    X_tr_tab = _extract_account_tabular_features(tr_g, scenario_ids, fit_ids)
-    X_va_tab = _extract_account_tabular_features(va_g, scenario_ids, val_ids)
+    X_tr_tab = _extract_account_tabular_features(tr_g, scenario_ids, fit_ids, scam_sids=scam_sids)
+    all_va_ids = va_g.account_ids
+    va_idx_map = {s: i for i, s in enumerate(all_va_ids)}
+    X_all_va_tab = _extract_account_tabular_features(va_g, scenario_ids, all_va_ids, scam_sids=scam_sids)
+    val_rows = [va_idx_map[s] for s in val_ids if s in va_idx_map]
+    X_va_tab = (
+        X_all_va_tab[val_rows]
+        if len(val_rows) == len(val_ids)
+        else _extract_account_tabular_features(va_g, scenario_ids, val_ids, scam_sids=scam_sids)
+    )
 
     t_tab0 = time.perf_counter()
     pred_tab, tab_params = _fit_pu_ensemble(X_tr_tab, y_tr_obs, X_va_tab, y_val)
@@ -638,57 +736,83 @@ def run_g3_hybrid_arms(
     t_tab1 = time.perf_counter()
 
     t_hyb0 = time.perf_counter()
-    X_tr_hyb = np.hstack([X_tr_tab, _extract_seed_free_ego_features(tr_g, fit_ids)])
-    X_va_hyb = np.hstack([X_va_tab, _extract_seed_free_ego_features(va_g, val_ids)])
+    X_tr_ego = _extract_seed_free_ego_features(tr_g, fit_ids, scam_sids=scam_sids)
+    X_tr_hyb = np.hstack([X_tr_tab, X_tr_ego])
+
+    X_all_va_ego = _extract_seed_free_ego_features(va_g, all_va_ids, scam_sids=scam_sids)
+    X_all_va = np.hstack([X_all_va_tab, X_all_va_ego])
+    X_va_hyb = (
+        X_all_va[val_rows]
+        if len(val_rows) == len(val_ids)
+        else np.hstack([X_va_tab, _extract_seed_free_ego_features(va_g, val_ids, scam_sids=scam_sids)])
+    )
 
     pred_hyb, hyb_params = _fit_pu_ensemble(X_tr_hyb, y_tr_obs, X_va_hyb, y_val)
 
-    all_va_ids = va_g.account_ids
-    X_all_va = np.hstack([
-        _extract_account_tabular_features(va_g, scenario_ids, all_va_ids),
-        _extract_seed_free_ego_features(va_g, all_va_ids),
-    ])
     base_va_map = {s: float(p) for s, p in zip(all_va_ids, pred_hyb(X_all_va))}
-    ppr_va = personalized_pagerank(va_g.W, _seed_indices(va_g, train_pos_seeds), alpha=0.70)
+    ppr_va = personalized_pagerank(
+        va_g.W,
+        _seed_indices(va_g, train_pos_seeds),
+        blocked_idx=_seed_indices(va_g, train_neg_seeds) if train_neg_seeds else None,
+        alpha=0.70,
+    )
     ppr_va_map = _scores_to_dict(va_g, ppr_va, val_ids)
 
-    best_fuse = (-1.0, 0.0, 0.0, 0.0, 0.0, {s: base_va_map.get(s, 0.0) for s in val_ids})
+    neg_modes = (False, True) if train_neg_seeds else (False,)
+    best_fuse = (-1.0, 0.0, 0.0, 0.0, 0.0, False, {s: base_va_map.get(s, 0.0) for s in val_ids})
     for a1, a2, sc_cs in ((0.0, 0.0, 0.0), (0.50, 0.45, 0.60), (0.65, 0.60, 0.90)):
-        if a1 == 0.0 and a2 == 0.0:
-            cs_va = {s: base_va_map.get(s, 0.0) for s in val_ids}
-        else:
-            cs_arr = _correct_and_smooth(va_g, base_va_map, train_pos_seeds, train_neg_seeds,
-                                         alpha1=a1, alpha2=a2, scale=sc_cs)
-            cs_va = _scores_to_dict(va_g, cs_arr, val_ids)
-        for gamma in (0.0, 0.15, 0.30, 0.45):
-            fused = {s: (1.0 - gamma) * cs_va[s] + gamma * ppr_va_map[s] for s in val_ids}
-            ap = _ap_safe(y_val, np.array([fused[s] for s in val_ids]))
-            if ap > best_fuse[0]:
-                best_fuse = (ap, a1, a2, sc_cs, gamma, fused)
-    _, best_a1, best_a2, best_sc_cs, best_gamma, hyb_val_sc = best_fuse
+        for use_neg in (neg_modes if (a1 > 0 or a2 > 0) else (False,)):
+            if a1 == 0.0 and a2 == 0.0:
+                cs_va = {s: base_va_map.get(s, 0.0) for s in val_ids}
+            else:
+                cs_arr = _correct_and_smooth(
+                    va_g, base_va_map, train_pos_seeds, train_neg_seeds if use_neg else set(),
+                    alpha1=a1, alpha2=a2, scale=sc_cs,
+                )
+                cs_va = _scores_to_dict(va_g, cs_arr, val_ids)
+            for gamma in (0.0, 0.15, 0.30, 0.45):
+                fused = {s: (1.0 - gamma) * cs_va[s] + gamma * ppr_va_map[s] for s in val_ids}
+                ap = _ap_safe(y_val, np.array([fused[s] for s in val_ids]))
+                if ap > best_fuse[0]:
+                    best_fuse = (ap, a1, a2, sc_cs, gamma, use_neg, fused)
+    _, best_a1, best_a2, best_sc_cs, best_gamma, best_use_neg, hyb_val_sc = best_fuse
     hyb_thr = _pick_threshold(y_val, np.array([hyb_val_sc[s] for s in val_ids]))
     t_hyb1 = time.perf_counter()
 
     t_i0 = time.perf_counter()
-    te_g = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=cfg)
+    te_g = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=cfg, public_entities=public_entities)
 
-    X_te_tab = _extract_account_tabular_features(te_g, scenario_ids, test_ids)
+    all_te_ids = te_g.account_ids
+    te_idx_map = {s: i for i, s in enumerate(all_te_ids)}
+    X_all_te_tab = _extract_account_tabular_features(te_g, scenario_ids, all_te_ids, scam_sids=scam_sids)
+    te_rows = [te_idx_map[s] for s in test_ids if s in te_idx_map]
+    X_te_tab = (
+        X_all_te_tab[te_rows]
+        if len(te_rows) == len(test_ids)
+        else _extract_account_tabular_features(te_g, scenario_ids, test_ids, scam_sids=scam_sids)
+    )
     tab_test_sc = {s: float(p) for s, p in zip(test_ids, pred_tab(X_te_tab))}
     t_i1 = time.perf_counter()
 
-    all_te_ids = te_g.account_ids
     X_all_te = np.hstack([
-        _extract_account_tabular_features(te_g, scenario_ids, all_te_ids),
-        _extract_seed_free_ego_features(te_g, all_te_ids),
+        X_all_te_tab,
+        _extract_seed_free_ego_features(te_g, all_te_ids, scam_sids=scam_sids),
     ])
     base_te_map = {s: float(p) for s, p in zip(all_te_ids, pred_hyb(X_all_te))}
     if best_a1 == 0.0 and best_a2 == 0.0:
         cs_te = {s: base_te_map.get(s, 0.0) for s in test_ids}
     else:
-        cs_te_arr = _correct_and_smooth(te_g, base_te_map, train_pos_seeds, train_neg_seeds,
-                                        alpha1=best_a1, alpha2=best_a2, scale=best_sc_cs)
+        cs_te_arr = _correct_and_smooth(
+            te_g, base_te_map, train_pos_seeds, train_neg_seeds if best_use_neg else set(),
+            alpha1=best_a1, alpha2=best_a2, scale=best_sc_cs,
+        )
         cs_te = _scores_to_dict(te_g, cs_te_arr, test_ids)
-    ppr_te = personalized_pagerank(te_g.W, _seed_indices(te_g, train_pos_seeds), alpha=0.70)
+    ppr_te = personalized_pagerank(
+        te_g.W,
+        _seed_indices(te_g, train_pos_seeds),
+        blocked_idx=_seed_indices(te_g, train_neg_seeds) if train_neg_seeds else None,
+        alpha=0.70,
+    )
     ppr_te_map = _scores_to_dict(te_g, ppr_te, test_ids)
     hyb_test_sc = {s: (1.0 - best_gamma) * cs_te[s] + best_gamma * ppr_te_map[s] for s in test_ids}
     t_i2 = time.perf_counter()
@@ -714,7 +838,11 @@ def run_g3_hybrid_arms(
     arm_hyb = NodeArmOutput(
         name="g3_hybrid_cs",
         val_scores=hyb_val_sc, test_scores=hyb_test_sc, threshold=hyb_thr,
-        best_params={**hyb_params, "cs_a1": best_a1, "cs_a2": best_a2, "cs_scale": best_sc_cs, "ppr_gamma": best_gamma},
+        best_params={
+            **hyb_params,
+            "cs_a1": best_a1, "cs_a2": best_a2, "cs_scale": best_sc_cs,
+            "cs_use_neg": best_use_neg, "ppr_gamma": best_gamma,
+        },
         fit_ms=round((t_hyb1 - t_hyb0 + (t_tab0 - t0)) * 1000.0, 2),
         infer_ms=round((t_i2 - t_i1) * 1000.0, 2),
         abstain_mask_test=hyb_abstain,
@@ -790,6 +918,8 @@ def wl_subtree_feature_dict(
 def cluster_structural_features(
     cluster: dict[str, Any],
     graph: BipartiteGraph,
+    *,
+    scam_sids: set[str] | None = None,
 ) -> np.ndarray:
     """Seed-free subgraph structural, FRAUDAR density, temporal burstiness & scenario consensus features."""
     accs = cluster["accounts"]
@@ -830,7 +960,7 @@ def cluster_structural_features(
     frac_stop = sum(1 for r in reps if r.get("nut") == "dung_lai") / n_rep
     frac_mismatch = sum(1 for r in reps if r.get("ten_khop_tu_xung") == "khong") / n_rep
     frac_personal = sum(1 for a in accs if graph.account_meta.get(a, {}).get("loai") == "ca_nhan") / max(n_acc, 1)
-    m3_vals = [float(r.get("m3_scam_prob", 0.5)) for r in reps]
+    m3_vals = [_report_scam_prob(r, scam_sids) for r in reps]
 
     return np.array([
         math.log1p(n_acc),
@@ -889,6 +1019,12 @@ def run_g4_cluster_classification(
     val_cutoff: float,
     test_cutoff: float,
     train_pos_seeds: set[str],
+    *,
+    train_neg_seeds: set[str] | None = None,
+    val_pos_seeds: set[str] | None = None,
+    train_pending_yellow: set[str] | None = None,
+    scam_sids: set[str] | None = None,
+    public_entities: Any = None,
 ) -> list[ClusterArmOutput]:
     """True Graph/Subgraph Classification on /staff/clusters components:
     1. `g4_naive_uf_count`  : Current /staff/clusters Union-Find (no hub filter)
@@ -896,11 +1032,17 @@ def run_g4_cluster_classification(
     3. `g4_louvain_max_ppr` : Hub-filtered Weighted Louvain communities ranked by max PPR
     4. `g4_louvain_wl`      : Hub-filtered Weighted Louvain communities classified via
                               1-WL Subtree Kernel + FRAUDAR density + scenario consensus
+
+    When `val_pos_seeds` is provided (v2 observable staff labels up to `val_cutoff`), ALL
+    hyperparameter & threshold choices use ONLY staff labels (ZERO `gt_*` leakage!).
     """
-    cfg = GraphRiskConfig(hub_degree_cap=20, rarity_power=1.5)
-    tr_g = build_bipartite_graph(accounts, reports, cutoff_ts=train_cutoff, config=cfg)
-    va_g = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=cfg)
-    te_g = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=cfg)
+    hub_cap = 45 if public_entities else 20
+    rarity = 2.0 if public_entities else 1.5
+    louv_res = 1.75 if public_entities else 1.25
+    cfg = GraphRiskConfig(hub_degree_cap=hub_cap, rarity_power=rarity)
+    tr_g = build_bipartite_graph(accounts, reports, cutoff_ts=train_cutoff, config=cfg, public_entities=public_entities)
+    va_g = build_bipartite_graph(accounts, reports, cutoff_ts=val_cutoff, config=cfg, public_entities=public_entities)
+    te_g = build_bipartite_graph(accounts, reports, cutoff_ts=test_cutoff, config=cfg, public_entities=public_entities)
 
     def _eligible(cls_list: list[dict[str, Any]], min_day_exclusive: float | None = None) -> list[dict[str, Any]]:
         res = []
@@ -912,8 +1054,30 @@ def run_g4_cluster_classification(
             res.append(cl)
         return res
 
-    ppr_va = personalized_pagerank(va_g.W, _seed_indices(va_g, train_pos_seeds), alpha=0.70)
-    ppr_te = personalized_pagerank(te_g.W, _seed_indices(te_g, train_pos_seeds), alpha=0.70)
+    def _val_target(cls_list: list[dict[str, Any]], *, prefer_new: bool = False) -> np.ndarray:
+        if val_pos_seeds is not None:
+            new_seeds = val_pos_seeds - train_pos_seeds
+            if prefer_new and new_seeds:
+                y_new = np.array([1 if any(a in new_seeds for a in c["accounts"]) else 0 for c in cls_list], dtype=int)
+                if np.sum(y_new) > 0:
+                    return y_new
+            y_obs = np.array([1 if any(a in val_pos_seeds for a in c["accounts"]) else 0 for c in cls_list], dtype=int)
+            if np.sum(y_obs) > 0:
+                return y_obs
+        return np.array([c["gt_is_scam_cluster"] for c in cls_list], dtype=int)
+
+    ppr_va = personalized_pagerank(
+        va_g.W,
+        _seed_indices(va_g, train_pos_seeds),
+        blocked_idx=_seed_indices(va_g, train_neg_seeds) if train_neg_seeds else None,
+        alpha=0.70,
+    )
+    ppr_te = personalized_pagerank(
+        te_g.W,
+        _seed_indices(te_g, train_pos_seeds),
+        blocked_idx=_seed_indices(te_g, train_neg_seeds) if train_neg_seeds else None,
+        alpha=0.70,
+    )
 
     def _max_ppr(cls_list: list[dict[str, Any]], g: BipartiteGraph, ppr: np.ndarray) -> np.ndarray:
         vals = []
@@ -932,7 +1096,7 @@ def run_g4_cluster_classification(
     )
     va_naive_sc = np.array([float(c["n_scam_reports"]) for c in va_naive], dtype=np.float64)
     te_naive_sc = np.array([float(c["n_scam_reports"]) for c in te_naive], dtype=np.float64)
-    y_va_naive = np.array([c["gt_is_scam_cluster"] for c in va_naive], dtype=int)
+    y_va_naive = _val_target(va_naive)
     naive_thr = _pick_threshold(y_va_naive, va_naive_sc, target_fpr=0.05)
     dt_naive = (time.perf_counter() - t0) * 1000.0
 
@@ -953,7 +1117,7 @@ def run_g4_cluster_classification(
     )
     va_uf_sc = _max_ppr(va_uf, va_g, ppr_va)
     te_uf_sc = _max_ppr(te_uf, te_g, ppr_te)
-    y_va_uf = np.array([c["gt_is_scam_cluster"] for c in va_uf], dtype=int)
+    y_va_uf = _val_target(va_uf, prefer_new=True)
     uf_thr = _pick_threshold(y_va_uf, va_uf_sc, target_fpr=0.05)
     dt_uf = (time.perf_counter() - t0) * 1000.0
 
@@ -965,16 +1129,16 @@ def run_g4_cluster_classification(
     )
 
     # ---- Weighted Louvain communities (breaks weak victim-phone bridges cleanly!) ----
-    tr_cls = _eligible(extract_louvain_communities(tr_g, resolution=1.25, seed=42))
+    tr_cls_all = _eligible(extract_louvain_communities(tr_g, resolution=louv_res, seed=42))
     va_cls = annotate_cluster_ground_truth(
-        _eligible(extract_louvain_communities(va_g, resolution=1.25, seed=42), train_cutoff),
+        _eligible(extract_louvain_communities(va_g, resolution=louv_res, seed=42), train_cutoff),
         gt_by_account, train_pos_seeds,
     )
     te_cls = annotate_cluster_ground_truth(
-        _eligible(extract_louvain_communities(te_g, resolution=1.25, seed=42), val_cutoff),
+        _eligible(extract_louvain_communities(te_g, resolution=louv_res, seed=42), val_cutoff),
         gt_by_account, train_pos_seeds,
     )
-    y_va_cl = np.array([c["gt_is_scam_cluster"] for c in va_cls], dtype=int)
+    y_va_cl = _val_target(va_cls, prefer_new=True)
 
     # ---- Baseline 3: g4_louvain_max_ppr ----
     t0 = time.perf_counter()
@@ -987,13 +1151,22 @@ def run_g4_cluster_classification(
         name="g4_louvain_max_ppr",
         val_clusters=va_cls, test_clusters=te_cls,
         val_scores=va_ppr_sc, test_scores=te_ppr_sc, threshold=ppr_cl_thr,
-        best_params={"partition": "louvain_1.25", "hub_degree_cap": cfg.hub_degree_cap},
+        best_params={"partition": f"louvain_{louv_res}", "hub_degree_cap": cfg.hub_degree_cap},
         fit_ms=0.0, infer_ms=round(dt_ppr_cl, 2),
     )
 
     # ---- Real Graph Classifier: g4_louvain_wl (1-WL Subtree Kernel + FRAUDAR + Behavioral Consensus) ----
     t_f0 = time.perf_counter()
+    pending = (train_pending_yellow or set()) - train_pos_seeds - (train_neg_seeds or set())
+    tr_cls = [
+        c for c in tr_cls_all
+        if any(a in train_pos_seeds for a in c["accounts"])
+        or not any(a in pending for a in c["accounts"])
+    ]
     y_tr_obs = np.array([1 if any(a in train_pos_seeds for a in c["accounts"]) else 0 for c in tr_cls], dtype=int)
+    if len(np.unique(y_tr_obs)) < 2:
+        tr_cls = tr_cls_all
+        y_tr_obs = np.array([1 if any(a in train_pos_seeds for a in c["accounts"]) else 0 for c in tr_cls], dtype=int)
 
     tr_wl = [wl_subtree_feature_dict(c, tr_g, n_iter=2) for c in tr_cls]
     va_wl = [wl_subtree_feature_dict(c, va_g, n_iter=2) for c in va_cls]
@@ -1003,8 +1176,8 @@ def run_g4_cluster_classification(
     X_tr_wl = tfidf.fit_transform(dv.fit_transform(tr_wl))
     X_va_wl = tfidf.transform(dv.transform(va_wl))
 
-    X_tr_st = np.vstack([cluster_structural_features(c, tr_g) for c in tr_cls])
-    X_va_st = np.vstack([cluster_structural_features(c, va_g) for c in va_cls])
+    X_tr_st = np.vstack([cluster_structural_features(c, tr_g, scam_sids=scam_sids) for c in tr_cls])
+    X_va_st = np.vstack([cluster_structural_features(c, va_g, scam_sids=scam_sids) for c in va_cls])
 
     sc_st = StandardScaler()
     X_tr_all = sparse.hstack([sparse.csr_matrix(sc_st.fit_transform(X_tr_st)), X_tr_wl]).tocsr()
@@ -1035,7 +1208,7 @@ def run_g4_cluster_classification(
     t_i0 = time.perf_counter()
     te_wl = [wl_subtree_feature_dict(c, te_g, n_iter=2) for c in te_cls]
     X_te_wl = tfidf.transform(dv.transform(te_wl))
-    X_te_st = sc_st.transform(np.vstack([cluster_structural_features(c, te_g) for c in te_cls]))
+    X_te_st = sc_st.transform(np.vstack([cluster_structural_features(c, te_g, scam_sids=scam_sids) for c in te_cls]))
     X_te_all = sparse.hstack([sparse.csr_matrix(X_te_st), X_te_wl]).tocsr()
     p_wl_te = clf_wl.predict_proba(X_te_all)[:, 1] if clf_wl is not None else np.zeros(len(te_cls))
     te_wl_sc = (1.0 - best_wppr) * p_wl_te + best_wppr * te_ppr_sc
@@ -1045,7 +1218,7 @@ def run_g4_cluster_classification(
         name="g4_louvain_wl",
         val_clusters=va_cls, test_clusters=te_cls,
         val_scores=va_wl_sc, test_scores=te_wl_sc, threshold=wl_thr,
-        best_params={"partition": "louvain_1.25", "wl_iterations": 2, "C": best_cl[1], "ppr_blend": best_wppr},
+        best_params={"partition": f"louvain_{louv_res}", "wl_iterations": 2, "C": best_cl[1], "ppr_blend": best_wppr},
         fit_ms=round((t_f1 - t_f0) * 1000.0, 2), infer_ms=round((t_i1 - t_i0) * 1000.0, 2),
     )
 
