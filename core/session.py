@@ -16,10 +16,13 @@ skips that message, and a failed wording falls back to TEMPLATE (the verdict is 
 """
 from __future__ import annotations
 
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
 
 from . import chat, dialog, llm, reader, settings
 from .infer import GENERIC_CHECKS, Conclusion, choose_field, conclude, evidence, posterior
@@ -92,18 +95,31 @@ def _local_result(model: str, reason: str | None):
             LOCAL["down_until"] = time.time() + settings.LOCAL_SKIP_SECONDS
 
 
-def _log_call(state, kind, r, failed, seconds):
-    state["calls"].append({"kind": kind, "ok": True, "model": r.model if r else None, "failed": failed,
-                           "tokens_in": r.tokens_in if r else 0, "tokens_out": r.tokens_out if r else 0,
-                           "seconds": round(seconds, 3), "usd": r.usd if r else 0.0})
+_usage_lock = threading.Lock()
+
+
+def _record(state, kind, model, r, failed, seconds):
+    """One model call: model, the one that answered (None if none did), r its llm.Result. Kept in state["calls"] and
+    appended to settings.USAGE_LOG with the time and the session id. Counts and names only: never text or accounts."""
+    rec = {"kind": kind, "ok": model is not None, "model": model, "failed": failed,
+           "tokens_in": r.tokens_in if r else 0, "tokens_out": r.tokens_out if r else 0,
+           "seconds": round(seconds, 3), "usd": r.usd if r else 0.0}
+    state["calls"].append(rec)
+    line = json.dumps({"time": datetime.now().astimezone().isoformat(timespec="seconds"), "sid": state.get("sid"),
+                       **rec}, ensure_ascii=False)
+    with _usage_lock:
+        path = Path(settings.USAGE_LOG)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
 
 
 def _call(state: dict, kind: str, fn, result_of=lambda v: v):
     """One model call of this kind: fn(model, timeout=, retries=) for each model of the kind's chain in turn until one
     answers. local: models are skipped while LOCAL is set (unless the chain has nothing else). Only the last model
-    tried gets the retries: before it, a failure moves on to the next model at once. Logged in state["calls"]: the
-    model that answered (result_of(value) is its llm.Result) and the ones that failed or were skipped before it, with
-    the reason. Raises llm.LLMError when none answered (logged with ok False)."""
+    tried gets the retries: before it, a failure moves on to the next model at once. Recorded (_record): the model that
+    answered (result_of(value) is its llm.Result) and the ones that failed or were skipped before it, with the reason.
+    Raises llm.LLMError when none answered (recorded with ok False)."""
     failed, t0 = [], time.perf_counter()
     models = _models(kind)
     if local_skipped_until() is not None and any(not m.startswith("local:") for m in models):
@@ -119,9 +135,9 @@ def _call(state: dict, kind: str, fn, result_of=lambda v: v):
             _local_result(m, reason)
             continue
         _local_result(m, None)
-        _log_call(state, kind, result_of(v), failed, time.perf_counter() - t0)
+        _record(state, kind, m, result_of(v), failed, time.perf_counter() - t0)
         return v
-    state["calls"].append({"kind": kind, "ok": False, "failed": failed, "seconds": round(time.perf_counter() - t0, 3)})
+    _record(state, kind, None, None, failed, time.perf_counter() - t0)
     raise llm.LLMError(f"{kind}: no model answered", failed[-1]["reason"] if failed else "error")
 
 

@@ -1,5 +1,7 @@
 """core.session (free asking) with the models stubbed: question cap, the table filled once at the end, the conclusion
 taken from the chat model's guess, screenshots and the free confirmation question."""
+import json
+
 import pytest
 
 from core import chat, dialog, infer, llm, reader, session, settings
@@ -173,6 +175,29 @@ def test_floor_leaves_other_verdicts_alone(stub):
     s = session.new_state("dang_bi_bao_cao", "ca_nhan")
     session.start(s, SC, "mua hàng")
     assert s["conclusion"]["muc"] == "giong_binh_thuong" and s["floor"] is False
+
+
+def test_usage_log_one_line_per_call_without_text_or_account(stub, monkeypatch):
+    monkeypatch.setitem(settings.MODELS, "chat", ["local:x", "stub-chat"])
+    monkeypatch.setattr(session, "LOCAL", {"down_until": 0.0})
+    stubbed = chat.ask_next
+
+    def ask(history, scen, account, asked, reading=None, model=None, **k):
+        if model == "local:x":
+            raise llm.LLMError("down", "refused")
+        return stubbed(history, scen, account, asked, reading, model=model, **k)
+
+    monkeypatch.setattr(chat, "ask_next", ask)
+    s = session.new_state("moi", "ca_nhan")
+    s["sid"], s["so_tk"] = "abc123", "000123450007"
+    session.start(s, SC, "shipper bí mật nhắn")
+    raw = open(settings.USAGE_LOG, encoding="utf-8").read()
+    got = [json.loads(x) for x in raw.splitlines()]
+    assert [x["kind"] for x in got] == ["chat", "dien_bang", "ket_luan"]
+    keys = {"time", "sid", "kind", "ok", "model", "failed", "tokens_in", "tokens_out", "usd", "seconds"}
+    assert all(set(x) == keys and x["sid"] == "abc123" for x in got)
+    assert got[0]["model"] == "stub-chat" and got[0]["failed"] == [{"model": "local:x", "reason": "refused"}]
+    assert "bí mật" not in raw and "000123450007" not in raw and "kết luận" not in raw
 
 
 def image(monkeypatch, fields=None, account=(), messages=(), seen=None):

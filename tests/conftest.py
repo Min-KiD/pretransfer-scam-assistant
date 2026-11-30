@@ -1,5 +1,5 @@
 """fake_server: a fake HTTP server standing in for every provider (Gemini, Anthropic, OpenAI-style /chat/completions),
-with core.llm pointed at it."""
+with core.llm pointed at it. Every test writes the app's usage log to its own temporary file."""
 import json
 import threading
 import time
@@ -7,7 +7,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from core import llm
+from core import llm, settings
+
+
+@pytest.fixture(autouse=True)
+def usage_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "USAGE_LOG", str(tmp_path / "usage.jsonl"))
 
 
 def canned(path: str, body: dict, text: str) -> dict:

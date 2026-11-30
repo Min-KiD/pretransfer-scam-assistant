@@ -7,6 +7,7 @@ these.
 from __future__ import annotations
 
 from .llm import env_value
+from .scenarios import ROOT
 
 
 def _number(name: str, default: float) -> float:
@@ -20,6 +21,8 @@ WRITER_TIMEOUT = _number("WRITER_TIMEOUT", 20)  # table fill (dialog.dien_bang) 
 APP_RETRIES = int(_number("APP_RETRIES", 1))  # every app call
 
 LOCAL_SKIP_SECONDS = _number("LOCAL_SKIP_SECONDS", 60)  # after a local: model fails, the app skips local: models
+# One JSON line per model call of the app (core.session; report: python -m app.usage_report): no text, no account.
+USAGE_LOG = env_value("USAGE_LOG") or str(ROOT / "data/app/usage.jsonl")
 
 
 def _chain(name: str, single: str) -> list[str]:

@@ -88,8 +88,8 @@ def create_session(body: SessionIn):
     so_tk = normalise_account(body.so_tk)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
     state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)
-    state["so_tk"] = so_tk
     sid = uuid.uuid4().hex[:12]
+    state["so_tk"], state["sid"] = so_tk, sid  # sid: the usage log's session id
     turn = S.start(state, SCEN, body.tin_mo_dau)
     if body.tin_mo_dau:  # rows are written once the turn has an answer, so a retried request leaves no duplicate
         db.add_message(sid, "user", body.tin_mo_dau)
