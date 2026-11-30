@@ -68,12 +68,10 @@ function showTurn(t) {
   if (t.kind === "xac_nhan") {
     extra = `<p>Câu xác nhận số tài khoản: ${t.vi_sao.y_nghia}.</p>`;
   } else if (t.vi_sao) {
-    extra = `<p>Câu ${t.so_cau_da_hoi}/3 hỏi về <code>${t.vi_sao.truong}</code> (${t.vi_sao.y_nghia}): trường giảm entropy kỳ vọng nhiều nhất.</p>
-      <table><tr><th>Trường</th><th>Giảm entropy (bit)</th></tr>${Object.entries(t.vi_sao.loi_ich).map(([k, v]) =>
-        `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`;
+    extra = `<p>Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${t.vi_sao.ten}</b>.</p>`;
   } else {
     const k = t.ket_luan;
-    extra = `<p>Kết luận <b>${k.muc}</b>, đứng đầu ${names[k.top]} (${(100 * k.top_p).toFixed(1)}%). Căn cứ: ${
+    extra = `<p>Kết luận <b>${k.muc}</b>, tình huống do mô hình chọn: ${names[k.top]}. Căn cứ trong bảng câu chuyện: ${
       k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`).join("; ") || "chưa có"}</p>`;
   }
   if (t.doc_anh) {
@@ -83,7 +81,7 @@ function showTurn(t) {
       a.khong_chac.length ? `; chưa chắc: ${a.khong_chac.join(", ")}` : ""}${
       a.mau_thuan.length ? `; mâu thuẫn: ${a.mau_thuan.join("; ")}` : ""}.</p>` + extra;
   }
-  $("why_body").innerHTML = extra + `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>`;
+  $("why_body").innerHTML = extra + (dist ? `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>` : "");
   if (t.done) {
     $("send").classList.add("hidden");
     $("end").classList.remove("hidden");

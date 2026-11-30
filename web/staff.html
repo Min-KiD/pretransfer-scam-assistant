@@ -53,12 +53,12 @@ async function openReport(id) {
   $("detail").classList.remove("hidden");
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
-    <p>Kết luận: <b>${k.muc}</b>; đứng đầu ${esc(names[k.top] || k.top)} (${(100 * k.top_p).toFixed(1)}%). Người dùng bấm: <b>${r.nut}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
+    <p>Kết luận: <b>${k.muc}</b>; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${r.nut}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
     <h3>Bảng câu chuyện</h3><table>${rows}</table>
     ${t.khong_chac.length ? `<p>Không chắc: ${t.khong_chac.join(", ")}</p>` : ""}
     <p>Chuỗi trích: ${esc(JSON.stringify(t.chuoi_trich))}</p>
     <h3>Bằng chứng</h3><ul>${ev}</ul>
-    <h3>Phân phối kịch bản</h3><table>${Object.entries(n.phan_phoi).slice(0, 6).map(([s, p]) =>
+    <h3>Phân phối kịch bản theo bảng câu chuyện (tham khảo)</h3><table>${Object.entries(n.phan_phoi).slice(0, 6).map(([s, p]) =>
       `<tr><td>${esc(names[s] || s)}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("")}</table>
     <h3>Hội thoại</h3>${n.hoi_thoai.map(m => `<div class="bubble ${m.role}">${esc(m.text)}${m.co_anh ? " [ảnh]" : ""}</div>`).join("")}`;
 }

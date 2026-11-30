@@ -22,6 +22,8 @@ Most numbers come from data we built ourselves and from simulated users. They ar
 | T6 | Test set v2: 475 cases on the 25-scenario catalogue, written by GPT, and the first baseline on it | Done | `gemini-3.5-flash-lite`: 88.2% correct scenario after 3 questions. It calls 18 of 225 scams ordinary (8.0%) and flags 2 of 250 ordinary transfers (0.8%); 68% of sessions end without a question. Neither C0 v2 nor C0 v3 passes M3 as a second opinion behind it: at any confidence they disagree with 29-36% of the right conclusions |
 | E12 | Untrained `Qwen3-4B-Instruct-2507` (bf16, own GPU) as the chat model on test set v2: the starting point for E13 | Done | 69.1% correct scenario after 3 questions (flash-lite 88.2%; paired -19.2 points, -23.4 to -15.2). Calls 32 of 225 scams ordinary (flash-lite 18) and flags 6 of 250 ordinary transfers (flash-lite 2). Asks 1.70 questions per session (flash-lite 0.36). No malformed reply in 1,284 turns |
 | E13 | LoRA fine-tune of `Qwen3-4B-Instruct-2507` (rank 16, 1 epoch, own GPU) on the Opus 5.5 teacher's dialogues, as the chat model on test set v2 (Run B) | Run B done | 86.5% correct scenario (flash-lite 88.2%, paired -1.7 points, -5.1 to +1.7; untrained 69.1%). Calls 12 of 225 scams ordinary (flash-lite 18, teacher 0) and flags 5 of 250 ordinary transfers (flash-lite 2). Meets the rule declared in the brief. Almost never asks a second question (1 of 164 sessions); the teacher's training data does in 32% |
+| E14 | The app's reader (`core/reader.py`: E4's prompt plus 6 story fields, called through LangChain) on the 56 real screenshots: `gemini-3.5-flash-lite` vs `gpt-6-luna` | Done, 1 run each + 2 control runs | flash-lite 88.0% of strings found, 35.1% extra. E4's own script rerun the same day also finds 88.0% (E4: 92.3%), so the drop from E4 is run-to-run variation, not the new reader. The LangChain path returns more extra strings (35-36% vs 28.5%), with or without the story fields. `gpt-6-luna` 90.6%, 17.1% extra, cheaper, but 24 s/image and it "corrects" look-alike scam links |
+| E16 | Can Jev (TypeSafe's typed-decision model) make the reason step's decision, and is its probability an ask-or-stop signal? | Done, opening message only, 1 run | Level with flash-lite at turn 0 (83.8% vs 84.0%, paired -0.2 [-3.6, +3.2]), fewer scams called ordinary (14 vs 25 of 225) but more ordinary flagged (12 vs 5 of 250). Probabilities well calibrated (97.3% right at p >= 0.9, 55% of cases); as a stop rule better than flash-lite's own (p >= 0.8: stops on 66%, 96.8% right, 3 scams missed vs 70%, 91.6%, 13). Companion Noul useless as a gate (-11.8 points). 3.5x cheaper, median 0.36 s vs 0.83 s |
 | E7 | Label propagation on the account graph (model M4) | Not started | |
 | E8 | A user who was coached by the scammer on what to answer | Not started | |
 | E9 | Time and cost per session | Not started | |
@@ -365,6 +367,74 @@ Why: can the open 4B model, trained on the teacher's dialogues, replace the clos
   - Longest prompt 3,475 tokens.
   - Peak VRAM while serving: 13,656 MiB.
 - Report with every split, per scenario, every missed scam with its dialogue, and questions per session: `experiments/E13/report.md` (`python3 -m e6.e13_report`).
+
+## E14: the app's screenshot reader on real screenshots
+
+- **What changed since E4:** the reader is now `core/reader.read_screenshot`. Its prompt is E4's prompt plus the story fields (`kenh`, `tu_xung`, `ai_bat_dau`, `ap_luc`, `yeu_cau`, `ly_do_tien`) and the rule that text in the image is data. The call goes through LangChain with the Pydantic schema enforced while decoding.
+- **Data:** the same 56 real screenshots (117 strings), scored like E4 (`e1.score` with `e1.score_e1b.normalize_gt`).
+
+| Model | Strings found | Returned strings not in our labels | Errors | s/image (median) | USD/1000 images |
+|---|---|---|---|---|---|
+| `gemini-3.5-flash-lite` (E4, old script) | 92.3% | 26.2% | 0 | 2.6 (mean) | 1.52 |
+| `gemini-3.5-flash-lite`, E4's script rerun the same day | 88.0% (103/117) | 28.5% (45/158) | 0 of 56 | 2.4 | 1.53 |
+| `gemini-3.5-flash-lite`, LangChain path with E4's prompt and schema (no story fields) | 86.3% (101/117) | 35.8% (62/173) | 0 of 56 | 2.6 | 1.54 |
+| `gemini-3.5-flash-lite` | 88.0% (103/117) [81-93] | 35.1% (60/171) | 0 of 56 | 7.7 (p90 46, max 108) | 1.90 |
+| `gpt-6-luna`, default reasoning | 90.6% (106/117) [84-95] | 17.1% (24/140) | 0 of 56 | 23.6 | 1.50 |
+
+- **The drop from E4 is run-to-run variation.** E4's own script, rerun the same day, also finds 88.0%, and it misses different strings than in E4 (Gemini runs at its default temperature, so each run samples). Removing the story fields does not help either (86.3%).
+- **The LangChain path returns more extra strings:** 35.1% and 35.8% (with and without the story fields) vs 28.5% for E4's script on the same day. Still in the request: the schema is sent in Pydantic form (`$defs`/`$ref`, `title` keys) where E4 sent it inline, and LangChain uses the `v1beta` endpoint and adds `safetySettings: []` and `candidateCount: 1`. Image bytes, prompt text and decoding settings are identical. Not yet tested which of these matters; 17 strings on one run each may still be noise.
+- **Speed:** the strings-only LangChain run takes 2.6 s/image. The 7.7 s median of the main run (with the story fields, about 90 more output tokens) was measured while the `gpt-6-luna` run was going on, so most of it is probably API load, not the prompt.
+- **flash-lite misses (14):** 5 strings returned with a part dropped (`158,000 VND` as `158,000`, `https://` as `s://`); 6 not returned (amounts written in words such as `100 trieu dong`, small text inside a photo or a receipt); 2 with a character changed (one account digit dropped, one fake link garbled); 1 link with a line break inside it.
+- **flash-lite extras (60):** it returns every number in sight: 11 prices and percentages from one shopping screenshot, the same 3 amounts three times on another, percentages as amounts, fragments such as `09` as a phone.
+- **`gpt-6-luna` misses (11):** 4 with a character changed, the worst kind: `10tr` read as `30tr`, `i-vietcombank.com` without the `i`, and on two fake gov links it fixed the scammer's typo (`dichvycong` to `dichvucong`) and got the digits wrong. 5 not returned (4 of them on one photographed company document). 1 with a part dropped.
+- **Both models** miss an account number on a receipt pasted inside the screenshot, two fake gov links on police posters and `5k usd`, and both return SMS short codes (`1313`, `5998`) as phones.
+- **Possible label gaps:** both models return the `+212 …` phones on the gov-link posters, a long Lazada URL and `facebook.com`, which our labels do not list. Check the labels before reading too much into the extra-string rates.
+- **What it means:** `gpt-6-luna` returns less junk at a lower price, but it is too slow for a user waiting on a screenshot (about 1,700 reasoning tokens per image) and it changes look-alike characters, which the prompt forbids. The reader stays `gemini-3.5-flash-lite` for now.
+- **Spend:** 0.36 USD. Per-image outputs: `experiments/E1b_reader_check/<run>/` and `data/E1b/web_runs/B__gemini-3.5-flash-lite/`.
+- **Limits:** one run per configuration; 117 strings, so one string is 0.9 points; `gpt-6-luna`'s price comes from price-tracker sites, not OpenAI's page.
+
+## E16: Jev (TypeSafe) as the reason step, opening message only
+
+Why: Jev is a hosted "System One" model that returns a typed decision with calibrated probabilities instead of generated text (`jev-1.14.0`, https://docs.typesafe.ai). Step ④ is mostly a typed decision (25 scenarios, ask or stop), so can Jev make it, and is its probability a usable ask-or-stop signal? Jev cannot write the question itself.
+
+- **Setup:** test set v2 (475 cases), one decision per case from the opening message and the account lookup line, no simulated user, no question asked. Script `sim/e16_jev.py`, rows and report in `experiments/E16/`.
+  - **Jev:** `state` = opening message + account line + catalogue; one request with a Choice over the 25 scenario ids (each option is the catalogue's `ten - mo_ta`) and a companion Noul "does the story clearly match exactly one scenario?". Instructions in Vietnamese, as in the chat prompt. Jev's main training language is English; its docs say other languages have lower accuracy.
+  - **flash-lite:** the chat prompt (`core.chat.FREE_PROMPT`) at turn 0, the same first call as T6, rerun the same day (the T6 rows are on the GPU server). Its `du_doan` is the guess before any question.
+- **Spend:** Jev 0.148 USD, Gemini 0.514 USD; 0.66 of a 0.8 USD cap. 2.6 min wall time at 8 workers. 0 errors in 950 calls.
+
+| | Correct scenario | Scam called ordinary | Ordinary flagged as scam | "Not enough evidence" | USD/case | s/case mean / median / p90 |
+|---|---|---|---|---|---|---|
+| Jev, Choice only | 83.8% (398) [80-87] | 14/225 | 12/250 | 0 | 0.00031 | 1.01 / 0.36 / 1.08 |
+| Jev, Choice + Noul gate 0.5 | 72.2% (343) [68-76] | 3/225 | 6/250 | 103 | 0.00031 | same call |
+| flash-lite, turn 0 | 84.0% (399) [81-87] | 25/225 | 5/250 | 8 | 0.00108 | 1.22 / 0.83 / 1.40 |
+
+- **Jev's Choice is level with flash-lite:** paired -0.2 points [-3.6, +3.2], exact McNemar p 1 (Jev alone right on 31 cases, flash-lite alone on 32). The right scenario is in Jev's top 3 in 94.3% of cases. flash-lite's 84.0% here vs 85.1% before any question in T6 (same prompt and cases) is run-to-run variation.
+- **The errors differ:** Jev calls fewer scams ordinary (14 vs 25 of 225) but flags more ordinary transfers (12 vs 5 of 250).
+  - Jev's weakest scenario is the ordinary courier payment `bt_tra_shipper_khi_nhan_hang` (14/25, flash-lite 25/25): 6 taken for the fake courier `gia_shipper`.
+  - Jev is better on `dat_coc_gia_re` (11/15 vs 5/15), the scam flash-lite misses most in T6 and E13.
+  - Both are weak on `dich_vu_lay_lai_tien` (3/15, 5/15) and `ctv_online` (8/15, 11/15).
+- **The companion Noul does not work as a gate:** its mean is 0.63 on scams and 0.66 on ordinary transfers, 0.68 when the Choice is right and 0.47 when it is wrong. As a gate at 0.5 it sends 103 of 475 cases to "not enough evidence" and costs 11.8 points (paired [-15.6, -8.0], p 3e-9).
+- **The Choice probability is well calibrated:**
+
+  | Jev probability of its pick | Cases | Right |
+  |---|---|---|
+  | below 0.5 | 40 | 42.5% |
+  | 0.5-0.7 | 74 | 55.4% |
+  | 0.7-0.9 | 99 | 85.9% |
+  | 0.9 and up | 262 | 97.3% |
+
+- **As an ask-or-stop rule it beats flash-lite's own choice** (thresholds picked on this test set: reference only, not a tuned setting):
+
+  | Stop rule | Stops on | Right when it stops | Scams called ordinary when it stops |
+  |---|---|---|---|
+  | Jev p >= 0.7 | 361 (76.0%) | 94.2% | 5 |
+  | Jev p >= 0.8 | 314 (66.1%) | 96.8% | 3 |
+  | Jev p >= 0.9 | 262 (55.2%) | 97.3% | 3 |
+  | flash-lite leaves `cau_hoi` empty | 333 (70.1%) | 91.6% | 13 |
+
+- **Cost and latency:** Jev is 3.5x cheaper per case although it reads 2.3x the tokens (7,392 vs 3,281 input tokens; the catalogue is sent in `state` and again in the Choice options). Median 0.36 s vs 0.83 s from Vietnam; the mean (1.01 s) is pulled up by a slow tail. In the 10-case smoke test before the run it averaged 4.2 s.
+- **Limits:** one run each; opening message only, so nothing about full sessions; Jev cannot write the question, so a full flow needs a second model for that; the users' stories go to one more outside service; Vietnamese is not Jev's main language, so English instructions might score differently (not tried).
+- **Next, if pursued:** test 2, full sessions with a hybrid step ④: Jev picks the scenario and stops when its probability is high enough, and the chat model (flash-lite or the E13 LoRA) writes the question otherwise. Compared with T6 (88.2% after 3 questions) on the same 475 cases.
 
 ## Known gaps
 

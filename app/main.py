@@ -16,7 +16,6 @@ from pydantic import BaseModel
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
-from core.schema import FIELDS
 
 from .db import DB
 
@@ -55,9 +54,9 @@ class SessionIn(BaseModel):
 def _turn_out(sid: str, turn: dict, state: dict) -> dict:
     out = {"session_id": sid, "text": turn["text"], "kind": turn["kind"], "done": state["done"],
            "so_cau_da_hoi": len(state["asked"]), "phan_phoi": turn.get("phan_phoi", {}), "ten_kich_ban": scen_names()}
-    if turn["kind"] == "cau_hoi":
-        tr = state["trace"][-1]
-        out["vi_sao"] = {"truong": turn["truong"], "y_nghia": FIELDS[turn["truong"]].label, "loi_ich": tr["loi_ich"]}
+    if turn["kind"] == "cau_hoi":  # the chat model's current guess (free asking: no field, no entropy)
+        g = turn["du_doan"]
+        out["vi_sao"] = {"du_doan": g, "ten": SCEN[g].ten if g in SCEN else "chưa đủ căn cứ"}
     elif turn["kind"] == "xac_nhan":
         out["vi_sao"] = {"truong": "xac_nhan_so_tai_khoan", "y_nghia": "Ảnh và số đang nhập lệch một ký tự; câu xác "
                          "nhận này không tính vào 3 câu hỏi", "loi_ich": {}}
