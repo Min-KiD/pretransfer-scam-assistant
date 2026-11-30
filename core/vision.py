@@ -14,7 +14,7 @@ from e1.scenarios import NORMALIZERS  # same string normalisation as the E1 scor
 from e1.vlm import PROMPT as E1_PROMPT
 from e1.vlm import SCHEMA as E1_SCHEMA
 
-from . import llm
+from . import llm, ocr_check
 from .dialog import DATA_RULE
 from .schema import FIELDS, STRING_TYPES
 
@@ -108,9 +108,13 @@ def merge(readings: list[Reading]) -> tuple[dict, dict, list[str]]:
 
 def read_image(image: bytes, model: str | None = None) -> tuple[dict, dict, list[str], list[llm.Result]]:
     """model: the reading model (default core.llm.DEFAULT_MODEL). Result.output of each result is the reader's full
-    JSON (messages, strings and story fields)."""
+    JSON (messages, strings and story fields). With OCR_URL set, core.ocr_check reads the image with PP-OCRv6 at the
+    same time and checks the account and phone numbers against that text (E14); unset, nothing changes."""
+    ocr = ocr_check.start(image)
     readings = [reader(image, model) for reader in READERS]
     fields, strings, unsure = merge(readings)
+    if ocr:
+        strings, unsure = ocr_check.apply(ocr, strings, unsure)
     return fields, strings, unsure, [r.result for r in readings if r.result]
 
 
