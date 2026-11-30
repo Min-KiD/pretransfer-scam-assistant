@@ -271,6 +271,10 @@ def main():
     ap.add_argument("--out", default=str(OUT.relative_to(ROOT)), help="sessions.jsonl goes here (T6: experiments/T6)")
     ap.add_argument("--order-seed", type=int, default=None,
                     help="seeded round-robin order over scenarios instead of v1 cases first (T6)")
+    ap.add_argument("--name-match", choices=("case", "unknown"), default="case",
+                    help="unknown (E17): the assistant's account line says the name match is not known, as the app "
+                         "sends it at the start of a chat; the simulated user still knows the case")
+    ap.add_argument("--first", type=int, default=0, help="run only the first N sessions of the run order (E17 pilot)")
     a = ap.parse_args()
     scen, issues = load()
     assert not issues, issues
@@ -298,6 +302,8 @@ def main():
             jobs.sort(key=lambda j: not j[0]["v1"])  # stable: v1 cases first, so a projection stop still covers v1
         else:
             jobs = stratified(jobs, a.order_seed)
+        if a.first:
+            jobs = jobs[: a.first]
         print(f"{len(jobs)} sessions to run; spent so far in {path.relative_to(ROOT)} {spent:.3f} USD", flush=True)
         lock = threading.Lock()
         v1_only = threading.Event()
@@ -321,8 +327,10 @@ def main():
                 return None
             base = {"case": c["id"], "model": m, "assistant": "tu_do", "kich_ban": c["kich_ban"], "nhom": c["nhom"],
                     "tinh_cach": c["tinh_cach"], "v1": c["v1"]}
+            if a.name_match != "case":
+                base["name_match"] = a.name_match
             try:
-                return {**base, **run_tu_do(c, scen, budget, model=m)}
+                return {**base, **run_tu_do(c, scen, budget, model=m, name_match=a.name_match)}
             except Exception as e:
                 return {**base, "error": f"{type(e).__name__}: {e}"}
 
