@@ -1,92 +1,85 @@
-# Chiến lược, Phương pháp, Mô hình & Cách đánh giá (E7)
+# Chiến lược, Mô hình & Luồng tự động gắn nhãn vàng theo Đồ thị (E7 — bản v2)
 
-Tài liệu này giải thích ngắn gọn **bài toán cần giải**, **các phương pháp thử nghiệm**, **đầu vào/đầu ra của mô hình tốt nhất**, và **cách train/đánh giá chống gian lận dữ liệu tương lai** trong [`e7/graph_engine.py`](../../e7/graph_engine.py), [`e7/models.py`](../../e7/models.py) và [`e7/eval.py`](../../e7/eval.py).
-
----
-
-## 1. Bài toán & 2 Usecase thực tế
-
-Khi kẻ lừa đảo mở số tài khoản ngân hàng mới tinh (`so_tk`), bảng tra cứu cũ báo "mới/chưa biết". Nhưng trên thực tế, tài khoản mới đó thường để lại dấu vết dùng chung **SĐT** hoặc **tên miền web** trong các báo cáo chat (`reports`).
-
-Chúng ta dựng đồ thị dạng **"bảng ghim phá án"**: `Tài khoản ↔ SĐT / Tên miền` để phục vụ **2 việc tách biệt**:
-
-- **Usecase 1 — Chấm điểm rủi ro từng tài khoản (`0.0 → 1.0`, Node Classification / Ranking):**
-  - **Dùng ngay cho nhân viên (`/web/staff.html`):** đẩy top 20–50 tài khoản nguy hiểm nhất lên đầu danh sách kèm **đường dẫn bằng chứng** (che SĐT kiểu `098***003`) để nhân viên bấm **Duyệt tem đỏ (`da_xac_nhan`)** sớm, chặn kịp trước khi thêm người bị lừa.
-  - **Dùng giai đoạn sau cho Tầng 1 (`/transfer/check`, khi có dữ liệu thật):** tự động cảnh báo sớm hoặc mở trợ lý hỏi lại với tài khoản mới có điểm rủi ro rất cao.
-  - **Chốt an toàn:** hệ thống **không bao giờ tự ghi đè `account_labels`** — nhân viên vẫn là người bấm xác nhận cuối.
-
-- **Usecase 2 — Phân loại cả cụm vụ việc (`scam_ring` vs `benign_cluster`, Graph/Subgraph Classification):**
-  - Giúp nhân viên ở trang `/staff/clusters` biết **nên mở cụm/vụ án nào ra xem trước**, thay vì bị cách gom nhóm cũ dính chùm hàng nghìn tài khoản vào một cục.
+Tài liệu này giải thích **kiến trúc 2 luồng vận hành** (bao gồm **luồng tự động chuyển tài khoản mới sang VÀNG để cảnh báo và bật chat ngay**), **các mô hình thử nghiệm**, **đầu vào/đầu ra**, và **quy trình đánh giá không chạm `gt_*`**.
 
 ---
 
-## 2. Các phương pháp đã thử nghiệm
+## 1. Luồng vận hành thực tế: Tự động chuyển VÀNG, giữ quyền duyệt ĐỎ cho nhân viên
 
-### A. Chấm điểm từng tài khoản (9 cách, từ thô sơ → thông minh)
-- **Nhóm 0 — Cách cũ / mốc so sánh:**
-  - `g0a_lookup`: chỉ tra bảng tem đỏ hiện có (tài khoản mới luôn = `0`).
-  - `g0b_union_find`: cách gom nhóm hiện tại ở `/staff/clusters` — không cắt `shopee.vn`/tổng đài → bóc trần lỗi bắt oan hàng loạt shop.
-  - `g0c_neighbor_count`: đếm số hàng xóm tem đỏ sát vách 1 bước (không cắt siêu nút).
-- **Nhóm 1 — Lan truyền thuần trên đồ thị ĐÃ CẮT SIÊU NÚT (chỉ dùng tem đỏ nhân viên duyệt):**
-  - `g1a_weighted_lp`: Label Propagation cổ điển (dễ yếu khi không có tem xanh "người tốt").
-  - `g1b_ppr` *(Personalized PageRank — mực đỏ nhạt dần)*: cắt siêu nút (> 20 tài khoản) + giảm trọng số đầu mối đông người theo độ hiếm (`1 / log(1 + deg)^β`); mực đỏ chảy từ tem đỏ và **nhạt dần theo khoảng cách** → cực ít bắt oan shop, nhưng bó tay với băng mới tinh chưa có tem đỏ.
-- **Nhóm 2 — Lan truyền chịu nhiễu hơn:**
-  - `g2a_label_spreading`: bản mềm, cho phép tem vàng tự động (`dang_bi_bao_cao`) góp trọng số nhỏ.
-  - `g2b_linbp`: phân biệt 4 loại dây riêng (`SĐT hiếm`, `SĐT vừa`, `web hiếm`, `web vừa`) với độ tin cậy khác nhau + chống tín hiệu dội ngược.
-- **Nhóm 3 — Máy học kết hợp Hồ sơ báo cáo chat + Đồ thị:**
-  - `g3_tabular_only` *(đối chứng bỏ đồ thị)*: chỉ dùng nội dung báo cáo chat M2/M3 của riêng tài khoản.
-  - **`g3_hybrid_cs` *(tốt nhất)*:** kết hợp **hồ sơ báo cáo chat** + **đặc trưng hàng xóm xung quanh (đã cắt hub)** đưa vào mô hình nhẹ chạy CPU, rồi cộng thêm bước **Correct & Smooth** (sửa sai số & làm mượt theo hàng xóm) + **PPR**.
+Hệ thống tách bạch ranh giới giữa **tự động hóa bảo vệ khách hàng ngay lập tức** và **quyết định xác nhận cuối của con người**:
 
-### B. Phân loại cả cụm vụ việc cho `/staff/clusters` (4 cách)
-- `g4_naive_uf_count`: cách cũ của app (Union-Find không cắt hub, xếp theo số báo cáo lừa đảo).
-- `g4_hubcut_uf_ppr`: có cắt `shopee.vn`/tổng đài nhưng vẫn dùng Union-Find *(vẫn bị vài SĐT nạn nhân nối bắc cầu thành 1 cục ~900 tài khoản)*.
-- `g4_louvain_max_ppr`: cắt hub + đổi sang **tách cụm Louvain** (cắt đứt các cầu nối yếu 1 sợi SĐT nạn nhân) rồi xếp theo điểm `PPR` cao nhất trong cụm.
-- **`g4_louvain_wl` *(tốt nhất cho cụm)*:** cắt hub + **tách cụm Louvain** + phân loại đồ thị con bằng **1-WL Subtree Kernel** + mật độ kháng ngụy trang **FRAUDAR** + độ dồn dập thời gian + độ đồng nhất kịch bản M2/M3.
+```mermaid
+flowchart LR
+    A["Khách nhập STK mới / Gửi ảnh chat"] --> B["Đồ thị rủi ro (Red-only PPR + lọc hub)"]
+    B -->|"Vượt ngưỡng & có đường bằng chứng tới tem ĐỎ"| C["Tự chuyển nhãn -> VÀNG (dang_bi_bao_cao, do_thi_tu_dong)"]
+    C --> D["Lập tức hiện cảnh báo VÀNG + tự mở khung chat kiểm tra"]
+    B -->|"Chưa đủ căn cứ / chỉ dính hub công cộng"| E["Giữ nguyên 'moi' (mời kiểm tra nhanh)"]
+    D --> F["Ghi báo cáo + Gom cụm Louvain vào /staff/clusters"]
+    F --> G{"Nhân viên review"}
+    G -->|"Bấm Duyệt"| H["Chuyển ĐỎ (da_xac_nhan) + lan tự gắn VÀNG cho đồng bọn"]
+    G -->|"Bấm Gỡ"| I["Về 'moi' (nhan_vien_go) — chặn đồ thị lan qua"]
+```
 
----
-
-## 3. Mô hình đang sử dụng là gì?
-
-Toàn bộ thí nghiệm E7 **không dùng GNN / Deep Learning và không cần GPU** — chỉ dùng:
-- **Thuật toán đồ thị thuần (`scipy.sparse`, `networkx`):** PPR, Label Propagation, Label Spreading, LinBP, Dijkstra tìm đường bằng chứng, và Louvain tách cụm.
-- **Machine Learning cổ điển siêu nhẹ (`scikit-learn` trên CPU):**
-  - Với `g3_hybrid_cs`: tổ hợp **`LogisticRegression`** (`StandardScaler`, `class_weight="balanced"`) + **`HistGradientBoostingClassifier`** (`max_depth=3`, `class_weight="balanced"`), cộng bước hậu xử lý đồ thị **Correct & Smooth + PPR**.
-  - Với `g4_louvain_wl`: **`LogisticRegression`** (`class_weight="balanced"`) trên vector cấu trúc **1-WL Subtree (`DictVectorizer` + `TfidfTransformer`)** + 18 chỉ số cấu trúc cụm.
+### Quy tắc chi tiết đã tích hợp vào [`app/main.py`](../../app/main.py) & [`e7/service.py`](../../e7/service.py)
+- **Tự động chuyển sang VÀNG (`dang_bi_bao_cao`, `dat_boi="do_thi_tu_dong"`) ở 4 thời điểm:**
+  1. **`POST /transfer/check`:** ngay khi kiểm tra một tài khoản mới tạo / nhãn `moi` (dựa trên báo cáo đã có hoặc `sdt`/`link` gửi kèm). Khi chuyển sang vàng, API lưu chứng cứ vào `graph_alerts`, trả ngay `canh_bao: "vang"` và `tro_chuyen: "bat_luon"` → giao diện [`web/index.html`](../../web/index.html) **lập tức hiện banner cảnh báo vàng và mở thẳng khung chat**, không bỏ qua như tài khoản `moi` thường. Với khách hàng kiểm tra tiếp theo sau đó, `do_thi` vẫn trả đầy đủ điểm & bằng chứng đã lưu.
+  2. **`POST /sessions` & `POST /sessions/{sid}/messages`:** tự động trích SĐT/link từ **cả tin nhắn chữ (`extract_clues_from_text`) lẫn ảnh chụp chat**. Nếu tin nhắn chữ chứa đầu mối trùng băng đỏ, đồ thị nâng nhãn lên vàng **trước khi chạy suy luận Bayes** (`posterior`) để câu hỏi và kết luận cập nhật tức thì; nếu ảnh chụp kích hoạt vàng, hậu nghiệm `phan_phoi` và kết luận cũng được đồng bộ lại ngay cùng banner vàng trong chat.
+  3. **`POST /sessions/{sid}/decision`:** ngay khi lưu báo cáo mới, các tài khoản `moi` khác vừa liên thông với tem đỏ cũng được tự động chuyển sang vàng.
+  4. **`POST /staff/accounts/{so_tk}/label` (`duyet` / `go`):** khi nhân viên duyệt 1 tài khoản lên **ĐỎ**, đồ thị tự gắn **VÀNG** cho đồng bọn `moi` liên quan. Ngược lại, khi nhân viên bấm **Gỡ (`go`)**, hệ thống tự chạy `reconcile_auto_yellow_accounts` để **thu hồi tự động** các tài khoản `do_thi_tu_dong` chỉ bám duy nhất vào tem đỏ vừa bị gỡ (tránh oan dây chuyền).
+- **5 chốt an toàn thực tiễn bắt buộc:**
+  1. **Chỉ lan từ tem ĐỎ (`da_xac_nhan`):** không bao giờ tự lan từ tem vàng sang vàng để tránh hiệu ứng domino báo nhầm.
+  2. **Lọc hub công cộng cả tên miền phụ (`subdomain`) + lọc số rác:** tự loại bỏ danh sách nền tảng/tổng đài Việt Nam (`DEFAULT_PUBLIC_ENTITIES`, khớp cả `m.shopee.vn`, `chat.zalo.me`...) + bỏ các số ngắn < 8 chữ số (`113`, `2026`) + cắt hub bậc > `45` + phạt độ hiếm `1 / log(1 + deg)^2.0`.
+  3. **Không để lọt tài khoản 0-report khỏi tầm mắt nhân viên:** mọi tài khoản mới bị đồ thị tự chuyển vàng nhưng khách thoát sớm (chưa bấm nút kết thúc phiên) đều hiện rõ ở mục **`cho_duyet_tu_do_thi`** trên [`web/staff.html`](../../web/staff.html) để nhân viên duyệt đỏ hoặc gỡ.
+  4. **Tôn trọng `nhan_vien_go` và `quen`:** tài khoản nhân viên đã gỡ (`dat_boi == "nhan_vien_go"`) làm nút chặn hấp thụ `0`; tài khoản `quen` không bao giờ bị đụng vào.
+  5. **Lên ĐỎ (`da_xac_nhan`) vẫn bắt buộc nhân viên duyệt:** đồ thị không bao giờ tự gán `da_xac_nhan`.
 
 ---
 
-## 4. Đầu vào, Đầu ra & Nguồn dữ liệu của 2 model tốt nhất
+## 2. Các phương pháp đã thử nghiệm trên `E7_ver2`
 
-### A. Model chấm điểm từng tài khoản: `g3_hybrid_cs`
-- **Đầu vào cho mỗi tài khoản (`48` con số + ma trận `W` + tem đỏ):**
-  1. **Hồ sơ bản thân & báo cáo chat (13 số):** `ca_nhan`/`to_chuc`, số báo cáo, khoảng thời gian báo cáo, số SĐT/domain đi kèm, tỷ lệ `giong_chieu_lua` / `chua_du_can_cu` / `dung_lai` / `kiem_tra_them`, tỷ lệ lệch `ten_khop_tu_xung`, điểm `m3_scam_prob` trung bình & max, số tiền chuyển trung bình.
-  2. **Phân phối 25 kịch bản trung bình (25 số):** từ `phan_phoi` của các báo cáo.
-  3. **Hàng xóm xung quanh trên đồ thị đã cắt hub (10 số):** tổng trọng số dây nối, số hàng xóm, số SĐT hiếm (`≤ 6` STK), số domain hiếm (`≤ 8` STK), độ hiếm lớn nhất, trung bình điểm M3 / tỷ lệ lừa đảo / tỷ lệ `dung_lai` của hàng xóm, cỡ cụm & tỷ lệ lừa đảo của cụm.
-  4. **Hậu xử lý đồ thị:** ma trận trọng số dây nối `W` (đã cắt hub > 20 STK) và danh sách tem đỏ `da_xac_nhan`.
-- **Nguồn lấy trong app thật ([`app/db.py`](../../app/db.py)):**
-  - `loai` lấy từ `account_labels`; các trường báo cáo lấy từ cột & JSON `noi_dung` của bảng `reports`; 10 đặc trưng hàng xóm & ma trận `W` tự tính từ `reports.sdt` và `reports.link`; tem đỏ lấy từ `account_labels` (`nhan == "da_xac_nhan"` và `dat_boi == "nhan_vien"`).
-  - *Duy nhất 1 trường chưa lưu sẵn trong `reports` hiện tại:* `m3_scam_prob` (có ở [`e6/classify.py`](../../e6/classify.py), khi lên app có thể lưu thêm hoặc thay bằng tổng xác suất nhóm `lua_dao` từ `phan_phoi`).
-- **Đầu ra:** điểm rủi ro **`score` trong `[0.0, 1.0]`**, trạng thái gợi ý (`can_nhan_vien_xem` hoặc `chua_du_can_cu`), kèm **top 2 đường dẫn bằng chứng** đã che SĐT (từ Dijkstra).
+### A. Luồng cảnh báo trực tiếp cho khách hàng (chỉ lan từ tem ĐỎ, Ngày 71–90)
+- `flow_no_m4`: chỉ dựa vào nhãn hiện có trong `label_events.jsonl` khi khách nhập STK (không có M4).
+- `flow_onestep_cap60` / `flow_onestep_cap25`: luật 1 bước đơn giản — dùng chung bất kỳ SĐT/link ngoài danh sách công cộng (bậc ≤ 60 hoặc ≤ 25) với tem đỏ là báo vàng.
+- **`flow_ppr_strict` & `flow_ppr_balanced` *(đề xuất cho tự chuyển vàng)*:** Fading-Ink PPR chỉ lan từ tem đỏ, lọc `public_entities.json`, chặn `verified_normal`, cắt bậc 45 + phạt `rarity_power = 2.0`, chọn ngưỡng bằng phân vị phiên thường D56–70 (`strict`: mục tiêu FPR ≤ 0,8%, `balanced`: ≤ 2,0%).
 
-### B. Model phân loại cụm: `g4_louvain_wl`
-- **Đầu vào cho mỗi cụm (sau khi cắt hub và tách Louvain):** 18 chỉ số thống kê cụm (số STK/SĐT/domain, mật độ nối dây, mật độ **FRAUDAR**, độ dồn dập thời gian, **entropy kịch bản**, tỷ lệ `giong_chieu_lua`/`dung_lai`/`ca_nhan`/lệch tên, M3 trung bình & max) + vector tần suất cấu trúc 2 vòng **1-WL Subtree**.
-- **Đầu ra:** điểm **`score` trong `[0.0, 1.0]`** để sắp xếp thứ tự cụm ưu tiên duyệt trên `/staff/clusters`.
+### B. Chấm điểm từng tài khoản cho nhân viên (Node-level Ranking — 9 phương pháp)
+- **Nhóm 0 (mốc cũ):** `g0a_lookup` (tra bảng cũ), `g0b_union_find` (gom chùm không lọc hub), `g0c_neighbor_count` (đếm hàng xóm đỏ 1 bước).
+- **Nhóm 1 (lan truyền chỉ tem đỏ, đã lọc hub):** `g1a_weighted_lp` (Hard LP cổ điển), **`g1b_ppr`** (Fading-Ink PPR — giữ `verified_normal` làm nút chặn `0`).
+- **Nhóm 2 (lan truyền chịu nhiễu, dùng thêm tem vàng):** `g2a_label_spreading`, `g2b_linbp` (4 loại dây riêng biệt; tự điều chỉnh trọng số âm của `verified_normal` trong `{0.0, -0.3, -1.0}` để tránh bị gỡ nhầm làm hỏng băng lừa đảo).
+- **Nhóm 3 (Machine Learning trên CPU kết hợp Chat + Đồ thị):**
+  - `g3_tabular_only`: đối chứng chỉ dùng đặc trưng báo cáo chat của riêng tài khoản.
+  - **`g3_hybrid_cs` *(tốt nhất cho chấm điểm TK)*:** tổ hợp **`LogisticRegression` + `HistGradientBoostingClassifier`** trên hồ sơ báo cáo + 10 đặc trưng vùng lân cận Louvain (không dùng nhãn gốc), sau đó hậu xử lý **Correct & Smooth + PPR**.
+
+### C. Gom & phân loại cụm cho `/staff/clusters` (Graph/Subgraph Classification — 4 phương pháp)
+- `g4_naive_uf_count`: Union-Find cũ không lọc hub.
+- `g4_hubcut_uf_ppr`: có lọc hub nhưng vẫn dùng Union-Find *(vẫn bị SĐT nạn nhân nối thành khối >2.600 TK)*.
+- `g4_louvain_max_ppr`: lọc hub + tách cụm **Weighted Louvain** (`resolution=1.75`), xếp theo PPR cao nhất.
+- **`g4_louvain_wl` *(tốt nhất cho phân loại cụm)*:** lọc hub + tách cụm **Weighted Louvain** + **`LogisticRegression`** trên vector **1-WL Subtree Kernel (2 vòng, TF-IDF)** kết hợp 18 chỉ số cấu trúc cụm (mật độ **FRAUDAR**, độ dồn dập thời gian, entropy kịch bản...).
+
+### D. Mô phỏng sắp xếp hàng đợi nhân viên (`e7/flow_eval.py`)
+So sánh 6 thứ tự duyệt hàng đợi vàng trên Ngày 56–90 (chạy đúng lịch & công suất `staff_calendar.jsonl`, cùng quy luật sai sót xác định cho từng tài khoản): `queue_default` (nhiều báo cáo lừa nhất → cũ nhất), `queue_g1b_ppr`, `queue_g3_tabular`, `queue_g3_hybrid_cs`, `queue_g4_louvain_wl`, và `queue_hybrid_ring_first` (ưu tiên cụm chưa có tem đỏ).
 
 ---
 
-## 5. Cách train & Cách đánh giá (Chống nhìn trộm tương lai)
+## 3. Đầu vào, Đầu ra & Nguồn dữ liệu của các mô hình chính
 
-- **Chia 3 giai đoạn thời gian không chồng lấn:**
-  - **Ngày 1 → 55 (Train / Nền):** ~1.143 tài khoản có báo cáo, chỉ có ~13 tem đỏ nhân viên duyệt.
-  - **Ngày 56 → 70 (Validation — ~350 tài khoản mới):** chỉ dùng để chọn siêu tham số và khóa ngưỡng báo động (sao cho báo nhầm trên Validation ≤ 2%).
-  - **Ngày 71 → 90 (Test mù — ~505 tài khoản mới):** khóa kín hoàn toàn tới bước chấm điểm cuối (gồm ~37 tài khoản thuộc băng cũ + ~21 tài khoản thuộc băng mới tinh).
-- **Train trung thực (chế độ PU, không nhìn `gt_is_scam`):**
-  - Trên tập Train, chỉ gán `y = 1` cho ~13 tài khoản đã có tem đỏ `da_xac_nhan`, phần còn lại gán `y = 0`, bật `class_weight="balanced"`.
-  - 10 đặc trưng hàng xóm ở Bước 1 **không dùng nhãn tem đỏ** để tránh tự lộ đáp án khi train; thông tin tem đỏ chỉ đi vào ở Bước 2 (Correct & Smooth + PPR).
-- **6 thước đo chấm thi (lặp trên 3 seed `20261127`, `20261128`, `20261129` cho cả 8 kịch bản):**
-  - **PR-AUC** (chuẩn cho dữ liệu lệch lớp 2–4,5%).
-  - **Precision@20 & Precision@50** (có chia đều khi điểm hòa để chống ảo).
-  - **Recall @ FPR ≤ 1%** (tính chuẩn theo đường ROC).
-  - **Bắt oan Shop thật (`Honest-Shop FPR`)**.
-  - **Bắt băng cũ (`Seen-Ring`) vs Bắt băng mới tinh (`Unseen-Ring`)**.
-  - **Tốc độ chạy CPU (ms)** và **độ tinh khiết / kích thước cụm lớn nhất**.
+- **Luồng tự gắn VÀNG khách hàng (`e7/service.py` — Red-only PPR):**
+  - **Đầu vào:** bảng `account_labels` (tem đỏ `da_xac_nhan`, nút chặn `nhan_vien_go`), bảng `reports` (`so_tk`, `sdt`, `link`, `tao_luc`), chuỗi live trích từ ảnh chụp/request, và `DEFAULT_PUBLIC_ENTITIES`.
+  - **Đầu ra:** `tu_dong_chuyen_vang` (`bool`), `diem` (`[0, 1]`), `trang_thai` (`can_nhan_vien_xem` / `chua_du_can_cu`), và top 2 đường dẫn bằng chứng đã che SĐT (`098***321`).
+- **Model chấm điểm tài khoản `g3_hybrid_cs` (`48` đặc trưng + `W` + tem đỏ):**
+  - 13 đặc trưng hồ sơ tài khoản & báo cáo chat (`loai`, số báo cáo, tỷ lệ `giong_chieu_lua`/`chua_du_can_cu`/`dung_lai`/`kiem_tra_them`, lệch `ten_khop_tu_xung`, **tổng xác suất nhóm `lua_dao` từ `phan_phoi`** thay cho `m3_scam_prob` đã bỏ, số tiền, số SĐT/link).
+  - 25 xác suất kịch bản trung bình từ `phan_phoi`.
+  - 10 đặc trưng vùng lân cận trên đồ thị đã lọc hub & tách cụm Louvain (độ hiếm SĐT/link, điểm lừa đảo trung bình của hàng xóm, cỡ cụm & tỷ lệ lừa đảo cụm).
+  - *100% lấy trực tiếp từ 2 bảng `account_labels` và `reports` hiện có của app.*
+- **Model phân loại cụm `g4_louvain_wl`:** 18 chỉ số cấu trúc cụm (FRAUDAR, mật độ hai phía, độ dồn dập, entropy kịch bản, xác suất lừa đảo từ `phan_phoi`) + vector 2 vòng 1-WL Subtree → xuất điểm `[0, 1]` xếp hạng cụm trên `/staff/clusters`.
+
+---
+
+## 4. Quy trình train & đánh giá chặt chẽ (Không chạm `gt_*`)
+
+Tuân thủ đúng quy chuẩn `e7-synth-v2`:
+- **Chia 3 cửa sổ thời gian:** Train **Ngày 1–55**, Validation **Ngày 56–70**, Test mù **Ngày 71–90**.
+- **Không dùng `gt_*` khi train hay chọn ngưỡng:**
+  - Trên Train D1–55: `y = 1` là `da_xac_nhan` (dù có lỗi nhân viên), `y = 0` là `verified_normal` + TK chưa bị gắn cờ; **loại bỏ nhóm đang chờ duyệt vàng (`dang_bi_bao_cao`) khỏi lớp âm** để tránh nhiễm bẩn nhãn.
+  - Trên Validation D56–70: chọn toàn bộ siêu tham số và ngưỡng Neyman-Pearson (`FPR ≤ 1%`) chỉ bằng các ca **nhân viên mới duyệt trong Ngày 56–70** (loại nhóm đang chờ duyệt vàng ở D70 khỏi lớp âm) — **0% sử dụng `gt_*`**.
+- **Chốt cấu hình trên `base` trước, chấm `holdout_mixed` sau cùng:** mọi điều chỉnh thiết kế chỉ kiểm chứng trên `base` + unit test; tập `holdout_mixed` (seed `20261203`) chỉ mở ở lượt chạy cuối.
