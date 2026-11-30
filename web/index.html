@@ -69,7 +69,7 @@ function showTurn(t) {
     extra = `<p>Câu xác nhận số tài khoản: ${t.vi_sao.y_nghia}.</p>`;
   } else if (t.vi_sao) {
     extra = `<p>Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${t.vi_sao.ten}</b>.</p>`;
-  } else {
+  } else if (t.ket_luan) {
     const k = t.ket_luan;
     extra = `<p>Kết luận <b>${k.muc}</b>, tình huống do mô hình chọn: ${names[k.top]}. Căn cứ trong bảng câu chuyện: ${
       k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`).join("; ") || "chưa có"}</p>`;

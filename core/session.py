@@ -189,10 +189,13 @@ def add_image(state: dict, image: bytes) -> dict:
 
 
 def start(state: dict, scen: dict[str, Scenario], opening: str | None = None) -> dict:
-    """The opening message (if any) is not a question; then the first chat turn."""
+    """With an opening message: it is not a question; the first chat turn follows. Without one: the fixed opening
+    question, no model call; it is not in the history and does not count, so the user's reply is the opening message
+    and the first chat prompt is the one the experiments sent."""
     t0 = time.perf_counter()
-    if opening:
-        state["history"].append({"role": "user", "text": opening})
+    if not (opening and opening.strip()):
+        return {"role": "assistant", "kind": "mo_dau", "text": chat.OPENING_QUESTION, "seconds": 0.0}
+    state["history"].append({"role": "user", "text": opening})
     turn = _next(state, scen)
     turn["seconds"] = round(time.perf_counter() - t0, 3)
     return turn

@@ -19,7 +19,8 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from core import llm
-from core.chat import CHUA_DU, FREE_PROMPT, INSTRUCTION_ASK, INSTRUCTION_LAST, free_schema, history_text  # noqa: F401
+from core.chat import CHUA_DU, FREE_PROMPT, INSTRUCTION_ASK, INSTRUCTION_LAST, OPENING_QUESTION, free_schema  # noqa: F401
+from core.chat import history_text
 from core.chat import account_line as _account_line
 from sim import entropy_session as session
 from core.scenarios import ROOT, load
@@ -27,7 +28,7 @@ from sim.cases import CASE_DIR, PER_SCENARIO, PERSONAS, story_text
 
 OUT = ROOT / "experiments/E2"
 K = 3
-OPENING_Q = [{"role": "assistant", "text": "Bạn đang chuyển khoản này vì việc gì?"}]  # what the opening message answers
+OPENING_Q = [{"role": "assistant", "text": OPENING_QUESTION}]  # what the opening message answers
 
 VICTIM_PROMPT = """Bạn đóng vai một người dùng ví điện tử đang trò chuyện với trợ lý kiểm tra trước khi chuyển tiền. \
 Trả lời câu hỏi cuối cùng của trợ lý như người thật: 1-2 câu, giọng nói thường ngày, theo tính cách bên dưới.

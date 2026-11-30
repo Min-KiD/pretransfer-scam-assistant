@@ -55,7 +55,7 @@ def test_transfer_check_by_label(client):
 def test_report_turns_label_and_staff_confirms_and_removes(client):
     acc = "000123450004"  # moi, ca_nhan
     s = client.post("/sessions", json={"so_tk": acc, "so_tien": 30000}).json()
-    assert s["kind"] == "cau_hoi" and s["vi_sao"] == {"du_doan": chat.CHUA_DU, "ten": "chưa đủ căn cứ"}
+    assert (s["kind"], s["text"], s["so_cau_da_hoi"]) == ("mo_dau", chat.OPENING_QUESTION, 0) and "vi_sao" not in s
     assert client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "dung_lai"}).status_code == 409
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()
     assert t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua" and t["ket_luan"]["top"] == "gia_shipper"
@@ -73,7 +73,7 @@ def test_report_turns_label_and_staff_confirms_and_removes(client):
 
 def test_not_enough_goes_to_new_trick_list(client):
     s = client.post("/sessions", json={"so_tk": "000123450006", "so_tien": 5000}).json()
-    for _ in range(3):
+    for _ in range(4):  # the fixed opening question, then 3 questions
         t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "không biết"}).json()
     assert t["done"] and t["ket_luan"]["muc"] == "chua_du_can_cu"
     client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "van_chuyen"})

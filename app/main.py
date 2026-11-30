@@ -60,7 +60,7 @@ def _turn_out(sid: str, turn: dict, state: dict) -> dict:
     elif turn["kind"] == "xac_nhan":
         out["vi_sao"] = {"truong": "xac_nhan_so_tai_khoan", "y_nghia": "Ảnh và số đang nhập lệch một ký tự; câu xác "
                          "nhận này không tính vào 3 câu hỏi", "loi_ich": {}}
-    else:
+    elif turn["kind"] == "ket_luan":
         c = state["conclusion"]
         out["ket_luan"] = {k: c[k] for k in ("muc", "top", "ten", "nhom", "top_p", "dau_hieu", "viec_can_kiem_tra",
                                              "can_cu", "thieu")}

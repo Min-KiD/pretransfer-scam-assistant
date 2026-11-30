@@ -64,19 +64,29 @@ def test_opening_alone_can_conclude_and_table_is_filled_at_the_end(stub):
     assert stub["chat"][0]["account"] == chat.account_line("moi", "ca_nhan", None)
 
 
+def test_opening_question_is_fixed_and_the_first_prompt_is_the_harness_one(stub):
+    s = session.new_state("moi")
+    turn = session.start(s, SC)
+    assert turn["kind"] == "mo_dau" and turn["text"] == chat.OPENING_QUESTION
+    assert stub["chat"] == [] and s["history"] == [] and s["asked"] == []  # no model call, not in the history
+    session.answer(s, SC, "mình trả tiền hàng")
+    assert stub["chat"][0]["history"] == [{"role": "user", "text": "mình trả tiền hàng"}]
+    assert stub["chat"][0]["asked"] == 0
+
+
 def test_three_question_cap_and_no_fill_until_the_end(stub):
     stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "Qua kênh nào?"), ("ca", "Họ xưng là ai?"),
                      ("ca", "Thêm một câu?")]
     s = session.new_state("moi")
-    assert session.start(s, SC)["kind"] == "cau_hoi"
-    for a in ("không biết", "gọi điện", "công an"):
+    assert session.start(s, SC)["kind"] == "mo_dau"
+    for a in ("mình chuyển tiền", "không biết", "gọi điện", "công an"):
         assert stub["fills"] == [] and not s["done"]
         turn = session.answer(s, SC, a)
     assert [c["asked"] for c in stub["chat"]] == [0, 1, 2, 3]
     assert s["done"] and turn["kind"] == "ket_luan" and len(s["asked"]) == 3  # the 4th question is not asked
     assert s["conclusion"]["top"] == "ca" and s["guesses"] == ["ship", "ship", "ca", "ca"]
-    assert [f[0] for f in stub["fills"]] == ["không biết", "gọi điện", "công an"]
-    assert [f[1] for f in stub["fills"]] == [1, 3, 5]  # each message is read with the history before it
+    assert [f[0] for f in stub["fills"]] == ["mình chuyển tiền", "không biết", "gọi điện", "công an"]
+    assert [f[1] for f in stub["fills"]] == [0, 2, 4, 6]  # each message is read with the history before it
     with pytest.raises(ValueError):
         session.answer(s, SC, "nữa")
 
@@ -129,11 +139,11 @@ def new(so_tk="000123450007"):
 def test_screenshot_goes_to_the_chat_model_and_its_fields_to_the_table(stub, monkeypatch):
     msg = {"order": 0, "side": "left", "text": "Đơn lỗi, chuyển phí"}
     image(monkeypatch, {"kenh": "sms", "tu_xung": "shipper"}, ["000123450007"], [msg])
-    stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "")]
+    stub["turns"] = [("ship", "")]
     s = new()
     session.start(s, SC)
     turn = session.answer(s, SC, "", image=b"img")
-    reading = stub["chat"][1]["reading"]
+    reading = stub["chat"][0]["reading"]
     assert set(reading) == set(session.READING_KEYS) and reading["messages"] == [msg]  # no story fields
     assert s["history"][-2] == {"role": "user", "text": "[ảnh]"} and turn["doc_anh"]["truong"] == ["kenh", "tu_xung"]
     t = s["table"]
@@ -157,7 +167,7 @@ def test_one_char_off_account_asks_once_without_using_a_question(stub, monkeypat
     s = new()
     session.start(s, SC)
     turn = session.answer(s, SC, "", image=b"img")
-    assert turn["kind"] == "xac_nhan" and "000123450001" in turn["text"] and len(s["asked"]) == 1
-    assert "chuoi:account" in s["table"]["khong_chac"] and len(stub["chat"]) == 1
+    assert turn["kind"] == "xac_nhan" and "000123450001" in turn["text"] and len(s["asked"]) == 0
+    assert "chuoi:account" in s["table"]["khong_chac"] and len(stub["chat"]) == 0
     turn = session.answer(s, SC, "đúng là số 0007")
-    assert turn["kind"] == "cau_hoi" and len(s["asked"]) == 2 and "chuoi:account" not in s["table"]["khong_chac"]
+    assert turn["kind"] == "cau_hoi" and len(s["asked"]) == 1 and "chuoi:account" not in s["table"]["khong_chac"]

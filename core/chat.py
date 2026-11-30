@@ -18,6 +18,9 @@ from .scenarios import Scenario
 CHAT_MODEL = llm.env_value("CHAT_MODEL") or "gemini-3.5-flash-lite"  # local:qwen3-4b-e13 with scripts/serve_chat.sh
 CHUA_DU = "chua_du_can_cu"
 MAX_QUESTIONS = 3
+# The app opens with this fixed question (no model call, not in the chat history); in the experiments the user's
+# opening message answers it (sim.run: the simulated user sees it).
+OPENING_QUESTION = "Bạn đang chuyển khoản này vì việc gì?"
 
 FREE_PROMPT = """Bạn là trợ lý giúp người dùng kiểm tra nhanh trước khi chuyển tiền. Nhiệm vụ: nhận ra tình huống của \
 người dùng giống kịch bản nào trong danh sách, hỏi tối đa 3 câu (mỗi lần một câu, ngắn, xưng "bạn").
