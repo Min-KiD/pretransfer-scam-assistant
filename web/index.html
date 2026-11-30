@@ -83,6 +83,11 @@ function showTurn(t) {
       a.khong_chac.length ? `; chưa chắc: ${a.khong_chac.join(", ")}` : ""}${
       a.mau_thuan.length ? `; mâu thuẫn: ${a.mau_thuan.join("; ")}` : ""}.</p>` + extra;
   }
+  if (t.canh_bao_do_thi && t.canh_bao_do_thi.canh_bao === "vang") {
+    const bc = (t.canh_bao_do_thi.do_thi && t.canh_bao_do_thi.do_thi.bang_chung || []).join("; ");
+    $("warn").className = "warn vang";
+    $("warn").textContent = "Đồ thị rủi ro vừa chuyển tài khoản này sang cảnh báo vàng" + (bc ? ` (${bc}).` : ".");
+  }
   $("why_body").innerHTML = extra + `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>`;
   if (t.done) {
     $("send").classList.add("hidden");
@@ -112,8 +117,15 @@ $("btn_check").onclick = async () => {
 };
 async function begin(c) {
   $("warn").className = c.canh_bao ? "warn " + c.canh_bao : "";
+  const graphEv = (c.do_thi && c.do_thi.bang_chung && c.do_thi.bang_chung.length)
+    ? ` (${c.do_thi.bang_chung[0]})` : "";
+  const fromGraph = c.do_thi && (c.do_thi.tu_dong_chuyen_vang || c.do_thi.tu_do_thi_truoc_do);
   $("warn").textContent = c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
-    : c.canh_bao === "vang" ? "Tài khoản này đang bị người dùng khác báo cáo." : "";
+    : c.canh_bao === "vang"
+      ? (fromGraph
+        ? `Tài khoản mới được đồ thị rủi ro chuyển sang cảnh báo vàng${graphEv}. Cần kiểm tra nhanh trước khi chuyển.`
+        : "Tài khoản này đang bị người dùng khác báo cáo.")
+      : "";
   $("chat").classList.remove("hidden");
   $("log").innerHTML = "";
   try {

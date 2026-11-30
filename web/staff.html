@@ -11,7 +11,11 @@
 <main>
   <section class="card">
     <h2>Cụm báo cáo</h2>
-    <p class="muted">Báo cáo nối thành cụm khi trùng tài khoản nhận, số điện thoại hoặc link.</p>
+    <p class="muted">Cụm được tách bằng đồ thị Louvain sau khi lọc siêu nút công cộng (Shopee, tổng đài...).</p>
+    <p id="hubs_note" class="muted"></p>
+    <h3>Tài khoản mới được đồ thị tự gắn vàng (chưa có báo cáo hoàn chỉnh)</h3>
+    <div id="graph_alerts"></div>
+    <h3>Cụm vụ việc từ báo cáo</h3>
     <div id="clusters"></div>
     <h3>Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")</h3>
     <div id="new"></div>
@@ -26,13 +30,28 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 async function load() {
   const r = await (await fetch("/staff/clusters")).json();
+  $("hubs_note").textContent = r.hub_da_loc && r.hub_da_loc.length
+    ? `Đã lọc ${r.hub_da_loc.length} đầu mối công cộng/siêu nút: ${r.hub_da_loc.slice(0, 6).map(h => h.value_masked).join(", ")}${r.hub_da_loc.length > 6 ? "..." : ""}`
+    : "";
+  $("graph_alerts").innerHTML = r.cho_duyet_tu_do_thi && r.cho_duyet_tu_do_thi.length ? r.cho_duyet_tu_do_thi.map(a => `
+    <div class="cluster">
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
+        <span class="muted">[đồ thị tự gắn vàng, điểm ${a.diem_do_thi}]</span>
+        <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
+        <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button></p>
+      ${a.sdt && a.sdt.length ? `<p>SĐT liên quan: ${a.sdt.map(esc).join(", ")}</p>` : ""}
+      ${a.link && a.link.length ? `<p>Link liên quan: ${a.link.map(esc).join(", ")}</p>` : ""}
+      ${a.bang_chung_do_thi && a.bang_chung_do_thi.length ? `<p><small class="muted">${esc(a.bang_chung_do_thi[0])}</small></p>` : ""}
+    </div>`).join("") : "<p class='muted'>Không có tài khoản chờ duyệt riêng từ đồ thị.</p>";
   $("clusters").innerHTML = r.cum.length ? r.cum.map(c => `
     <div class="cluster">
-      <p>${c.tai_khoan.map(a => `<b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
-        <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo</button>
-        <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button>`).join("<br>")}</p>
+      <p>${c.tai_khoan.map(a => `<b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>` +
+        `${a.dat_boi === "do_thi_tu_dong" ? ` <span class="muted">[đồ thị tự gắn vàng, điểm ${a.diem_do_thi}]</span>` : (a.diem_do_thi > 0 ? ` <span class="muted">[điểm đồ thị ${a.diem_do_thi}]</span>` : "")}` +
+        ` <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
+        <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button>` +
+        `${a.bang_chung_do_thi && a.bang_chung_do_thi.length ? `<br><small class="muted">${esc(a.bang_chung_do_thi[0])}</small>` : ""}`).join("<br>")}</p>
       ${c.sdt.length ? `<p>SĐT: ${c.sdt.map(esc).join(", ")}</p>` : ""}${c.link.length ? `<p>Link: ${c.link.map(esc).join(", ")}</p>` : ""}
-      <p>${c.so_bao_cao} báo cáo, ${c.giong_chieu_lua} kết luận "giống chiêu lừa":
+      <p>${c.so_bao_cao} báo cáo, ${c.giong_chieu_lua} kết luận "giống chiêu lừa"${c.diem_do_thi > 0 ? `, điểm đồ thị cụm: <b>${c.diem_do_thi}</b>` : ""}:
         ${c.bao_cao.map(b => `<a href="#" onclick="openReport(${b.id});return false">#${b.id}</a> (${b.muc}, ${esc(b.kich_ban)}, ${b.nut})`).join("; ")}</p>
     </div>`).join("") : "<p class='muted'>Chưa có báo cáo.</p>";
   $("new").innerHTML = r.co_the_la_chieu_moi.length ? r.co_the_la_chieu_moi.map(b =>

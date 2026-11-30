@@ -5,18 +5,27 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from core import infer as I
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
-from core.schema import FIELDS
+from core.schema import FIELDS, set_value
+from e7.service import (
+    build_staff_clusters,
+    evaluate_account_and_promote,
+    extract_clues_from_text,
+    promote_related_accounts,
+    reconcile_auto_yellow_accounts,
+)
 
 from .db import DB
 
@@ -33,6 +42,8 @@ def scen_names() -> dict:
 class TransferIn(BaseModel):
     so_tk: str
     so_tien: int
+    sdt: list[str] = Field(default_factory=list)
+    link: list[str] = Field(default_factory=list)
 
 
 @app.post("/transfer/check")
@@ -40,10 +51,12 @@ def transfer_check(body: TransferIn):
     so_tk = normalise_account(body.so_tk)
     if not so_tk:
         raise HTTPException(400, "số tài khoản trống")
+    graph_info = evaluate_account_and_promote(db, so_tk, extra_phones=body.sdt, extra_domains=body.link)
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
     return {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
             "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
-            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None}
+            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
+            "do_thi": graph_info}
 
 
 class SessionIn(BaseModel):
@@ -73,16 +86,25 @@ def _turn_out(sid: str, turn: dict, state: dict) -> dict:
 @app.post("/sessions")
 def create_session(body: SessionIn):
     so_tk = normalise_account(body.so_tk)
+    txt_phones, txt_domains = extract_clues_from_text(body.tin_mo_dau or "", exclude_account=so_tk)
+    graph_info = evaluate_account_and_promote(db, so_tk, extra_phones=txt_phones, extra_domains=txt_domains)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
     state = S.new_state(acc["nhan"], acc["loai"], None, body.so_tien)
     state["so_tk"] = so_tk
+    if txt_phones:
+        state["table"]["chuoi_trich"]["phone"] = sorted(set(state["table"]["chuoi_trich"]["phone"]) | set(txt_phones))
+    if txt_domains:
+        state["table"]["chuoi_trich"]["link"] = sorted(set(state["table"]["chuoi_trich"]["link"]) | set(txt_domains))
     sid = uuid.uuid4().hex[:12]
     if body.tin_mo_dau:
         db.add_message(sid, "user", body.tin_mo_dau)
     turn = S.start(state, SCEN, body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state)
-    return _turn_out(sid, turn, state)
+    out = _turn_out(sid, turn, state)
+    if graph_info.get("tu_dong_chuyen_vang"):
+        out["canh_bao_do_thi"] = {"nhan": "dang_bi_bao_cao", "canh_bao": "vang", "do_thi": graph_info}
+    return out
 
 
 @app.post("/sessions/{sid}/messages")
@@ -98,11 +120,50 @@ async def post_message(sid: str, text: str = Form(""), image: UploadFile | None 
         raise HTTPException(400, "cần chữ hoặc ảnh")
     if data and len(data) > 8 * 1024 * 1024:
         raise HTTPException(413, "ảnh quá 8 MB")
+
+    # 1. Extract clues from plain text BEFORE Bayesian inference so auto-yellow feeds into posterior immediately
+    graph_alert = None
+    txt_phones, txt_domains = extract_clues_from_text(text, exclude_account=row["so_tk"])
+    if txt_phones or txt_domains:
+        ct = state["table"]["chuoi_trich"]
+        ct["phone"] = sorted(set(ct["phone"]) | set(txt_phones))
+        ct["link"] = sorted(set(ct["link"]) | set(txt_domains))
+        g_pre = evaluate_account_and_promote(db, row["so_tk"], extra_phones=ct["phone"], extra_domains=ct["link"])
+        if g_pre.get("tu_dong_chuyen_vang"):
+            reason = "; ".join(g_pre["bang_chung"]) or "đồ thị rủi ro phát hiện liên kết với tài khoản lừa đảo"
+            state["table"] = set_value(state["table"], "nhan_tai_khoan", "dang_bi_bao_cao", "do_thi_tu_dong", reason)
+            graph_alert = {"nhan": "dang_bi_bao_cao", "canh_bao": "vang", "do_thi": g_pre}
+
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     turn = S.answer(state, SCEN, text, image=data)
     db.add_message(sid, "assistant", turn["text"])
+
+    # 2. If screenshot added new phones/links, run live graph check & sync posterior/conclusion if promoted
+    strings = state["table"]["chuoi_trich"]
+    if data and (strings["phone"] or strings["link"]) and graph_alert is None:
+        g_post = evaluate_account_and_promote(
+            db, row["so_tk"], extra_phones=strings["phone"], extra_domains=strings["link"],
+        )
+        if g_post.get("tu_dong_chuyen_vang"):
+            reason = "; ".join(g_post["bang_chung"]) or "đồ thị rủi ro phát hiện liên kết với tài khoản lừa đảo"
+            state["table"] = set_value(state["table"], "nhan_tai_khoan", "dang_bi_bao_cao", "do_thi_tu_dong", reason)
+            post = I.posterior(state["table"], SCEN)
+            turn["phan_phoi"] = {k: round(v, 4) for k, v in sorted(post.items(), key=lambda x: -x[1])[:5]}
+            if state["done"] and state.get("conclusion"):
+                c_new = I.conclude(state["table"], SCEN, state["asked"])
+                state["conclusion"] = {
+                    **asdict(c_new),
+                    "ten": SCEN[c_new.top].ten,
+                    "nhom": SCEN[c_new.top].nhom,
+                    "loi": state["conclusion"].get("loi", turn["text"]),
+                }
+            graph_alert = {"nhan": "dang_bi_bao_cao", "canh_bao": "vang", "do_thi": g_post}
+
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
-    return _turn_out(sid, turn, state)
+    out = _turn_out(sid, turn, state)
+    if graph_alert is not None:
+        out["canh_bao_do_thi"] = graph_alert
+    return out
 
 
 class DecisionIn(BaseModel):
@@ -126,45 +187,15 @@ def decision(sid: str, body: DecisionIn):
     acc = db.account(row["so_tk"])
     if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
         db.set_label(row["so_tk"], "dang_bi_bao_cao", "bao_cao_tu_dong")
-    return {"report_id": rid, "nhan_tai_khoan": db.account(row["so_tk"])["nhan"]}
+    promoted = promote_related_accounts(db)
+    cur_acc = db.account(row["so_tk"]) or {"nhan": "moi"}
+    return {"report_id": rid, "nhan_tai_khoan": cur_acc["nhan"], "do_thi_chuyen_vang": promoted}
 
 
 @app.get("/staff/clusters")
 def clusters():
-    """Reports joined when they share the receiving account, a phone number or a link. Reports that ended in
-    'chưa đủ căn cứ' are listed apart as possible new tricks."""
-    reps = db.reports()
-    parent = {r["id"]: r["id"] for r in reps}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    owner = {}
-    for r in reps:
-        for key in [("tk", r["so_tk"])] + [("sdt", p) for p in r["sdt"]] + [("link", l) for l in r["link"]]:
-            if key in owner:
-                parent[find(r["id"])] = find(owner[key])
-            else:
-                owner[key] = r["id"]
-    groups = {}
-    for r in reps:
-        groups.setdefault(find(r["id"]), []).append(r)
-    out = []
-    for rs in groups.values():
-        accs = sorted({r["so_tk"] for r in rs})
-        out.append({"tai_khoan": [{"so_tk": a, "nhan": (db.account(a) or {"nhan": "moi"})["nhan"],
-                                   "chu_tk": (db.account(a) or {}).get("chu_tk")} for a in accs],
-                    "sdt": sorted({p for r in rs for p in r["sdt"]}), "link": sorted({l for r in rs for l in r["link"]}),
-                    "bao_cao": [{"id": r["id"], "muc": r["muc"], "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN
-                                 else r["kich_ban"], "nut": r["nut"], "tao_luc": r["tao_luc"]} for r in rs],
-                    "so_bao_cao": len(rs), "giong_chieu_lua": sum(r["muc"] == "giong_chieu_lua" for r in rs)})
-    out.sort(key=lambda g: (-g["giong_chieu_lua"], -g["so_bao_cao"]))
-    new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
-    return {"cum": [g for g in out if g["giong_chieu_lua"] or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])],
-            "co_the_la_chieu_moi": new}
+    """Hub-filtered Louvain clusters with Red-only PPR graph risk scores & masked evidence paths."""
+    return build_staff_clusters(db, SCEN)
 
 
 @app.get("/staff/reports/{rid}")
@@ -184,11 +215,20 @@ class LabelIn(BaseModel):
 @app.post("/staff/accounts/{so_tk}/label")
 def set_label(so_tk: str, body: LabelIn):
     so_tk = normalise_account(so_tk)
+    promoted = []
+    reverted = []
+    db.delete_graph_alert(so_tk)
     if body.hanh_dong == "duyet":
         db.set_label(so_tk, "da_xac_nhan", "nhan_vien")
-    else:  # "không phải lừa đảo": back to an unlabelled receiver
+        promoted = promote_related_accounts(db)
+    else:  # "không phải lừa đảo": back to an unlabelled receiver (staff-cleared barrier for graph)
         db.set_label(so_tk, "moi", "nhan_vien_go")
-    return db.account(so_tk)
+        reverted = reconcile_auto_yellow_accounts(db)
+    return {
+        **(db.account(so_tk) or {"so_tk": so_tk, "nhan": "moi"}),
+        "do_thi_chuyen_vang": promoted,
+        "do_thi_go_vang": reverted,
+    }
 
 
 @app.get("/")
