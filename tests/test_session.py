@@ -27,22 +27,28 @@ def res(output=None, text=""):
 
 @pytest.fixture
 def stub(monkeypatch):
-    box = {"turns": [], "chat": [], "fills": [], "answers": {}}
+    box = {"turns": [], "chat": [], "fills": [], "answers": {}, "kw": {}}
 
-    def ask_next(history, scen, account, asked, reading=None, model=None):
+    def ask_next(history, scen, account, asked, reading=None, model=None, **k):
+        box["kw"]["chat"] = k
         box["chat"].append({"history": list(history), "asked": asked, "reading": reading, "account": account})
         du_doan, q = box["turns"].pop(0) if box["turns"] else ("ship", "")
         r = res()
         r.parsed = chat.ChatTurn(du_doan=du_doan, cau_hoi=q)
         return r
 
-    def dien_bang(text, field, history):
+    def dien_bang(text, field, history, **k):
+        box["kw"]["dien_bang"] = k
         box["fills"].append((text, len(history)))
         return dialog.clean_fills(box["answers"].get(text, [])), res(), 0
 
+    def viet_ket_luan(c, ten, table, **k):
+        box["kw"]["ket_luan"] = k
+        return res(text=f"kết luận {c.muc} {ten}")
+
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "dien_bang", dien_bang)
-    monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table: res(text=f"kết luận {c.muc} {ten}"))
+    monkeypatch.setattr(dialog, "viet_ket_luan", viet_ket_luan)
     return box
 
 
@@ -90,12 +96,28 @@ def test_not_enough_and_a_broken_turn_both_end_in_chua_du(stub, monkeypatch):
     assert session.start(s, SC, "x")["kind"] == "ket_luan" and s["conclusion"]["muc"] == "chua_du_can_cu"
 
 
-def image(monkeypatch, fields=None, account=(), messages=()):
+def image(monkeypatch, fields=None, account=(), messages=(), seen=None):
     out = {"messages": list(messages), "accounts": [{"number": a, "bank": None, "holder": None} for a in account],
            "phones": [], "links": [], "amounts": [], "kenh": "khong_ro"}
     rd = reader.Reading("vlm", dict(fields or {}), result=res(output=out))
     rd.strings["account"] = list(account)
-    monkeypatch.setattr(reader, "READERS", [lambda img, model=None: rd])
+
+    def read(img, model=None, **k):
+        if seen is not None:
+            seen["reader"] = k
+        return rd
+
+    monkeypatch.setattr(reader, "READERS", [read])
+
+
+def test_app_calls_use_the_short_timeouts(stub, monkeypatch):
+    image(monkeypatch, {"kenh": "sms"}, ["000123450007"], seen=stub["kw"])
+    stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "")]
+    s = new()
+    session.start(s, SC, "shipper nhắn")
+    session.answer(s, SC, "họ nhắn trước", image=b"img")
+    assert stub["kw"] == {"chat": {"timeout": 20, "retries": 1}, "reader": {"timeout": 30, "retries": 1},
+                          "dien_bang": {"timeout": 20, "retries": 1}, "ket_luan": {"timeout": 20, "retries": 1}}
 
 
 def new(so_tk="000123450007"):

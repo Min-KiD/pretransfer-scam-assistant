@@ -19,7 +19,7 @@ SHIP = [{"truong": "tu_xung", "gia_tri": ["shipper"], "trich": "shipper"},
         {"truong": "ly_do_tien", "gia_tri": ["khac_phuc_loi"], "trich": "đơn lỗi"}]
 
 
-def ask_next(history, scen, account, asked, reading=None, model=None):
+def ask_next(history, scen, account, asked, reading=None, model=None, **k):
     """Stub chat model: a shipper story is gia_shipper at once; otherwise it keeps asking, and says chua_du at the end."""
     said = " ".join(m["text"] for m in history if m["role"] == "user")
     du_doan, q = ("gia_shipper", "") if "shipper" in said else (chat.CHUA_DU, f"hỏi {asked + 1}?")
@@ -32,9 +32,9 @@ def ask_next(history, scen, account, asked, reading=None, model=None):
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_DB", str(tmp_path / "t.sqlite"))
     monkeypatch.setattr(dialog, "dien_bang",
-                        lambda text, f, h: (dialog.clean_fills(SHIP if "shipper" in text else []), fake(), 0))
+                        lambda text, f, h, **k: (dialog.clean_fills(SHIP if "shipper" in text else []), fake(), 0))
     monkeypatch.setattr(chat, "ask_next", ask_next)
-    monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table: fake(f"kết luận {c.muc}"))
+    monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
     import app.db
     import app.main
     importlib.reload(app.db)
@@ -86,7 +86,7 @@ def test_image_one_char_off_gets_free_confirmation(client, monkeypatch):
     from core import reader
     rd = reader.Reading("vlm", {"kenh": "zalo", "tu_xung": "shipper"}, result=fake())
     rd.strings["account"] = ["000123450005"]  # paying 000123450004
-    monkeypatch.setattr(reader, "READERS", [lambda img, model=None: rd])
+    monkeypatch.setattr(reader, "READERS", [lambda img, model=None, **k: rd])
     s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
     t = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", b"x", "image/png")}).json()
     assert t["kind"] == "xac_nhan" and "000123450005" in t["text"] and t["so_cau_da_hoi"] == s["so_cau_da_hoi"]

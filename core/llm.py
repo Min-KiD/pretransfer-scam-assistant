@@ -1,12 +1,14 @@
 """The only place that talks to a model provider. Calls go through LangChain chat models; nothing else imports a
 provider SDK or LangChain.
 
-    generate(prompt, image=None, output=None, schema=None, system=None, model=None) -> Result
+    generate(prompt, image=None, output=None, schema=None, system=None, model=None, retries=5, timeout=600) -> Result
 output: a Pydantic class. The reply is decoded under its JSON schema and validated into it: Result.parsed is the
-instance, Result.output the same as a dict. schema: a JSON schema dict instead (Result.output only). Neither: plain text
-in Result.text. Token counts, seconds and USD (list prices in core.prices) come with every result, and every call is
-added to USAGE so callers can enforce a budget. Result.retries counts failed attempts before the one returned (errors
-and replies that do not parse or validate).
+instance, Result.output the same as a dict. schema: a JSON schema dict instead (Result.output only); given together
+with output, the dict is what the provider gets and output only validates the reply. Neither: plain text in
+Result.text. Token counts, seconds and USD (list prices in core.prices) come with every result, and every reply is
+added to USAGE so callers can enforce a budget (USAGE.failed counts attempts that gave no usable reply). Result.retries
+counts failed attempts before the one returned (errors and replies that do not parse or validate). timeout is per
+attempt; the app's calls use short ones (core.settings).
 
 Structured output always uses the provider's own constrained decoding (LangChain `with_structured_output` with
 method="json_schema"), never tool calling: tool calling changes what the model sees compared with the experiments.
@@ -17,7 +19,8 @@ Model names (default from $LLM_MODEL):
 - "anthropic:<model>" goes to Anthropic's Messages API, the schema as `output_config.format`. No temperature, thinking
   at the model's default.
 - "<provider>:<model>" otherwise goes to an OpenAI-style /chat/completions endpoint (PROVIDERS): "local:<name>" is a
-  vLLM server on the GPU box at $LOCAL_LLM_URL (greedy, thinking off in the chat template; a retry samples at 0.7);
+  vLLM server on the GPU box at $LOCAL_LLM_URL (greedy, thinking off in the chat template; a retry after a reply that
+  does not parse or validate samples at 0.7, a retry after a network or server error stays greedy);
   "openai:" needs a key in the environment or .env. $LOCAL_LLM_SCHEMA=0 turns constrained decoding off for the local
   server: the schema goes into the prompt as text and a reply that does not parse is asked again.
 A 4xx error other than 408/409/429, or a provider saying the account has no credit, fails at once; other errors are
@@ -47,7 +50,8 @@ PROVIDERS = {
     "anthropic": (None, ("CLAUDE_API_KEY", "ANTHROPIC_API_KEY")),  # the SDK's default base URL
 }
 LOCAL_DEFAULT_URL = "http://127.0.0.1:8000/v1"
-NO_CREDIT = ("insufficient_quota", "credit balance", "billing")  # out of money: fail at once, never retry
+NO_CREDIT = ("insufficient_quota", "credit balance")  # out of money: fail at once, never retry (Gemini's ordinary 429
+# says "check your plan and billing details", so "billing" alone would stop every rate-limited call)
 RETRYABLE_4XX = (408, 409, 429)
 SCHEMA_IN_PROMPT = "\n\nTrả về đúng một đối tượng JSON hợp lệ theo JSON Schema dưới đây, không thêm chữ nào khác:\n"
 
@@ -68,7 +72,8 @@ class Result:
 
 @dataclass
 class Usage:
-    calls: int = 0
+    calls: int = 0  # replies received (billed), usable or not
+    failed: int = 0  # attempts that gave no usable reply: errors, timeouts, replies that do not parse or validate
     tokens_in: int = 0
     tokens_out: int = 0
     usd: float = 0.0
@@ -83,12 +88,20 @@ class Usage:
             self.usd += r.usd
             self.usd_by_model[r.model] = self.usd_by_model.get(r.model, 0.0) + r.usd
 
+    def fail(self):
+        with self.lock:
+            self.failed += 1
+
 
 USAGE = Usage()
 
 
 class LLMError(RuntimeError):
-    pass
+    """No usable reply. reason: timeout, refused, http <status>, invalid (the reply did not parse or validate), error."""
+
+    def __init__(self, message: str, reason: str = "error"):
+        super().__init__(message)
+        self.reason = reason
 
 
 def env_value(name: str) -> str | None:
@@ -169,27 +182,27 @@ _chat_models: dict[tuple, Any] = {}
 _chat_models_lock = threading.Lock()
 
 
-def _chat_model(model: str, temperature: float | None, max_tokens: int | None):
-    """One LangChain chat model per (model name, temperature, max_tokens), built on first use. Their own retries are
-    off: generate() retries, so Result.retries counts every failed attempt."""
-    key = (model, temperature, max_tokens)
+def _chat_model(model: str, temperature: float | None, max_tokens: int | None, timeout: float):
+    """One LangChain chat model per (model name, temperature, max_tokens, timeout), built on first use. Their own
+    retries are off: generate() retries, so Result.retries counts every failed attempt."""
+    key = (model, temperature, max_tokens, timeout)
     with _chat_models_lock:
         if key not in _chat_models:
-            _chat_models[key] = _new_chat_model(model, temperature, max_tokens)
+            _chat_models[key] = _new_chat_model(model, temperature, max_tokens, timeout)
         return _chat_models[key]
 
 
-def _new_chat_model(model: str, temperature: float | None, max_tokens: int | None):
+def _new_chat_model(model: str, temperature: float | None, max_tokens: int | None, timeout: float):
     provider, name = provider_of(model)
     if provider == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
         name, _, level = name.partition("@")
-        return ChatGoogleGenerativeAI(model=name, google_api_key=_api_key(provider), max_retries=0,
+        return ChatGoogleGenerativeAI(model=name, google_api_key=_api_key(provider), max_retries=0, timeout=timeout,
                                       max_output_tokens=max_tokens, **({"thinking_level": level} if level else {}))
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(model=name, api_key=_api_key(provider), max_tokens=max_tokens or 8192, max_retries=0,
-                             default_request_timeout=600)
+                             default_request_timeout=timeout)
     from langchain_openai import ChatOpenAI
     base = PROVIDERS[provider][0]
     url = (env_value(base) or LOCAL_DEFAULT_URL) if provider == "local" else base
@@ -197,14 +210,15 @@ def _new_chat_model(model: str, temperature: float | None, max_tokens: int | Non
     if provider == "local":
         # Thinking off (Qwen3.5 and Gemma 4 chat templates read enable_thinking)
         extra = {"temperature": temperature, "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
-    return ChatOpenAI(model=name, base_url=url, api_key=_api_key(provider), max_retries=0, timeout=600,
+    return ChatOpenAI(model=name, base_url=url, api_key=_api_key(provider), max_retries=0, timeout=timeout,
                       use_responses_api=False, max_tokens=max_tokens, **extra)
 
 
-def _structured_target(output, schema: dict | None, provider: str):
-    """What with_structured_output gets: the Pydantic class as it is, or the dict schema in the form each provider
-    takes (OpenAI-style: named "out" and not strict, as before LangChain; Anthropic: our closed subset)."""
-    if output is not None:
+def _structured_target(output, schema: dict, provider: str):
+    """What with_structured_output gets: the Pydantic class (Gemini and Anthropic when no dict schema is given), or
+    the dict schema in the form each provider takes (OpenAI-style: named "out" and not strict, as before LangChain, also
+    for a Pydantic class, which generate() then validates itself; Anthropic: our closed subset)."""
+    if output is not None and provider in ("gemini", "anthropic"):
         return output
     if provider == "anthropic":
         return anthropic_schema(schema)
@@ -219,9 +233,21 @@ def _content(text: str, image: bytes | None) -> list[dict]:
     return blocks + [{"type": "text", "text": text}]
 
 
+def _causes(e: BaseException):
+    """The exception and its chain of causes (LangChain wraps the SDK error; the HTTP status sits on the cause)."""
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        yield e
+        e = e.__cause__ or e.__context__
+
+
 def _status_of(e: Exception) -> int | None:
-    s = getattr(e, "status_code", None) or getattr(e, "code", None)
-    return s if isinstance(s, int) else None
+    for x in _causes(e):
+        s = getattr(x, "status_code", None) or getattr(x, "code", None)
+        if isinstance(s, int) and 100 <= s < 600:
+            return s
+    return None
 
 
 def _fails_at_once(e: Exception) -> bool:
@@ -229,6 +255,19 @@ def _fails_at_once(e: Exception) -> bool:
     if s is not None and 400 <= s < 500 and any(m in str(e).lower() for m in NO_CREDIT):
         return True
     return s is not None and 400 <= s < 500 and s not in RETRYABLE_4XX
+
+
+def reason_of(e: BaseException) -> str:
+    """Why a call failed, for the usage log: timeout, refused (no connection), http <status>, or error."""
+    s = _status_of(e)
+    if s is not None:
+        return f"http {s}"
+    names = [type(x).__name__ for x in _causes(e)]
+    if any("Timeout" in n for n in names):
+        return "timeout"
+    if any("Connect" in n or n == "ConnectionRefusedError" for n in names):
+        return "refused"
+    return "error"
 
 
 def _result(message, model: str, seconds: float, attempt: int) -> Result:
@@ -251,31 +290,36 @@ def _sleep_before_retry(attempt: int):
 
 
 def generate(prompt: str, image: bytes | None = None, schema: dict | None = None, system: str | None = None,
-             model: str | None = None, retries: int = 5, max_tokens: int | None = None, output=None) -> Result:
+             model: str | None = None, retries: int = 5, max_tokens: int | None = None, output=None,
+             timeout: float = 600) -> Result:
+    """timeout: seconds per attempt; retries: attempts after the first (each failed attempt waits a backoff, so an app
+    call costs at most about (retries + 1) * timeout + 3 s). Raises LLMError, its .reason the last attempt's."""
     from langchain_core.messages import HumanMessage, SystemMessage
 
     model = model or DEFAULT_MODEL
     provider = provider_of(model)[0]
-    json_schema = output.model_json_schema() if output is not None else schema
+    json_schema = schema if schema is not None else output.model_json_schema() if output is not None else None
     structured = json_schema is not None
     native = structured and not (provider == "local" and os.environ.get("LOCAL_LLM_SCHEMA") == "0")
     text = prompt + (SCHEMA_IN_PROMPT + json.dumps(json_schema, ensure_ascii=False) if structured and not native else "")
     messages = ([SystemMessage(system)] if system else []) + [HumanMessage(content=_content(text, image))]
-    last = ""
+    last, reason, sample = "", "error", False
     for attempt in range(retries + 1):
-        # Local: greedy first; a retry after a malformed reply samples, since greedy would only repeat it.
-        temperature = (0 if attempt == 0 else 0.7) if provider == "local" else None
-        chat = _chat_model(model, temperature, max_tokens)
+        # Local: greedy; a retry after a malformed or invalid reply samples, since greedy would only repeat it. A retry
+        # after a network or server error stays greedy.
+        temperature = (0.7 if sample else 0) if provider == "local" else None
+        chat = _chat_model(model, temperature, max_tokens, timeout)
         if native:
-            chat = chat.with_structured_output(_structured_target(output, schema, provider), method="json_schema",
+            chat = chat.with_structured_output(_structured_target(output, json_schema, provider), method="json_schema",
                                                include_raw=True)
         t0 = time.perf_counter()
         try:
             reply = chat.invoke(messages)
         except Exception as e:  # rate limits, 5xx, timeouts
-            last = f"{type(e).__name__}: {str(e)[:200]}"
+            USAGE.fail()
+            last, reason = f"{type(e).__name__}: {str(e)[:200]}", reason_of(e)
             if _fails_at_once(e):
-                raise LLMError(last) from e
+                raise LLMError(last, reason) from e
             if attempt < retries:
                 _sleep_before_retry(attempt)
             continue
@@ -290,12 +334,13 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
                 parsed = reply["parsed"]
             elif structured:
                 parsed = parse_json(r.text, json_schema)
-                if output is not None:
-                    parsed = output.model_validate(parsed)
             else:
                 return r
+            if output is not None and not isinstance(parsed, output):
+                parsed = output.model_validate(parsed)
         except Exception as e:  # malformed or invalid reply, refusal, cut off
-            last = f"{type(e).__name__}: {str(e)[:200]}"
+            USAGE.fail()
+            last, reason, sample = f"{type(e).__name__}: {str(e)[:200]}", "invalid", True
             if attempt < retries:
                 _sleep_before_retry(attempt)
             continue
@@ -304,4 +349,4 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
         else:
             r.output = parsed
         return r
-    raise LLMError(last)
+    raise LLMError(last, reason)

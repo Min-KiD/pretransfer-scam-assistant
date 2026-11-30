@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
 from . import chat, dialog, llm, reader
+from .settings import call_args
 from .infer import GENERIC_CHECKS, Conclusion, choose_field, conclude, evidence, posterior
 from .lookup import ten_khop_tu_xung as name_match
 from .scenarios import Scenario
@@ -64,7 +65,7 @@ def _next(state: dict, scen: dict[str, Scenario]) -> dict:
         return _say(state, {"kind": "xac_nhan", "text": state["confirm"]})
     asked = len(state["asked"])
     try:
-        r = chat.ask_next(state["history"], scen, _account(state), asked, state["reading"])
+        r = chat.ask_next(state["history"], scen, _account(state), asked, state["reading"], **call_args("chat"))
         _log_call(state, "chat", r)
         du_doan, q = r.parsed.du_doan, r.parsed.cau_hoi.strip()
     except llm.LLMError:  # no valid turn after the retries: stop without a guess, as sim/run.py does
@@ -120,7 +121,8 @@ def fill_table(state: dict):
     msgs = [(i, m["text"].removesuffix(IMAGE_TAG)) for i, m in enumerate(state["history"]) if m["role"] == "user"]
     msgs = [(i, text) for i, text in msgs if text.strip()]
     with ThreadPoolExecutor(4) as ex:
-        results = list(ex.map(lambda m: dialog.dien_bang(m[1], None, state["history"][:m[0]]), msgs))
+        results = list(ex.map(lambda m: dialog.dien_bang(m[1], None, state["history"][:m[0]], **call_args("dien_bang")),
+                              msgs))
     for (i, _), (fills, r, dropped) in zip(msgs, results):
         source = "tin_mo_dau" if i == 0 else "tra_loi"
         _log_call(state, "dien_bang", r)
@@ -145,7 +147,7 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
     second = next(k for k in base.phan_phoi if k != top)
     c = Conclusion(muc, top, base.phan_phoi.get(top, 0.0), base.phan_phoi, signs, checks,
                    evidence(t, top, second, scen), missing)
-    r = dialog.viet_ket_luan(c, scen[top].ten, t)
+    r = dialog.viet_ket_luan(c, scen[top].ten, t, **call_args("ket_luan"))
     _log_call(state, "ket_luan", r)
     state["done"], state["pending"] = True, None
     state["conclusion"] = {**asdict(c), "ten": scen[top].ten, "nhom": scen[top].nhom, "loi": r.text}
@@ -157,7 +159,7 @@ def add_image(state: dict, image: bytes) -> dict:
     """Read a chat screenshot: keep its messages and strings for the chat model and its story fields for the end.
     An account in the image one character off the account being paid goes to khong_chac (an E1 finding: that is
     usually a misread, not a contradiction) and triggers the one confirmation question."""
-    fields, strings, unsure, results = reader.read_screenshot(image)
+    fields, strings, unsure, results = reader.read_screenshot(image, **call_args("reader"))
     for r in results:
         _log_call(state, "doc_anh", r)
     out = (results[0].output or {}) if results else {}

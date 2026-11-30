@@ -107,7 +107,7 @@ né tránh thì không điền.
 
 
 def dien_bang(tin_nhan_nguoi_dung: str, truong_dang_hoi: str | None,
-              lich_su: list[dict]) -> tuple[list[dict], llm.Result, int]:
+              lich_su: list[dict], **gen) -> tuple[list[dict], llm.Result, int]:
     """Returns (fills, result, dropped): validated fills [{truong, gia_tri, trich}] (gia_tri is a value, or a list for
     multi-select fields) whose quote is really in the message, and how many otherwise valid fills were dropped because
     their quote was not."""
@@ -115,7 +115,7 @@ def dien_bang(tin_nhan_nguoi_dung: str, truong_dang_hoi: str | None,
     focus = (f"- Trợ lý vừa hỏi về `{truong_dang_hoi}`." if truong_dang_hoi else "")
     p = FILL_PROMPT.format(fields=fields, focus=focus, data_rule=DATA_RULE, history=_history(lich_su) or "(chưa có)",
                            message=tin_nhan_nguoi_dung)
-    r = llm.generate(p, schema=fill_schema())
+    r = llm.generate(p, schema=fill_schema(), **gen)
     valid = clean_fills((r.output or {}).get("dien", []))
     kept = [f for f in valid if quote_in(f["trich"], tin_nhan_nguoi_dung)]
     return kept, r, len(valid) - len(kept)
@@ -177,11 +177,12 @@ def matched_points(ket_qua: Conclusion, table: dict) -> list[str]:
     return [f"{FIELDS[c['truong']].label}: {c['gia_tri']}" + notes.get(c["truong"], "") for c in ket_qua.can_cu]
 
 
-def viet_ket_luan(ket_qua: Conclusion, ten_kich_ban: str, table: dict) -> llm.Result:
+def viet_ket_luan(ket_qua: Conclusion, ten_kich_ban: str, table: dict, **gen) -> llm.Result:
     data = {"muc": MUC_VI[ket_qua.muc], "tinh_huong_giong": ten_kich_ban if ket_qua.muc != "chua_du_can_cu" else None,
             "diem_trung": matched_points(ket_qua, table) if ket_qua.muc != "chua_du_can_cu" else [],
             "viec_can_kiem_tra": ket_qua.viec_can_kiem_tra[:2],
             "diem_con_thieu": [FIELDS[f].label for f in ket_qua.thieu]}
-    r = llm.generate(CONCLUSION_PROMPT.format(style=STYLE[ket_qua.muc], data=json.dumps(data, ensure_ascii=False, indent=1)))
+    r = llm.generate(CONCLUSION_PROMPT.format(style=STYLE[ket_qua.muc], data=json.dumps(data, ensure_ascii=False, indent=1)),
+                     **gen)
     r.text = r.text.strip()
     return r

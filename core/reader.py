@@ -123,8 +123,8 @@ def domain(link: str) -> str:
     return s.split("/", 1)[0].removeprefix("www.")
 
 
-def vlm_reader(image: bytes, model: str | None = None) -> Reading:
-    r = llm.generate(READER_PROMPT, image=image, output=ScreenshotReading, model=model or READER_MODEL)
+def vlm_reader(image: bytes, model: str | None = None, **gen) -> Reading:
+    r = llm.generate(READER_PROMPT, image=image, output=ScreenshotReading, model=model or READER_MODEL, **gen)
     o = r.parsed
     rd = Reading("vlm", result=r)
     for n in IMAGE_FIELDS:
@@ -166,10 +166,12 @@ def merge(readings: list[Reading]) -> tuple[dict, dict, list[str]]:
     return fields, strings, unsure
 
 
-def read_screenshot(image: bytes, model: str | None = None) -> tuple[dict, dict, list[str], list[llm.Result]]:
-    """model: the reading model (default READER_MODEL). Result.output of each result is the reader's full JSON
-    (messages, strings and story fields); Result.parsed the same as a ScreenshotReading."""
-    readings = [reader(image, model) for reader in READERS]
+def read_screenshot(image: bytes, model: str | None = None,
+                    **gen) -> tuple[dict, dict, list[str], list[llm.Result]]:
+    """model: the reading model (default READER_MODEL); gen: llm.generate's timeout, retries. Result.output of each
+    result is the reader's full JSON (messages, strings and story fields); Result.parsed the same as a
+    ScreenshotReading."""
+    readings = [reader(image, model, **gen) for reader in READERS]
     fields, strings, unsure = merge(readings)
     return fields, strings, unsure, [r.result for r in readings if r.result]
 

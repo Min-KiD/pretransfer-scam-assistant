@@ -82,9 +82,9 @@ def _turn_class(ids: tuple[str, ...]) -> type[ChatTurn]:
 
 
 def ask_next(history: list[dict], scen: dict[str, Scenario], account: str, asked: int,
-             reading: dict | None = None, model: str | None = None) -> llm.Result:
+             reading: dict | None = None, model: str | None = None, **gen) -> llm.Result:
     """One chat turn. history: [{role: user|assistant, text}]; account: account_line(...); asked: questions asked so
     far (at MAX_QUESTIONS the model may only conclude); reading: the screenshot's messages and strings. The reply is in
-    Result.parsed (a ChatTurn, du_doan limited to the scenario ids and CHUA_DU)."""
+    Result.parsed (a ChatTurn, du_doan limited to the scenario ids and CHUA_DU). gen: llm.generate's timeout, retries."""
     return llm.generate(chat_prompt(history, scen, account, asked, reading), output=_turn_class(tuple(scen)),
-                        model=model or CHAT_MODEL)
+                        model=model or CHAT_MODEL, **gen)

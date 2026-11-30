@@ -1,7 +1,8 @@
 """core.llm against a fake HTTP server standing in for each provider: what each request carries, and the parsing."""
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal
 
 import pytest
@@ -38,8 +39,9 @@ def canned(path: str, body: dict, text: str) -> dict:
 
 @pytest.fixture
 def server(monkeypatch):
-    """Records (path, body) of every request; replies with box["replies"] in turn (REPLY when empty)."""
-    box = {"seen": [], "replies": []}
+    """Records (path, body) of every request; replies with box["replies"] in turn (REPLY when empty). A reply is the
+    text the model says, or (status, error body) for an HTTP error. box["hang"]: seconds of sleep before each reply."""
+    box = {"seen": [], "replies": [], "hang": 0}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -48,14 +50,21 @@ def server(monkeypatch):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             box["seen"].append((self.path, body))
-            data = json.dumps(canned(self.path, body, box["replies"].pop(0) if box["replies"] else REPLY)).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            reply = box["replies"].pop(0) if box["replies"] else REPLY
+            time.sleep(box["hang"])
+            status, payload = reply if isinstance(reply, tuple) else (200, canned(self.path, body, reply))
+            data = json.dumps(payload).encode()
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except OSError:  # the client gave up (timeout)
+                pass
 
-    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_port}"
     for k in ("GEMINI_API_KEY", "CLAUDE_API_KEY"):
@@ -65,10 +74,10 @@ def server(monkeypatch):
     monkeypatch.delenv("LOCAL_LLM_SCHEMA", raising=False)
     new = llm._new_chat_model
 
-    def at_fake_server(model, temperature, max_tokens):
-        chat = new(model, temperature, max_tokens)
+    def at_fake_server(model, temperature, max_tokens, timeout):
+        chat = new(model, temperature, max_tokens, timeout)
         if llm.provider_of(model)[0] == "gemini":  # the Gemini wrapper takes its URL as a field
-            chat = type(chat)(**{**chat.model_dump(include={"model", "reasoning_effort"}, exclude_none=True),
+            chat = type(chat)(**{**chat.model_dump(include={"model", "reasoning_effort", "timeout"}, exclude_none=True),
                                  "google_api_key": "fake", "max_retries": 0, "base_url": url})
         return chat
 
@@ -110,11 +119,46 @@ def test_local_dict_schema_greedy_thinking_off(server):
 
 
 def test_invalid_reply_is_retried_and_counted(server):
+    before = (llm.USAGE.calls, llm.USAGE.failed)
     server["replies"] = ['{"side": "middle", "bubbles": []}']  # outside the enum: fails validation
     r = llm.generate("p", output=Out, model="local:qwen3-4b", retries=1)
     assert r.retries == 1 and r.parsed.side == "left"
     assert [b["temperature"] for _, b in server["seen"]] == [0, 0.7]  # the retry samples
-    assert llm.USAGE.calls >= 2  # the failed reply is billed too
+    assert (llm.USAGE.calls - before[0], llm.USAGE.failed - before[1]) == (2, 1)  # the failed reply is billed too
+
+
+def test_local_retry_after_a_server_error_stays_greedy(server):
+    before = (llm.USAGE.calls, llm.USAGE.failed)
+    server["replies"] = [(500, {"error": {"message": "boom"}})]
+    r = llm.generate("p", output=Out, model="local:qwen3-4b", retries=1)
+    assert r.retries == 1 and [b["temperature"] for _, b in server["seen"]] == [0, 0]
+    assert (llm.USAGE.calls - before[0], llm.USAGE.failed - before[1]) == (1, 1)
+
+
+@pytest.mark.parametrize("model", ["local:qwen3-4b", "gemini-3.5-flash-lite", "anthropic:claude-haiku-5-5"])
+def test_timeout_is_per_attempt_for_every_provider(server, model):
+    llm.generate("p", output=Out, model=model, retries=0, timeout=0.5)  # provider module imported before timing
+    server["seen"].clear()
+    server["hang"] = 3
+    t0 = time.perf_counter()
+    with pytest.raises(llm.LLMError) as e:
+        llm.generate("p", output=Out, model=model, retries=1, timeout=0.5)
+    assert time.perf_counter() - t0 < 2 and len(server["seen"]) == 2 and e.value.reason == "timeout"
+
+
+@pytest.mark.parametrize("status", [400, 401, 404])
+def test_gemini_4xx_fails_at_once(server, status):
+    server["replies"] = [(status, {"error": {"code": status, "message": "bad", "status": "INVALID_ARGUMENT"}})] * 3
+    with pytest.raises(llm.LLMError):
+        llm.generate("p", model="gemini-3.5-flash-lite", retries=2)
+    assert len(server["seen"]) == 1
+
+
+def test_gemini_quota_429_is_retried(server):
+    msg = "You exceeded your current quota, please check your plan and billing details."
+    server["replies"] = [(429, {"error": {"code": 429, "message": msg, "status": "RESOURCE_EXHAUSTED"}})]
+    assert llm.generate("p", model="gemini-3.5-flash-lite", retries=1).text == REPLY
+    assert len(server["seen"]) == 2
 
 
 def test_local_schema_in_prompt_when_constrained_decoding_is_off(server, monkeypatch):
