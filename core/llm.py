@@ -11,7 +11,9 @@ counts failed attempts before the one returned (errors and replies that do not p
 attempt; the app's calls use short ones (core.settings).
 
 Structured output always uses the provider's own constrained decoding (LangChain `with_structured_output` with
-method="json_schema"), never tool calling: tool calling changes what the model sees compared with the experiments.
+method="json_schema"; for Anthropic with a dict schema, `output_config.format` bound on the request, since LangChain
+refuses the harness schemas), never tool calling: tool calling changes what the model sees compared with the
+experiments.
 
 Model names (default from $LLM_MODEL):
 - "gemini-..." goes to Gemini; a suffix "@low" / "@medium" ... sets the thinking level (e.g. "gemini-3.8-flash@low").
@@ -215,16 +217,22 @@ def _new_chat_model(model: str, temperature: float | None, max_tokens: int | Non
 
 
 def _structured_target(output, schema: dict, provider: str):
-    """What with_structured_output gets: the Pydantic class (Gemini and Anthropic when no dict schema is given), or
-    the dict schema in the form each provider takes (OpenAI-style: named "out" and not strict, as before LangChain, also
-    for a Pydantic class, which generate() then validates itself; Anthropic: our closed subset)."""
+    """What with_structured_output gets: the Pydantic class (Gemini; Anthropic when no dict schema is given), or the
+    dict schema in the form each provider takes (OpenAI-style: named "out" and not strict, as before LangChain, also
+    for a Pydantic class, which generate() then validates itself). An Anthropic dict schema does not come here: see
+    _anthropic_dict."""
     if output is not None and provider in ("gemini", "anthropic"):
         return output
-    if provider == "anthropic":
-        return anthropic_schema(schema)
     if provider == "gemini":
         return schema
     return {"name": "out", "schema": schema}
+
+
+def _anthropic_dict(chat, schema: dict):
+    """Anthropic with a dict schema: LangChain's structured output refuses the harness schemas (no title; a
+    ["string", "null"] type), so the schema goes on the request as output_config.format, our closed subset, as the
+    SDK call did before LangChain; generate() parses the text."""
+    return chat.bind(output_config={"format": {"type": "json_schema", "schema": anthropic_schema(schema)}})
 
 
 def _content(text: str, image: bytes | None) -> list[dict]:
@@ -301,6 +309,7 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
     json_schema = schema if schema is not None else output.model_json_schema() if output is not None else None
     structured = json_schema is not None
     native = structured and not (provider == "local" and os.environ.get("LOCAL_LLM_SCHEMA") == "0")
+    bound = native and provider == "anthropic" and (schema is not None or output is None)  # reply parsed from text
     text = prompt + (SCHEMA_IN_PROMPT + json.dumps(json_schema, ensure_ascii=False) if structured and not native else "")
     messages = ([SystemMessage(system)] if system else []) + [HumanMessage(content=_content(text, image))]
     last, reason, sample = "", "error", False
@@ -309,7 +318,9 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
         # after a network or server error stays greedy.
         temperature = (0.7 if sample else 0) if provider == "local" else None
         chat = _chat_model(model, temperature, max_tokens, timeout)
-        if native:
+        if bound:
+            chat = _anthropic_dict(chat, json_schema)
+        elif native:
             chat = chat.with_structured_output(_structured_target(output if schema is None else None, json_schema,
                                                                   provider), method="json_schema", include_raw=True)
         t0 = time.perf_counter()
@@ -323,12 +334,12 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
             if attempt < retries:
                 _sleep_before_retry(attempt)
             continue
-        message = reply["raw"] if native else reply
+        message = reply["raw"] if native and not bound else reply
         r = _result(message, model, time.perf_counter() - t0, attempt)
         USAGE.add(r)  # billed even if the reply below is unusable
         try:
             _check_finished(message)
-            if native:
+            if native and not bound:
                 if reply["parsing_error"] is not None:
                     raise reply["parsing_error"]
                 parsed = reply["parsed"]

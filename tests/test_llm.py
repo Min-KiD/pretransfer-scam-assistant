@@ -120,6 +120,40 @@ def test_anthropic_output_config_and_image(server):
     assert "temperature" not in body and "tools" not in body
 
 
+# The two dict schemas the harness sends that LangChain's Anthropic structured output refuses (review: ValueError
+# "Unsupported function" for free_schema, AssertionError for a ["string", "null"] type).
+NULLABLE = {"type": "object", "properties": {"side": {"type": "string"}, "bank": {"type": ["string", "null"]}},
+            "required": ["side", "bank"]}
+
+
+@pytest.mark.parametrize("schema", [NULLABLE, "free"])
+def test_anthropic_dict_schema_is_the_old_body(server, schema):
+    from core.chat import free_schema
+    schema = free_schema(["ship", "ban"]) if schema == "free" else schema
+    server["default"] = '{"side": "left", "bank": null}' if schema is NULLABLE else '{"du_doan": "ship", "cau_hoi": ""}'
+    r = llm.generate("p", schema=schema, system="s", model="anthropic:claude-haiku-5-5", retries=0)
+    assert r.output == json.loads(server["default"]) and r.parsed is None
+    path, body = server["seen"][0]
+    assert path.endswith("/v1/messages") and "tools" not in body and "tool_choice" not in body
+    assert body["output_config"] == {"format": {"type": "json_schema", "schema": llm.anthropic_schema(schema)}}
+    assert body["system"] == "s" and body["max_tokens"] == 8192 and "temperature" not in body
+    headers = {k.lower(): v for k, v in server["headers"][0].items()}
+    assert "anthropic-version" in headers and ("x-api-key" in headers or "authorization" in headers)
+
+
+def test_anthropic_chat_turn_sends_the_dict_and_validates(server):
+    from core import chat
+    from core.scenarios import load
+    scen = load()[0]
+    sid = next(iter(scen))
+    server["default"] = json.dumps({"du_doan": sid, "cau_hoi": "Ai nhắn trước?"})
+    r = chat.ask_next([{"role": "user", "text": "x"}], scen, "Tra cứu: mới.", 0, model="anthropic:claude-haiku-5-5",
+                      retries=0)
+    assert r.parsed.du_doan == sid
+    sent = server["seen"][0][1]["output_config"]["format"]["schema"]
+    assert sent == llm.anthropic_schema(chat.free_schema(list(scen)))
+
+
 def test_plain_text(server):
     r = llm.generate("p", model="local:qwen3-4b", retries=0)
     assert r.text == REPLY and r.output is None and "response_format" not in server["seen"][0][1]
