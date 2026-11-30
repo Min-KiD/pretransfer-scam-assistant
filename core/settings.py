@@ -27,6 +27,11 @@ APP_RETRIES = int(_number("APP_RETRIES", 1))  # every app call
 LOCAL_SKIP_SECONDS = _number("LOCAL_SKIP_SECONDS", 60)  # after a local: model fails, the app skips local: models
 # One JSON line per model call of the app (core.session; report: python -m app.usage_report): no text, no account.
 USAGE_LOG = env_value("USAGE_LOG") or str(ROOT / "data/app/usage.jsonl")
+# Jev (core/jev.py): one score per saved report, for the staff queue only. JEV=on|off, default off; off without
+# TYPESAFE_API_KEY. Seconds per attempt and retries of that call.
+JEV = (env_value("JEV") or "off").strip().lower() == "on"
+JEV_TIMEOUT = 5.0
+JEV_RETRIES = 1
 
 
 def _chain(name: str, single: str) -> list[str]:

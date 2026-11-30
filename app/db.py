@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, so_tk TEXT NOT NULL, muc TEXT NOT NULL,
   kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);
 """
+# Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
+# (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
+JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
 
 
 class DB:
@@ -35,6 +38,10 @@ class DB:
         self.lock = threading.Lock()
         with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
+            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(reports)")}
+            for name, kind in JEV_COLUMNS:
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE reports ADD COLUMN {name} {kind}")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
                     "INSERT INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
@@ -84,6 +91,10 @@ class DB:
                       "VALUES (?,?,?,?,?,?,?,?,?)",
                       (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
                        json.dumps(noi_dung, ensure_ascii=False), time.time()))
+
+    def set_jev(self, rid: int, jev_diem: float, jev_chon: str, jev_p: float, jev_model: str):
+        self.x("UPDATE reports SET jev_diem=?, jev_chon=?, jev_p=?, jev_model=? WHERE id=?",
+               (jev_diem, jev_chon, jev_p, jev_model, rid))
 
     def reports(self) -> list[dict]:
         rows = self.q("SELECT * FROM reports ORDER BY id")

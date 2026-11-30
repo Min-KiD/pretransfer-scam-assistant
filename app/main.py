@@ -17,7 +17,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from core import ocr_check
+from core import jev, ocr_check
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
@@ -148,6 +148,8 @@ def decision(sid: str, body: DecisionIn):
     acc = db.account(row["so_tk"])
     if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
         db.set_label(row["so_tk"], "dang_bi_bao_cao", "bao_cao_tu_dong")
+    if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
+        jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
     return {"report_id": rid, "nhan_tai_khoan": db.account(row["so_tk"])["nhan"]}
 
 
@@ -187,6 +189,30 @@ def clusters():
     new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
     return {"cum": [g for g in out if g["giong_chieu_lua"] or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])],
             "co_the_la_chieu_moi": new}
+
+
+QUEUE_GROUPS = ("giong_chieu_lua", "chua_du_can_cu", "giong_binh_thuong")
+JEV_GROUP = {"lua_dao": "giong_chieu_lua", "binh_thuong": "giong_binh_thuong"}  # scenario group -> verdict
+
+
+@app.get("/staff/queue")
+def queue():
+    """Every report, in the order staff should read them: by the chat verdict (giống chiêu lừa, chưa đủ căn cứ,
+    giống bình thường), inside each by the Jev score, highest first, then the reports without a score, oldest first.
+    jev_khac: Jev's pick is a scenario of the other definite group than the verdict (None when there is no pick or
+    the verdict is chưa đủ căn cứ, which no pick can match)."""
+    def key(r):
+        return (QUEUE_GROUPS.index(r["muc"]), r["jev_diem"] is None, -(r["jev_diem"] or 0.0), r["tao_luc"])
+
+    out = []
+    for r in sorted(db.reports(), key=key):
+        pick = SCEN.get(r["jev_chon"]) if r["jev_chon"] else None
+        khac = JEV_GROUP[pick.nhom] != r["muc"] if pick and r["muc"] in JEV_GROUP.values() else None
+        out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
+                    "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
+                    "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
+                    "jev_khac": khac})
+    return out
 
 
 @app.get("/staff/reports/{rid}")

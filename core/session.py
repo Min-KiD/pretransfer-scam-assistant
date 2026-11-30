@@ -60,6 +60,7 @@ def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_t
             "co_anh": False, "reading": None, "image_fields": {}, "image_conflicts": [], "image_compared": False,
             "fill_log": [],  # per dien_bang call at the end: source, fields kept, fills dropped for a quote not in the message
             "floor": False,  # the verdict was raised to chua_du_can_cu because the receiver is a confirmed scam account
+            "chat_saw": None,  # {"turns", "account"}: what the last chat call read (set in _next)
             # name match is worked out by code once tu_xung is known; a caller that knows it passes it in
             "auto_ten_khop": ten_khop_tu_xung is None and loai_tai_khoan is not None}
 
@@ -98,9 +99,10 @@ def _local_result(model: str, reason: str | None):
 _usage_lock = threading.Lock()
 
 
-def _record(state, kind, model, r, failed, seconds):
+def record(state, kind, model, r, failed, seconds):
     """One model call: model, the one that answered (None if none did), r its llm.Result. Kept in state["calls"] and
-    appended to settings.USAGE_LOG with the time and the session id. Counts and names only: never text or accounts."""
+    appended to settings.USAGE_LOG with the time and the session id. Counts and names only: never text or accounts.
+    Also used for the calls outside _call (the OCR cross-check here, Jev in core.jev)."""
     rec = {"kind": kind, "ok": model is not None, "model": model, "failed": failed,
            "tokens_in": r.tokens_in if r else 0, "tokens_out": r.tokens_out if r else 0,
            "seconds": round(seconds, 3), "usd": r.usd if r else 0.0}
@@ -117,7 +119,7 @@ def _record(state, kind, model, r, failed, seconds):
 def _call(state: dict, kind: str, fn, result_of=lambda v: v):
     """One model call of this kind: fn(model, timeout=, retries=) for each model of the kind's chain in turn until one
     answers. local: models are skipped while LOCAL is set (unless the chain has nothing else). Only the last model
-    tried gets the retries: before it, a failure moves on to the next model at once. Recorded (_record): the model that
+    tried gets the retries: before it, a failure moves on to the next model at once. Recorded (record): the model that
     answered (result_of(value) is its llm.Result) and the ones that failed or were skipped before it, with the reason.
     Raises llm.LLMError when none answered (recorded with ok False)."""
     failed, t0 = [], time.perf_counter()
@@ -135,9 +137,9 @@ def _call(state: dict, kind: str, fn, result_of=lambda v: v):
             _local_result(m, reason)
             continue
         _local_result(m, None)
-        _record(state, kind, m, result_of(v), failed, time.perf_counter() - t0)
+        record(state, kind, m, result_of(v), failed, time.perf_counter() - t0)
         return v
-    _record(state, kind, None, None, failed, time.perf_counter() - t0)
+    record(state, kind, None, None, failed, time.perf_counter() - t0)
     raise llm.LLMError(f"{kind}: no model answered", failed[-1]["reason"] if failed else "error")
 
 
@@ -157,9 +159,12 @@ def _next(state: dict, scen: dict[str, Scenario]) -> dict:
         state["confirm_used"], state["pending"] = True, CONFIRM
         return _say(state, {"kind": "xac_nhan", "text": state["confirm"]})
     asked = len(state["asked"])
+    # what the last chat call read (core.jev sends Jev the same): the history so far and the account line, which the
+    # table fill at the end may change (name match)
+    state["chat_saw"] = {"turns": len(state["history"]), "account": _account(state)}
     try:
-        r = _call(state, "chat", lambda m, **g: chat.ask_next(state["history"], scen, _account(state), asked,
-                                                              state["reading"], model=m, **g))
+        r = _call(state, "chat", lambda m, **g: chat.ask_next(state["history"], scen, state["chat_saw"]["account"],
+                                                              asked, state["reading"], model=m, **g))
         du_doan, q = r.parsed.du_doan, r.parsed.cau_hoi.strip()
     except llm.LLMError:  # no model gave a valid turn (logged as a failure): stop without a guess
         du_doan, q = chat.CHUA_DU, ""
@@ -310,7 +315,7 @@ def add_image(state: dict, image: bytes) -> dict:
     def ocr_report(reason, seconds, fixed):
         repairs.update(fixed)
         failed = [] if reason is None else [{"model": "ocr", "reason": reason}]
-        _record(state, "ocr", "ocr" if reason is None else None, None, failed, seconds)
+        record(state, "ocr", "ocr" if reason is None else None, None, failed, seconds)
 
     fields, strings, unsure, results = reader.read_screenshot(
         image, call=lambda fn: _call(state, "reader", fn, lambda rd: rd.result), ocr_report=ocr_report)

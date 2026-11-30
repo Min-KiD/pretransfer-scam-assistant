@@ -1,5 +1,9 @@
 """API flow with the model stubbed: transfer check, session, decision -> report -> label loop, clusters."""
 import importlib
+import json
+import os
+import socket
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -199,3 +203,145 @@ def test_healthz_models_local_skip_and_ocr(client, monkeypatch):
     monkeypatch.setenv("OCR_URL", f"http://127.0.0.1:{port}")
     assert client.get("/healthz").json()["ocr"] == {"on": True, "ok": False}
     assert str(port) not in client.get("/healthz").text  # the address stays private
+
+
+# ---------------------------------------------------------------- Jev score for the staff queue (R1 Part C)
+SCAM_ID, ORDINARY_ID = "gia_shipper", "bt_tra_shipper_khi_nhan_hang"
+
+
+def jev_reply(probs, model="jev-1.14.0"):
+    pick = max(probs, key=probs.get)
+    return (200, {"model": model, "answers": {"kich_ban": {"choice": pick, "probabilities": probs, "confidence": 0.8}},
+                  "usage": {"input_tokens": 4000}})
+
+
+@pytest.fixture
+def jev_on(client, fake_server, monkeypatch):
+    """Jev on, pointed at the fake server; its background calls run on a pool the test waits for (shutdown)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from core import jev
+    monkeypatch.setattr(settings, "JEV", True)
+    monkeypatch.setenv("TYPESAFE_API_KEY", "fake-jev-key")
+    monkeypatch.setattr(jev, "URL", fake_server["url"] + "/v1/systemone")
+    monkeypatch.setattr(jev, "_pool", ThreadPoolExecutor(max_workers=1))
+    fake_server["default"] = jev_reply({SCAM_ID: 0.7, ORDINARY_ID: 0.3})
+    return fake_server
+
+
+def shipper_report(client):
+    """One session to 'giống chiêu lừa' and the customer's button: (last turn, decision reply, seconds of the decision)."""
+    s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
+    t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()
+    t0 = time.perf_counter()
+    d = client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "kiem_tra_them"}).json()
+    return t, d, time.perf_counter() - t0
+
+
+def jev_lines():
+    lines = [json.loads(x) for x in open(settings.USAGE_LOG, encoding="utf-8")] if os.path.exists(settings.USAGE_LOG) else []
+    return [x for x in lines if x["kind"] == "jev"]
+
+
+def test_jev_score_is_stored_with_the_report(client, jev_on, monkeypatch):
+    from core import jev
+    from core.scenarios import load
+    scen = load()[0]
+    accounts = []
+    monkeypatch.setattr(chat, "ask_next", lambda h, sc, account, *a, **k: accounts.append(account) or
+                        ask_next(h, sc, account, *a, **k))
+    t, d, _ = shipper_report(client)
+    jev._pool.shutdown(wait=True)
+    (path, body), = jev_on["seen"]
+    assert path == "/v1/systemone" and jev_on["headers"][0]["Authorization"] == "Bearer fake-jev-key"
+    assert body["model"] == "jev-1.14.0"
+    # the conversation and the account line the chat model read; the conclusion message is not sent
+    assert body["state"] == {"cuoc_tro_chuyen": "Bạn: shipper lạ nhắn trước bảo đơn lỗi",
+                             "tra_cuu_tai_khoan": accounts[-1]}
+    q = body["questions"]["kich_ban"]
+    assert q["type"] == "choice" and len(q["criteria"]) == 25
+    assert q["criteria"][SCAM_ID] == f"{scen[SCAM_ID].ten} - {scen[SCAM_ID].mo_ta}"
+    rep = client.get(f"/staff/reports/{d['report_id']}").json()
+    assert (rep["jev_diem"], rep["jev_chon"], rep["jev_p"], rep["jev_model"]) == (0.7, SCAM_ID, 0.7, "jev-1.14.0")
+    assert rep["muc"] == t["ket_luan"]["muc"] == "giong_chieu_lua" and set(d) == {"report_id", "nhan_tai_khoan"}
+    line, = jev_lines()
+    assert line["ok"] and line["model"] == "jev-1.14.0" and line["tokens_in"] == 4000
+    assert line["usd"] == pytest.approx(4000 * 0.042 / 1e6)
+
+
+@pytest.mark.parametrize("trouble", ["down", "slow"])
+def test_jev_down_or_slow_leaves_the_customer_and_the_report_alone(client, jev_on, monkeypatch, trouble):
+    from core import jev
+    monkeypatch.setattr(settings, "JEV_TIMEOUT", 0.5)
+    if trouble == "down":
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        monkeypatch.setattr(jev, "URL", f"http://127.0.0.1:{s.getsockname()[1]}/v1/systemone")
+        s.close()
+    else:
+        jev_on["hang"] = 2.0
+    t, d, seconds = shipper_report(client)
+    assert seconds < 0.4 and set(d) == {"report_id", "nhan_tai_khoan"} and d["nhan_tai_khoan"] == "dang_bi_bao_cao"
+    jev._pool.shutdown(wait=True)
+    rep = client.get(f"/staff/reports/{d['report_id']}").json()
+    assert rep["jev_diem"] is None and rep["jev_chon"] is None and rep["muc"] == t["ket_luan"]["muc"]
+    line, = jev_lines()
+    reason = "refused" if trouble == "down" else "timeout"
+    assert not line["ok"] and line["failed"] == [{"model": "jev-1.14.0", "reason": reason}] * 2  # one retry
+
+
+@pytest.mark.parametrize("off", ["setting", "no_key"])
+def test_jev_off_makes_no_request(client, jev_on, monkeypatch, tmp_path, off):
+    from core import jev
+    if off == "setting":
+        monkeypatch.setattr(settings, "JEV", False)
+    else:
+        monkeypatch.delenv("TYPESAFE_API_KEY")
+        monkeypatch.setattr(llm, "ROOT", tmp_path)  # no .env either
+    _, d, _ = shipper_report(client)
+    jev._pool.shutdown(wait=True)
+    assert jev_on["seen"] == [] and jev_lines() == []
+    assert client.get(f"/staff/reports/{d['report_id']}").json()["jev_diem"] is None
+
+
+def test_staff_queue_by_verdict_then_jev_score_then_time(client):
+    import app.main
+    db = app.main.db
+    rows = [("a", "giong_binh_thuong", 0.9, SCAM_ID), ("b", "giong_chieu_lua", None, None),
+            ("c", "giong_chieu_lua", 0.2, ORDINARY_ID), ("d", "giong_chieu_lua", 0.95, SCAM_ID),
+            ("e", "chua_du_can_cu", 0.5, SCAM_ID), ("f", "giong_chieu_lua", None, None)]
+    ids = {}
+    for i, (sid, muc, _, _) in enumerate(rows):
+        ids[db.add_report(sid, f"00012345000{i}", muc, SCAM_ID, "dung_lai", [], [], {})] = sid
+        db.x("UPDATE reports SET tao_luc=? WHERE session_id=?", (0 if sid == "f" else 10 + i, sid))
+
+    def queue():
+        return {ids[q["id"]]: q for q in client.get("/staff/queue").json()}
+
+    assert list(queue()) == ["f", "b", "c", "d", "e", "a"]  # no score yet: verdict group, then oldest first
+    for rid, sid in ids.items():
+        _, _, diem, chon = next(r for r in rows if r[0] == sid)
+        if diem is not None:
+            db.set_jev(rid, diem, chon, 0.6, "jev-1.14.0")
+    q = queue()
+    assert list(q) == ["d", "c", "f", "b", "e", "a"]  # scored first by score, then the rest oldest first
+    # Jev's pick in the other definite group than the chat verdict
+    assert {sid: x["jev_khac"] for sid, x in q.items()} == {"d": False, "c": True, "f": None, "b": None, "e": None,
+                                                            "a": True}
+    assert q["d"]["jev_diem"] == 0.95 and q["f"]["jev_diem"] is None
+
+
+def test_old_database_gets_the_jev_columns(tmp_path):
+    import sqlite3
+
+    from app import db as appdb
+    path = tmp_path / "old.sqlite"
+    with sqlite3.connect(path) as con:  # a file from before Part C, with one report
+        con.executescript(appdb.SCHEMA)
+        con.execute("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc) "
+                    "VALUES ('s', '1', 'giong_chieu_lua', 'x', 'dung_lai', '[]', '[]', '{}', 0)")
+    db = appdb.DB(path)
+    (old,) = db.reports()
+    assert old["jev_diem"] is None and old["jev_model"] is None
+    db.set_jev(old["id"], 0.4, "x", 0.4, "jev-1.14.0")
+    assert db.reports()[0]["jev_diem"] == 0.4

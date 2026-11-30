@@ -10,6 +10,13 @@
 <header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button></header>
 <main>
   <section class="card">
+    <h2>Hàng chờ báo cáo</h2>
+    <p class="muted">Xếp theo kết luận (giống chiêu lừa, chưa đủ căn cứ, giống bình thường); trong mỗi nhóm theo điểm
+      tham khảo (Jev) từ cao xuống, báo cáo chưa có điểm xếp sau, cũ trước. Điểm chỉ để chọn báo cáo đọc trước, không
+      thay kết luận.</p>
+    <div id="queue"></div>
+  </section>
+  <section class="card">
     <h2>Cụm báo cáo</h2>
     <p class="muted">Báo cáo nối thành cụm khi trùng tài khoản nhận, số điện thoại hoặc link.</p>
     <div id="clusters"></div>
@@ -26,6 +33,13 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 async function load() {
   const r = await (await fetch("/staff/clusters")).json();
+  const q = await (await fetch("/staff/queue")).json();
+  $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
+    <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
+    <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${b.muc}</td><td>${esc(b.kich_ban)}</td>
+    <td>${b.so_tk}</td><td>${b.nut}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
+    <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
+    : "<p class='muted'>Chưa có báo cáo.</p>";
   $("clusters").innerHTML = r.cum.length ? r.cum.map(c => `
     <div class="cluster">
       <p>${c.tai_khoan.map(a => `<b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
@@ -54,6 +68,7 @@ async function openReport(id) {
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
     <p>Kết luận: <b>${k.muc}</b>; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${r.nut}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
+    <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3><table>${rows}</table>
     ${t.khong_chac.length ? `<p>Không chắc: ${t.khong_chac.join(", ")}</p>` : ""}
     <p>Chuỗi trích: ${esc(JSON.stringify(t.chuoi_trich))}</p>
