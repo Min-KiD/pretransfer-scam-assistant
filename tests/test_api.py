@@ -135,3 +135,15 @@ def test_old_session_state_gets_409(client):
     r = client.post("/sessions/old/messages", data={"text": "x"})
     assert r.status_code == 409 and "bắt đầu lại" in r.json()["detail"]
     assert client.post("/sessions/old/decision", json={"nut": "dung_lai"}).status_code == 409
+
+
+@pytest.mark.parametrize("ten_khop, words", [("co", "khớp"), ("khong", "không khớp"), (None, "chưa rõ có khớp")])
+def test_name_match_line_is_settable(client, monkeypatch, ten_khop, words):
+    seen = []
+    monkeypatch.setattr(chat, "ask_next", lambda h, s, account, *a, **k: seen.append(account) or ask_next(h, s, account,
+                                                                                                            *a, **k))
+    body = {"so_tk": "000123450004", "so_tien": 30000, "tin_mo_dau": "mua hàng"}
+    if ten_khop:
+        body["ten_khop"] = ten_khop
+    assert client.post("/sessions", json=body).status_code == 200
+    assert seen == [chat.account_line("moi", "ca_nhan", ten_khop)] and f"tên chủ tài khoản {words} với" in seen[0]

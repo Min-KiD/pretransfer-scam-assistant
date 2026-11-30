@@ -49,6 +49,9 @@ class SessionIn(BaseModel):
     so_tk: str
     so_tien: int
     tin_mo_dau: str | None = None
+    # Whether the account holder's name matches who the other side says they are (the chat prompt's account line).
+    # Absent: "chưa rõ có khớp", the condition E17 measured the app under. No UI sets it yet.
+    ten_khop: Literal["co", "khong"] | None = None
 
 
 def _turn_out(sid: str, turn: dict, state: dict) -> dict:
@@ -73,7 +76,7 @@ def _turn_out(sid: str, turn: dict, state: dict) -> dict:
 def create_session(body: SessionIn):
     so_tk = normalise_account(body.so_tk)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
-    state = S.new_state(acc["nhan"], acc["loai"], None, body.so_tien)
+    state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)
     state["so_tk"] = so_tk
     sid = uuid.uuid4().hex[:12]
     turn = S.start(state, SCEN, body.tin_mo_dau)
