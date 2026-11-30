@@ -39,6 +39,9 @@ IMAGE_UNREAD_THEN = "Mình chưa đọc được ảnh chụp màn hình bạn g
 TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa “{ten}”.",
             "giong_binh_thuong": "Tình huống của bạn giống một giao dịch bình thường ({ten}).",
             "chua_du_can_cu": "Mình chưa đủ căn cứ để nhận ra tình huống của bạn."}
+# A receiver staff confirmed as a scam account never ends "giống giao dịch bình thường" (the floor); the conclusion
+# opens with this sentence.
+FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là tài khoản lừa đảo."
 
 
 def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_tu_xung: str | None = None,
@@ -52,6 +55,7 @@ def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_t
             "conclusion": None, "so_tien": so_tien, "pending": None, "confirm": None, "confirm_used": False, "calls": [],
             "co_anh": False, "reading": None, "image_fields": {}, "image_conflicts": [], "image_compared": False,
             "fill_log": [],  # per dien_bang call at the end: source, fields kept, fills dropped for a quote not in the message
+            "floor": False,  # the verdict was raised to chua_du_can_cu because the receiver is a confirmed scam account
             # name match is worked out by code once tu_xung is known; a caller that knows it passes it in
             "auto_ten_khop": ten_khop_tu_xung is None and loai_tai_khoan is not None}
 
@@ -195,11 +199,14 @@ def template_conclusion(c: Conclusion, ten: str) -> str:
 
 def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
     """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
-    it (a failure there is logged and replaced, see the module docstring)."""
+    it (a failure there is logged and replaced, see the module docstring). Floor: an ordinary guess for a receiver
+    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT."""
     if du_doan == chat.CHUA_DU:
         muc = chat.CHUA_DU
     else:
         muc = "giong_chieu_lua" if scen[du_doan].nhom == "lua_dao" else "giong_binh_thuong"
+    if muc == "giong_binh_thuong" and state["table"]["nhan_tai_khoan"] == "da_xac_nhan":
+        muc, state["floor"] = chat.CHUA_DU, True
     fill_table(state)
     t = state["table"]
     base = conclude(t, scen)  # from the table: the distribution and the runner-up for the evidence
@@ -218,6 +225,8 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
         text = _call(state, "ket_luan", lambda m, **g: dialog.viet_ket_luan(c, ten, t, model=m, **g)).text
     except llm.LLMError:
         text = template_conclusion(c, ten)
+    if state["floor"]:
+        text = f"{FLOOR_TEXT} {text}"
     state["done"], state["pending"] = True, None
     failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"]))
     state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed}

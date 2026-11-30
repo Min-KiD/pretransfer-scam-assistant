@@ -150,6 +150,29 @@ def test_reader_failure_continues_as_text(stub, monkeypatch):
     assert [x["kind"] for x in s["calls"] if not x["ok"]] == ["reader", "reader"]
 
 
+@pytest.mark.parametrize("wording_works", [True, False])
+def test_confirmed_scam_account_never_ends_ordinary(stub, monkeypatch, wording_works):
+    if not wording_works:
+        monkeypatch.setattr(dialog, "viet_ket_luan", broken)
+    stub["turns"] = [("ban", "")]  # an ordinary guess
+    s = session.new_state("da_xac_nhan", "ca_nhan")
+    session.start(s, SC, "mua hàng của người bán")
+    c = s["conclusion"]
+    assert c["muc"] == "chua_du_can_cu" and s["floor"] is True
+    assert c["loi"].startswith(session.FLOOR_TEXT) and c["loi"] != session.FLOOR_TEXT
+
+
+def test_floor_leaves_other_verdicts_alone(stub):
+    stub["turns"] = [("ship", "")]
+    s = session.new_state("da_xac_nhan", "ca_nhan")
+    session.start(s, SC, "shipper nhắn")
+    assert s["conclusion"]["muc"] == "giong_chieu_lua" and s["floor"] is False
+    stub["turns"] = [("ban", "")]
+    s = session.new_state("dang_bi_bao_cao", "ca_nhan")
+    session.start(s, SC, "mua hàng")
+    assert s["conclusion"]["muc"] == "giong_binh_thuong" and s["floor"] is False
+
+
 def image(monkeypatch, fields=None, account=(), messages=(), seen=None):
     out = {"messages": list(messages), "accounts": [{"number": a, "bank": None, "holder": None} for a in account],
            "phones": [], "links": [], "amounts": [], "kenh": "khong_ro"}
