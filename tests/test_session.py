@@ -1,10 +1,11 @@
 """core.session (free asking) with the models stubbed: question cap, the table filled once at the end, the conclusion
 taken from the chat model's guess, screenshots and the free confirmation question."""
 import json
+import time
 
 import pytest
 
-from core import chat, dialog, infer, llm, reader, session, settings
+from core import chat, dialog, infer, llm, ocr_check, reader, session, settings
 from core.scenarios import Scenario
 
 
@@ -223,6 +224,40 @@ def test_app_calls_use_the_short_timeouts(stub, monkeypatch):
     limits = {kind: {k: kw[k] for k in ("timeout", "retries")} for kind, kw in stub["kw"].items()}
     assert limits == {"chat": {"timeout": 20, "retries": 1}, "reader": {"timeout": 30, "retries": 1},
                       "dien_bang": {"timeout": 20, "retries": 1}, "ket_luan": {"timeout": 20, "retries": 1}}
+
+
+def ocr_job(monkeypatch, lines=None, error=None):
+    from concurrent.futures import Future
+    job = Future()
+    job.set_exception(error) if error else job.set_result(lines)
+    job.t0 = time.perf_counter()
+    monkeypatch.setattr(ocr_check, "start", lambda image: job)
+
+
+def test_ocr_repair_reaches_the_chat_model_and_is_logged(stub, monkeypatch):
+    image(monkeypatch, {"kenh": "zalo"}, ["2619 1818 301"])  # the reader dropped a digit
+    ocr_job(monkeypatch, ["Chuyển vào STK 2619 1818 3031 TPBank"])
+    stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "")]
+    s = new("261918183031")
+    session.start(s, SC, "shipper nhắn")
+    session.answer(s, SC, "đây", image=b"img")
+    assert s["reading"]["accounts"] == [{"number": "261918183031", "bank": None, "holder": None}]
+    assert stub["chat"][-1]["reading"]["accounts"][0]["number"] == "261918183031"
+    assert s["table"]["chuoi_trich"]["account"] == ["261918183031"] and s["confirm"] is None
+    ocr = [c for c in s["calls"] if c["kind"] == "ocr"]
+    assert len(ocr) == 1 and ocr[0]["ok"] and ocr[0]["model"] == "ocr" and ocr[0]["usd"] == 0.0
+
+
+def test_ocr_down_keeps_the_reading_and_is_not_a_model_failure(stub, monkeypatch):
+    image(monkeypatch, {"kenh": "zalo"}, ["2619 1818 301"])
+    ocr_job(monkeypatch, error=ConnectionRefusedError("down"))
+    stub["turns"] = [("ship", "")]
+    s = new()
+    session.start(s, SC)
+    session.answer(s, SC, "shipper nhắn", image=b"img")
+    assert s["reading"]["accounts"][0]["number"] == "2619 1818 301"
+    assert [c["failed"] for c in s["calls"] if c["kind"] == "ocr"] == [[{"model": "ocr", "reason": "refused"}]]
+    assert s["conclusion"]["loi_mo_hinh"] == []
 
 
 def new(so_tk="000123450007"):

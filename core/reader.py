@@ -5,7 +5,8 @@ and the story-table fields that can be read from a chat. Prompt, output class an
 model: any core.llm model name, default READER_MODEL ($READER_MODEL, else gemini-3.5-flash-lite: the reader of the
 E10 split flow). Each reader returns a Reading; READERS lists them. Today there is one, the VLM. A second source (e.g.
 PP-OCR for the strings) is one more entry: `merge` compares sources, and any field or string two readers disagree on
-goes to `khong_chac` instead of being scored.
+goes to `khong_chac` instead of being scored. With OCR_URL set, core.ocr_check cross-checks the account and phone
+numbers against PP-OCRv6 text (E14): it runs while the VLM reads, and repairs or flags them after `merge`.
 
 READER_PROMPT and ScreenshotReading reproduce what the app sent before LangChain: the E1 prompt (frozen copy in
 e1/vlm.py, which the E1-E4 experiments keep using) plus the story fields.
@@ -18,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, create_model
 
-from . import llm
+from . import llm, ocr_check
 from .dialog import DATA_RULE
 from .schema import FIELDS, STRING_TYPES
 
@@ -166,15 +167,24 @@ def merge(readings: list[Reading]) -> tuple[dict, dict, list[str]]:
     return fields, strings, unsure
 
 
-def read_screenshot(image: bytes, model: str | None = None, call=None,
+def read_screenshot(image: bytes, model: str | None = None, call=None, ocr_report=None,
                     **gen) -> tuple[dict, dict, list[str], list[llm.Result]]:
     """model: the reading model (default READER_MODEL); gen: llm.generate's timeout, retries. call(fn) -> Reading, if
     given, makes each reader's model call instead: fn(model, **limits) (the app's fallback over models, core.session).
-    Result.output of each result is the reader's full JSON (messages, strings and story fields); Result.parsed the same
-    as a ScreenshotReading."""
+    ocr_report: passed to ocr_check.apply (the OCR outcome and its repairs). Result.output of each result is the
+    reader's full JSON (messages, strings and story fields) as read, before any OCR repair; Result.parsed the same as a
+    ScreenshotReading."""
     call = call or (lambda fn: fn(model or READER_MODEL, **gen))
-    readings = [call(lambda m, **g: reader(image, m, **g)) for reader in READERS]
+    ocr = ocr_check.start(image)  # once per image, while the models read (outside the fallback)
+    try:
+        readings = [call(lambda m, **g: reader(image, m, **g)) for reader in READERS]
+    except Exception:
+        if ocr:
+            ocr.cancel()
+        raise
     fields, strings, unsure = merge(readings)
+    if ocr:
+        strings, unsure = ocr_check.apply(ocr, strings, unsure, ocr_report)
     return fields, strings, unsure, [r.result for r in readings if r.result]
 
 

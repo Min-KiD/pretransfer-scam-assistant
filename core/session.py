@@ -278,22 +278,45 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
     if state["floor"]:
         text = f"{FLOOR_TEXT} {text}"
     state["done"], state["pending"] = True, None
-    failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"]))
+    # model calls that failed (the OCR cross-check is optional: without it the reading stands as the model read it)
+    failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"] and x["kind"] != "ocr"))
     state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed}
     return _say(state, {"kind": "ket_luan", "text": text, "conclusion": state["conclusion"]})
 
 
 # ---------------------------------------------------------------- turns
+def chat_reading(out: dict, repairs: dict) -> dict:
+    """What the chat model sees of a screenshot (READING_KEYS of the reader's JSON, E10 split), with the numbers the
+    OCR cross-check repaired (repairs: {type: {number read, normalised: number repaired}}) replaced in place; the shape
+    stays the one the experiments sent."""
+    reading = {k: out.get(k, []) for k in READING_KEYS}
+    acc, ph = repairs.get("account", {}), repairs.get("phone", {})
+    if acc:
+        reading["accounts"] = [{**a, "number": acc.get(reader.norm("account", a.get("number") or ""), a.get("number"))}
+                               for a in reading["accounts"]]
+    if ph:
+        reading["phones"] = [ph.get(reader.norm("phone", p), p) for p in reading["phones"]]
+    return reading
+
+
 def add_image(state: dict, image: bytes) -> dict:
     """Read a chat screenshot: keep its messages and strings for the chat model and its story fields for the end.
     An account in the image one character off the account being paid goes to khong_chac (an E1 finding: that is
     usually a misread, not a contradiction) and triggers the one confirmation question. Raises llm.LLMError, state
-    untouched, when no reader model answered."""
+    untouched, when no reader model answered. With OCR_URL set, the numbers the OCR cross-check repaired replace the
+    ones read, for the chat model and the table alike; the OCR call is recorded as kind ocr."""
+    repairs = {}
+
+    def ocr_report(reason, seconds, fixed):
+        repairs.update(fixed)
+        failed = [] if reason is None else [{"model": "ocr", "reason": reason}]
+        _record(state, "ocr", "ocr" if reason is None else None, None, failed, seconds)
+
     fields, strings, unsure, results = reader.read_screenshot(
-        image, call=lambda fn: _call(state, "reader", fn, lambda rd: rd.result))
+        image, call=lambda fn: _call(state, "reader", fn, lambda rd: rd.result), ocr_report=ocr_report)
     out = (results[0].output or {}) if results else {}
     state["co_anh"] = True
-    state["reading"] = {k: out.get(k, []) for k in READING_KEYS}
+    state["reading"] = chat_reading(out, repairs)
     for n, v in fields.items():
         old = state["image_fields"].get(n)
         state["image_fields"][n] = sorted(set(old) | set(v)) if FIELDS[n].multi and old else v
