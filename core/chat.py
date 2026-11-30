@@ -7,7 +7,6 @@ bytes, so tests/test_chat.py pins them; change them only together with a new exp
 from __future__ import annotations
 
 import json
-import os
 from functools import lru_cache
 from typing import Literal
 
@@ -16,7 +15,7 @@ from pydantic import BaseModel, create_model
 from . import llm
 from .scenarios import Scenario
 
-CHAT_MODEL = os.environ.get("CHAT_MODEL", "gemini-3.5-flash-lite")  # local:qwen3-4b-e13 with scripts/serve_chat.sh
+CHAT_MODEL = llm.env_value("CHAT_MODEL") or "gemini-3.5-flash-lite"  # local:qwen3-4b-e13 with scripts/serve_chat.sh
 CHUA_DU = "chua_du_can_cu"
 MAX_QUESTIONS = 3
 

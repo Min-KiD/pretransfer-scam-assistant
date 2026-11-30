@@ -12,7 +12,6 @@ e1/vlm.py, which the E1-E4 experiments keep using) plus the story fields.
 """
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -23,7 +22,7 @@ from . import llm
 from .dialog import DATA_RULE
 from .schema import FIELDS, STRING_TYPES
 
-READER_MODEL = os.environ.get("READER_MODEL", "gemini-3.5-flash-lite")
+READER_MODEL = llm.env_value("READER_MODEL") or "gemini-3.5-flash-lite"
 IMAGE_FIELDS = ("kenh", "tu_xung", "ai_bat_dau", "ap_luc", "yeu_cau", "ly_do_tien")
 UNKNOWN = "khong_ro"
 

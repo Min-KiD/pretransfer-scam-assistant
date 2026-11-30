@@ -38,7 +38,6 @@ from typing import Any
 from .prices import PRICES
 from .scenarios import ROOT
 
-DEFAULT_MODEL = os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite")
 MIME = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}
 GEMINI_KEY_VARS = ("GEMINI_API_KEY",)
 # provider -> (base URL or the env var holding it, env vars that may hold the key; empty = no key)
@@ -100,6 +99,9 @@ def env_value(name: str) -> str | None:
         if line.startswith(name + "="):
             return line.split("=", 1)[1].strip().strip("\"'") or None
     return None
+
+
+DEFAULT_MODEL = env_value("LLM_MODEL") or "gemini-3.5-flash-lite"
 
 
 def provider_of(model: str) -> tuple[str, str]:
