@@ -228,7 +228,7 @@ Question: Minh weighs "few scams called ordinary" above "few ordinary transfers 
 
 ## Catalogue v2 (T4): 25 scenarios, cleaner case generator, C0 retrained
 
-Why: too few scenarios, too large a scam share, and ordinary test cases that read like scams (data plan v2, `docs/specs/2026-11-26-data-plan-v2.md`, sections 3 and 3.7). Everything above was measured on catalogue v1 (15 scenarios) and stays as that record: the 300 cases in `sim/cases/` and the 3,300 E6 stories are unchanged.
+Why: too few scenarios, too large a scam share, and ordinary test cases that read like scams (data plan v2). Everything above was measured on catalogue v1 (15 scenarios) and stays as that record: the 300 cases in `sim/cases/` and the 3,300 E6 stories are unchanged.
 
 - **Catalogue:** 15 to 25 scenarios (15 scam, 10 ordinary). 4 new scam types cover 9 of the 14 real narratives that matched no scenario (relabelled; 5 stay `khac`). 6 new ordinary scenarios are look-alikes of a scam, named in their `doi_chieu_voi` key. Schema: 4 new `tu_xung` values, 5 new `ly_do_tien` values, still 14 fields.
 - **Generator (every case from now on, `sim/cases.py`):** the account label is drawn by group (ordinary: new 90%, reported 10%; scam: new 60%, reported 25%, confirmed 15%), no longer at random from five labels. An ordinary story table is redrawn while it carries a scam-type detail (install an app, read an OTP, top up to withdraw; money for a task, an investment, a "safe account", an error fix, a refund, a forwarded loan; told how to answer; threats or secrecy).

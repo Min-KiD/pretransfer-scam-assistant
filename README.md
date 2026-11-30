@@ -50,7 +50,7 @@ Closed models (Gemini, GPT, Claude) and open models on a 16 GB GPU were measured
 | M3 | Small text classifier on CPU | Second opinion on the scenario, with probabilities | Simulated user stories, labels set by us | Held-out simulated sessions + stories from real reported cases | E6 | Measured, kept. Not wired into the app yet |
 | M4 | Label propagation on the account graph | A confirmed report spreads to linked accounts | Sample data | No meaningful accuracy number; shows the mechanism only | - | Postponed |
 
-Keep-or-drop conditions for M1-M3 were written down before any numbers came in: [`docs/specs/2026-11-22-ke-hoach-model-va-thi-nghiem.md`](docs/specs/2026-11-22-ke-hoach-model-va-thi-nghiem.md), section 5.
+Keep-or-drop conditions for M1-M3 were written down before any numbers came in.
 
 ## Results so far
 
@@ -108,11 +108,9 @@ No real user data. All account numbers, phone numbers and names in generated set
 
 | Path | Content |
 |---|---|
-| `docs/specs/` | Design and plan (Vietnamese). Start with `2026-11-22-ke-hoach-model-va-thi-nghiem.md` |
-| `docs/tasks/` | One brief per task or experiment (Vietnamese) |
 | `EXPERIMENTS.md` | Short log of each experiment: question, data, result, decision. Raw outputs and long reports stay on our machines |
 | `scenarios/`, `core/`, `app/`, `web/`, `sim/`, `e1/`, `tests/` | See "What exists today" |
-| `scripts/` | GPU-server pipelines, `export_data.py` |
+| `scripts/` | `export_data.py` builds the data pack for Drive; `gemini_spend.py` sums the Gemini spend |
 
 ## Run
 
@@ -123,7 +121,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # once
 .venv/bin/python -m sim.perfect    # scenario-matching ceiling, no API cost
 ```
 
-`.env` (not in git) holds `GEMINI_API_KEY`, optionally `OPENAI_API_KEY`, `CLAUDE_API_KEY`, and `SERVER=user@host` for the GPU-server scripts. API budgets are capped; see section 7 of the plan before running anything that calls a paid model.
+`.env` (not in git) holds `GEMINI_API_KEY`, optionally `OPENAI_API_KEY` and `CLAUDE_API_KEY`. API budgets are capped: check the spend before running anything that calls a paid model.
 
 ## Declarations required by the contest rules
 

@@ -20,6 +20,13 @@ checkpoints/
 # What was tested and what we learned goes in EXPERIMENTS.md.
 experiments/
 
+# Task briefs, design notes and GPU-server pipelines: stay on our machines.
+docs/tasks/
+docs/specs/
+run_e1.sh
+scripts/*.sh
+!scripts/serve_chat.sh
+
 # Environments and caches
 .conda/
 .venv/
