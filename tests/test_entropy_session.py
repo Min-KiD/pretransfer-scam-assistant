@@ -127,6 +127,29 @@ def test_fill_with_quote_not_in_message_is_dropped(monkeypatch):
     assert [f["truong"] for f in fills] == ["kenh"] and dropped == 2
 
 
+def test_whole_fill_keeps_quotes_from_any_user_message_and_records_which(monkeypatch):
+    conv = [{"role": "user", "text": "Shop trên Zalo bảo mình chuyển cọc"},
+            {"role": "assistant", "text": "Ai nhắn cho bạn trước, bạn hay người kia?"},
+            {"role": "user", "text": "Họ nhắn trước. Mà shop trên Zalo nhé"}]
+    out = {"dien": [
+        {"truong": "kenh", "gia_tri": ["zalo"], "trich": "shop trên Zalo"},  # in both user messages: the later one
+        {"truong": "ai_bat_dau", "gia_tri": ["ho_truoc"], "trich": "Họ nhắn trước"},
+        {"truong": "nguoi_lien_lac", "gia_tri": ["nguoi_la"], "trich": "Ai nhắn cho bạn trước"},  # the assistant's words
+    ]}
+    prompts = []
+
+    def generate(p, **k):
+        prompts.append(p)
+        return fake_result(output=out)
+
+    monkeypatch.setattr(llm, "generate", generate)
+    fills, _, dropped = dialog.dien_bang_ca_cuoc(conv)
+    assert [(f["truong"], f["gia_tri"], f["tin"]) for f in fills] == [("kenh", "zalo", 2), ("ai_bat_dau", "ho_truoc", 2)]
+    assert dropped == 1
+    p = prompts[0]
+    assert p.index("Người dùng: Shop trên Zalo") < p.index("Trợ lý: Ai nhắn cho bạn trước") < p.index("Người dùng: Họ nhắn")
+
+
 # ---------------------------------------------------------------- with a screenshot (moved from test_reader.py)
 def res():
     return llm.Result({}, "", 1, 1, 0.0, 0.0, "stub")

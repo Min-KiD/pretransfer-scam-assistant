@@ -215,8 +215,22 @@ def _merge_image(state):
 
 
 def fill_table(state: dict):
-    """Fill the story table from every user message (in parallel, applied in order), then the screenshot. A message
-    whose fill failed is skipped (fill_log loi)."""
+    """Fill the story table from the user's messages, then the screenshot. settings.TABLE_FILL per_message: one call
+    per user message (in parallel, applied in order; a message whose fill failed is skipped, fill_log loi); whole: one
+    call over the whole conversation (T1), each fill's source the message its quote is in."""
+    if settings.TABLE_FILL == "whole":
+        _fill_whole(state)
+    else:
+        _fill_per_message(state)
+    _merge_image(state)
+    _name_match(state)
+
+
+def _source(i: int) -> str:
+    return "tin_mo_dau" if i == 0 else "tra_loi"
+
+
+def _fill_per_message(state: dict):
     msgs = [(i, m["text"].removesuffix(IMAGE_TAG)) for i, m in enumerate(state["history"]) if m["role"] == "user"]
     msgs = [(i, text) for i, text in msgs if text.strip()]
 
@@ -231,15 +245,26 @@ def fill_table(state: dict):
     with ThreadPoolExecutor(4) as ex:
         results = list(ex.map(fill, msgs))
     for (i, _), res in zip(msgs, results):
-        source = "tin_mo_dau" if i == 0 else "tra_loi"
         if res is None:
-            state["fill_log"].append({"nguon": source, "dien": 0, "bo": 0, "loi": True})
+            state["fill_log"].append({"nguon": _source(i), "dien": 0, "bo": 0, "loi": True})
             continue
         fills, _, dropped = res
-        apply_fills(state, fills, source)
-        state["fill_log"].append({"nguon": source, "dien": len(fills), "bo": dropped})
-    _merge_image(state)
-    _name_match(state)
+        apply_fills(state, fills, _source(i))
+        state["fill_log"].append({"nguon": _source(i), "dien": len(fills), "bo": dropped})
+
+
+def _fill_whole(state: dict):
+    conv = [{"role": m["role"], "text": m["text"].removesuffix(IMAGE_TAG) if m["role"] == "user" else m["text"]}
+            for m in state["history"]]
+    try:
+        fills, _, dropped = _call(state, "dien_bang", lambda m, **g: dialog.dien_bang_ca_cuoc(conv, model=m, **g),
+                                  lambda v: v[1])
+    except llm.LLMError:
+        state["fill_log"].append({"nguon": "ca_cuoc", "dien": 0, "bo": 0, "loi": True})
+        return
+    for f in sorted(fills, key=lambda f: f["tin"]):  # in message order, as per_message applies them
+        apply_fills(state, [f], _source(f["tin"]))
+    state["fill_log"].append({"nguon": "ca_cuoc", "dien": len(fills), "bo": dropped})
 
 
 def template_conclusion(c: Conclusion, ten: str) -> str:

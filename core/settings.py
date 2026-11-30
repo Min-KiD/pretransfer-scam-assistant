@@ -27,6 +27,11 @@ APP_RETRIES = int(_number("APP_RETRIES", 1))  # every app call
 LOCAL_SKIP_SECONDS = _number("LOCAL_SKIP_SECONDS", 60)  # after a local: model fails, the app skips local: models
 # One JSON line per model call of the app (core.session; report: python -m app.usage_report): no text, no account.
 USAGE_LOG = env_value("USAGE_LOG") or str(ROOT / "data/app/usage.jsonl")
+# How the story table is filled at the end of a session (T1): per_message = one dien_bang call per user message, in
+# parallel; whole = one call over the whole conversation (dialog.dien_bang_ca_cuoc).
+TABLE_FILL = env_value("TABLE_FILL") or "per_message"
+if TABLE_FILL not in ("per_message", "whole"):
+    raise ValueError(f"TABLE_FILL={TABLE_FILL}: per_message or whole")
 # Jev (core/jev.py): one score per saved report, for the staff queue only. JEV=on|off, default off; off without
 # TYPESAFE_API_KEY. Seconds per attempt and retries of that call.
 JEV = (env_value("JEV") or "off").strip().lower() == "on"

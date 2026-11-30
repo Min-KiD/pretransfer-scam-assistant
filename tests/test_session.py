@@ -114,6 +114,31 @@ def test_not_enough_and_a_broken_turn_both_end_in_chua_du(stub, monkeypatch):
     assert s["conclusion"]["loi_mo_hinh"] == ["chat"]  # a failure, not a model decision
 
 
+def test_whole_fill_is_one_call_over_the_conversation(stub, monkeypatch):
+    monkeypatch.setattr(settings, "TABLE_FILL", "whole")
+    calls = []
+
+    def whole(conv, **k):
+        calls.append(conv)
+        return [{"truong": "tu_xung", "gia_tri": "shipper", "trich": "shipper", "tin": 0},
+                {"truong": "kenh", "gia_tri": "sms", "trich": "sms", "tin": 2}], res(), 1
+
+    monkeypatch.setattr(dialog, "dien_bang_ca_cuoc", whole)
+    stub["turns"] = [("ship", "Qua kênh nào?"), ("ship", "")]
+    s = new()
+    session.start(s, SC, "shipper đòi phí")
+    session.answer(s, SC, "sms")
+    assert stub["fills"] == [] and calls == [[{"role": "user", "text": "shipper đòi phí"},
+                                              {"role": "assistant", "text": "Qua kênh nào?"},
+                                              {"role": "user", "text": "sms"}]]
+    t = s["table"]
+    assert t["tu_xung"] == "shipper" and t["kenh"] == "sms"
+    assert {e["truong"]: e["nguon"] for e in t["bang_chung"] if e["truong"] in ("tu_xung", "kenh")} == \
+        {"tu_xung": "tin_mo_dau", "kenh": "tra_loi"}
+    assert s["fill_log"] == [{"nguon": "ca_cuoc", "dien": 2, "bo": 1}]
+    assert [c["kind"] for c in s["calls"]].count("dien_bang") == 1
+
+
 def broken(*a, **k):
     raise llm.LLMError("down", "timeout")
 

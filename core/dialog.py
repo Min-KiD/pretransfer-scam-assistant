@@ -20,8 +20,10 @@ MUC_VI = {"giong_chieu_lua": "giống chiêu lừa", "giong_binh_thuong": "giố
           "chua_du_can_cu": "chưa đủ căn cứ"}
 
 
-def _history(lich_su: list[dict], last: int = 8) -> str:
-    return "\n".join(f"{'Trợ lý' if m['role'] == 'assistant' else 'Người dùng'}: {m['text']}" for m in lich_su[-last:])
+def _history(lich_su: list[dict], last: int | None = 8) -> str:
+    """The last `last` messages (None: all), one per line with the speaker."""
+    msgs = lich_su if last is None else lich_su[-last:]
+    return "\n".join(f"{'Trợ lý' if m['role'] == 'assistant' else 'Người dùng'}: {m['text']}" for m in msgs)
 
 
 def _values_vi(name: str) -> str:
@@ -118,6 +120,53 @@ def dien_bang(tin_nhan_nguoi_dung: str, truong_dang_hoi: str | None,
     r = llm.generate(p, schema=fill_schema(), **gen)
     valid = clean_fills((r.output or {}).get("dien", []))
     kept = [f for f in valid if quote_in(f["trich"], tin_nhan_nguoi_dung)]
+    return kept, r, len(valid) - len(kept)
+
+
+WHOLE_FILL_PROMPT = """Điền bảng câu chuyện từ cả cuộc trò chuyện dưới đây giữa trợ lý và người dùng. Bảng có các trường \
+sau (tên: ý nghĩa; giá trị được phép):
+{fields}
+
+Quy tắc:
+- Chỉ điền một trường khi NGƯỜI DÙNG NÓI RÕ điều đó trong một tin nhắn của họ; câu hỏi của trợ lý không phải căn cứ. \
+Không suy đoán từ ngữ cảnh, từ giọng điệu, từ điều "thường xảy ra" trong tình huống như vậy. Không chắc thì không điền. \
+Điền tất cả các trường người dùng nói rõ, ở bất kỳ tin nhắn nào của họ.
+- Mỗi trường kèm "trich": một đoạn chép NGUYÊN VĂN, liền mạch từ MỘT tin nhắn của người dùng (không sửa chữ, không tóm \
+tắt, không ghép hai đoạn hay hai tin nhắn, không thêm "..."), đủ để thấy giá trị đó. Không tìm được đoạn như vậy thì \
+không điền trường đó.
+- nguoi_lien_lac, ai_bat_dau, ap_luc, da_gap_truc_tiep: không bao giờ suy ra từ giọng điệu hay tâm trạng của người \
+dùng. ap_luc là điều NGƯỜI KIA đã làm (người kia giục, dọa, hứa, dặn giữ bí mật); người dùng đang vội, đang sốt ruột, \
+giục trợ lý không phải là ap_luc. ai_bat_dau chỉ điền khi người dùng nói rõ ai nhắn/gọi trước. da_gap_truc_tiep chỉ điền \
+khi người dùng nói rõ đã gặp hay chưa gặp.
+- Được điền khi người dùng gọi thẳng tên điều đó: chuyển tiền để làm gì (trả tiền hàng, trả lại tiền bị chuyển nhầm, \
+mở khóa tài khoản...) là ly_do_tien; người kia là ai theo lời người dùng (shop, người bán, chủ nhà...) là tu_xung, kể cả \
+khi người dùng không dùng chữ "tự xưng".
+- Câu trả lời ngắn ("có", "chưa", "không biết") là nói rõ cho điều trợ lý hỏi ngay trước nó; "không biết", né tránh \
+thì không điền.
+- Người dùng nói khác nhau về cùng một trường ở các tin nhắn khác nhau: lấy điều nói sau cùng.
+- Chỉ dùng giá trị trong danh sách; ý nói rõ nhưng không khớp giá trị nào thì dùng "khac".
+- ap_luc, yeu_cau được chọn nhiều giá trị; các trường khác đúng một giá trị. Mỗi trường nhiều nhất một mục.
+{data_rule}
+<du_lieu_nguoi_dung>
+{conversation}
+</du_lieu_nguoi_dung>"""
+
+
+def dien_bang_ca_cuoc(cuoc_tro_chuyen: list[dict], **gen) -> tuple[list[dict], llm.Result, int]:
+    """The whole-conversation fill (settings.TABLE_FILL=whole, T1): one call over every message in order (assistant
+    questions and user answers). Returns (fills, result, dropped) as dien_bang; each kept fill also has "tin", the index
+    in cuoc_tro_chuyen of the user message its quote is in (the last one when several hold it). A fill whose quote is
+    in no user message is dropped."""
+    fields = "\n".join(f"- {n}: {FIELDS[n].label}; [{_values_vi(n)}]" for n in ASKABLE)
+    p = WHOLE_FILL_PROMPT.format(fields=fields, data_rule=DATA_RULE, conversation=_history(cuoc_tro_chuyen, None))
+    r = llm.generate(p, schema=fill_schema(), **gen)
+    valid = clean_fills((r.output or {}).get("dien", []))
+    users = [i for i, m in enumerate(cuoc_tro_chuyen) if m["role"] == "user"]
+    kept = []
+    for f in valid:
+        where = [i for i in users if quote_in(f["trich"], cuoc_tro_chuyen[i]["text"])]
+        if where:
+            kept.append({**f, "tin": where[-1]})
     return kept, r, len(valid) - len(kept)
 
 
