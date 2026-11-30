@@ -1,4 +1,4 @@
-"""Self-contained unit & integration tests inside `e7/`."""
+"""Self-contained unit & integration tests inside `e7/` (offline evaluation: needs requirements-eval.txt)."""
 from __future__ import annotations
 
 import json
@@ -6,9 +6,11 @@ import json
 import numpy as np
 import pytest
 
-from e7.eval import _precision_at_k, _recall_at_fpr, run_single_seed
-from e7.gen_graph import GenPreset, generate_dataset, save_dataset
-from e7.graph_engine import (
+pytest.importorskip("sklearn", reason="e7's offline evaluation: pip install -r requirements-eval.txt")
+
+from e7.eval import _precision_at_k, _recall_at_fpr, run_single_seed  # noqa: E402
+from e7.gen_graph import GenPreset, generate_dataset, save_dataset  # noqa: E402
+from e7.graph_engine import (  # noqa: E402
     GraphRiskConfig,
     build_bipartite_graph,
     extract_clusters,
@@ -18,7 +20,7 @@ from e7.graph_engine import (
     score_account_graph,
     typed_linbp,
 )
-from e7.models import wl_subtree_feature_dict
+from e7.models import wl_subtree_feature_dict  # noqa: E402
 
 
 def test_four_account_shopee_hub_example():

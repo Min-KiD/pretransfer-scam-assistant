@@ -18,8 +18,6 @@ langchain-anthropic==1.7.13
 networkx==3.7
 numpy==2.5.5
 scipy==1.18.1
-# M4 offline evaluation (e7/eval.py, e7/flow_eval.py, e7/models.py) and tests/test_e7.py
-scikit-learn==1.9.1
 # tests
 pytest==9.2.0
 httpx==0.28.1
