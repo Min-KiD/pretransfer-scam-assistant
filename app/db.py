@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, so_tk TEXT NOT NULL, muc TEXT NOT NULL,
   kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS graph_alerts (
+  so_tk TEXT PRIMARY KEY, diem REAL NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL,
+  bang_chung TEXT NOT NULL, tao_luc REAL NOT NULL);
 """
 # Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
@@ -56,15 +59,18 @@ class DB:
             return self.conn.execute(sql, args).lastrowid
 
     # accounts
+    def accounts(self) -> list[dict]:
+        return self.q("SELECT * FROM account_labels ORDER BY so_tk")
+
     def account(self, so_tk: str) -> dict | None:
         r = self.q("SELECT * FROM account_labels WHERE so_tk=?", (so_tk,))
         return r[0] if r else None
 
     def set_label(self, so_tk: str, nhan: str, by: str):
-        if self.account(so_tk):
-            self.x("UPDATE account_labels SET nhan=?, dat_boi=?, cap_nhat=? WHERE so_tk=?", (nhan, by, time.time(), so_tk))
-        else:
-            self.x("INSERT INTO account_labels VALUES (?,NULL,NULL,NULL,?,?,?)", (so_tk, nhan, by, time.time()))
+        """One statement, so two requests labelling a new account at once cannot both insert it."""
+        self.x("INSERT INTO account_labels (so_tk, nhan, dat_boi, cap_nhat) VALUES (?,?,?,?) ON CONFLICT(so_tk) "
+               "DO UPDATE SET nhan=excluded.nhan, dat_boi=excluded.dat_boi, cap_nhat=excluded.cap_nhat",
+               (so_tk, nhan, by, time.time()))
 
     # sessions
     def save_session(self, sid: str, so_tk: str, so_tien, state: dict):
@@ -101,3 +107,36 @@ class DB:
         for r in rows:
             r["sdt"], r["link"], r["noi_dung"] = json.loads(r["sdt"]), json.loads(r["link"]), json.loads(r["noi_dung"])
         return rows
+
+    def report_clues(self) -> list[dict]:
+        """Every report without its content: what the account graph needs (M4), cheap at thousands of reports."""
+        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc FROM reports ORDER BY id")
+        for r in rows:
+            r["sdt"], r["link"] = json.loads(r["sdt"]), json.loads(r["link"])
+        return rows
+
+    # graph alerts (auto-promoted yellow accounts awaiting human review, including 0-report accounts)
+    def save_graph_alert(self, so_tk: str, diem: float, sdt: list[str], link: list[str], bang_chung: list[str]):
+        self.x(
+            "INSERT INTO graph_alerts VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(so_tk) DO UPDATE SET diem=excluded.diem, sdt=excluded.sdt, "
+            "link=excluded.link, bang_chung=excluded.bang_chung, tao_luc=excluded.tao_luc",
+            (so_tk, float(diem), json.dumps(sdt), json.dumps(link), json.dumps(bang_chung, ensure_ascii=False), time.time()),
+        )
+
+    def graph_alert(self, so_tk: str) -> dict | None:
+        rows = self.q("SELECT * FROM graph_alerts WHERE so_tk=?", (so_tk,))
+        if not rows:
+            return None
+        r = rows[0]
+        r["sdt"], r["link"], r["bang_chung"] = json.loads(r["sdt"]), json.loads(r["link"]), json.loads(r["bang_chung"])
+        return r
+
+    def graph_alerts(self) -> list[dict]:
+        rows = self.q("SELECT * FROM graph_alerts ORDER BY diem DESC, tao_luc DESC")
+        for r in rows:
+            r["sdt"], r["link"], r["bang_chung"] = json.loads(r["sdt"]), json.loads(r["link"]), json.loads(r["bang_chung"])
+        return rows
+
+    def delete_graph_alert(self, so_tk: str):
+        self.x("DELETE FROM graph_alerts WHERE so_tk=?", (so_tk,))
