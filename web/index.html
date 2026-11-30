@@ -45,12 +45,19 @@ const SAMPLE = [
 $("mau_list").textContent = SAMPLE.map(([n, l]) => `${n} (${l})`).join(", ");
 $("mau").innerHTML = SAMPLE.map(([n]) => `<option value="${n}">`).join("");
 
+const BUSY = "Hệ thống đang bận, bạn thử lại sau ít phút nhé.";
 async function api(path, body, form) {
-  const r = await fetch(path, form ? {method: "POST", body: form}
-    : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.detail || r.statusText);
-  return j;
+  let r;
+  try {
+    r = await fetch(path, form ? {method: "POST", body: form}
+      : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  } catch (e) { throw new Error("Không kết nối được, bạn kiểm tra mạng rồi thử lại nhé."); }
+  if (!r.ok) {  // the body may not be JSON (a proxy error page): one plain sentence, never a parser message
+    let detail = null;
+    try { detail = (await r.json()).detail; } catch (e) {}
+    throw new Error(typeof detail === "string" && r.status < 500 ? detail : BUSY);
+  }
+  return r.json();
 }
 function say(role, text) {
   const d = document.createElement("div");
@@ -92,7 +99,9 @@ $("btn_check").onclick = async () => {
   $("end").classList.add("hidden");
   $("send").classList.remove("hidden");
   $("done_note").textContent = "";
-  const c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value});
+  let c;
+  try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
+  catch (e) { $("check_result").textContent = e.message; return; }
   const who = c.chu_tk ? `${c.chu_tk} - ${c.ngan_hang}` : "chưa có thông tin chủ tài khoản";
   const box = $("check_result");
   if (c.tro_chuyen === "khong") {
@@ -118,7 +127,7 @@ async function begin(c) {
     const t = await api("/sessions", {so_tk: c.so_tk, so_tien: +$("so_tien").value});
     sid = t.session_id;
     showTurn(t);
-  } catch (e) { say("assistant", "Lỗi: " + e.message); }
+  } catch (e) { say("assistant", e.message); }
 }
 $("send").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -130,10 +139,12 @@ $("send").onsubmit = async (ev) => {
   say("user", text + (file ? ` [ảnh: ${file.name}]` : ""));
   $("msg").value = ""; $("img").value = "";
   try { showTurn(await api(`/sessions/${sid}/messages`, null, f)); }
-  catch (e) { say("assistant", "Lỗi: " + e.message); }
+  catch (e) { say("assistant", e.message); }
 };
 document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
-  const r = await api(`/sessions/${sid}/decision`, {nut: b.dataset.nut});
+  let r;
+  try { r = await api(`/sessions/${sid}/decision`, {nut: b.dataset.nut}); }
+  catch (e) { $("done_note").textContent = e.message; return; }
   $("end").classList.add("hidden");
   $("done_note").textContent = `Đã ghi báo cáo #${r.report_id}. Nhãn tài khoản nhận hiện là: ${r.nhan_tai_khoan}.`;
 });

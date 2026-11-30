@@ -76,29 +76,37 @@ def create_session(body: SessionIn):
     state = S.new_state(acc["nhan"], acc["loai"], None, body.so_tien)
     state["so_tk"] = so_tk
     sid = uuid.uuid4().hex[:12]
-    if body.tin_mo_dau:
-        db.add_message(sid, "user", body.tin_mo_dau)
     turn = S.start(state, SCEN, body.tin_mo_dau)
+    if body.tin_mo_dau:  # rows are written once the turn has an answer, so a retried request leaves no duplicate
+        db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state)
     return _turn_out(sid, turn, state)
 
 
-@app.post("/sessions/{sid}/messages")
-async def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File(None)):
+def _session(sid: str) -> dict:
     row = db.session(sid)
     if not row:
         raise HTTPException(404, "không có phiên này")
+    if not S.is_current(row["state"]):
+        raise HTTPException(409, "Phiên này được tạo từ phiên bản cũ của ứng dụng, bạn bắt đầu lại giúp mình nhé.")
+    return row
+
+
+@app.post("/sessions/{sid}/messages")
+def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File(None)):
+    """A plain def: FastAPI runs it in its thread pool, so a turn waiting on a model does not block other requests."""
+    row = _session(sid)
     state = row["state"]
     if state["done"]:
         raise HTTPException(409, "phiên đã kết luận")
-    data = await image.read() if image is not None else None
+    data = image.file.read() if image is not None else None
     if not text.strip() and not data:
         raise HTTPException(400, "cần chữ hoặc ảnh")
     if data and len(data) > 8 * 1024 * 1024:
         raise HTTPException(413, "ảnh quá 8 MB")
-    db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     turn = S.answer(state, SCEN, text, image=data)
+    db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
     return _turn_out(sid, turn, state)
@@ -110,9 +118,7 @@ class DecisionIn(BaseModel):
 
 @app.post("/sessions/{sid}/decision")
 def decision(sid: str, body: DecisionIn):
-    row = db.session(sid)
-    if not row:
-        raise HTTPException(404, "không có phiên này")
+    row = _session(sid)
     state = row["state"]
     if not state["done"]:
         raise HTTPException(409, "phiên chưa kết luận")

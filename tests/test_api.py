@@ -93,3 +93,45 @@ def test_image_one_char_off_gets_free_confirmation(client, monkeypatch):
     assert t["doc_anh"]["khong_chac"] == ["chuoi:account"] and set(t["doc_anh"]["truong"]) == {"kenh", "tu_xung"}
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "đúng số 0004"}).json()
     assert t["kind"] in ("cau_hoi", "ket_luan")
+
+
+def down(*a, **k):
+    raise llm.LLMError("down", "refused")
+
+
+def test_model_failures_never_give_500_and_keep_the_verdict(client, monkeypatch):
+    from core import reader
+    monkeypatch.setattr(dialog, "dien_bang", down)
+    monkeypatch.setattr(dialog, "viet_ket_luan", down)
+    monkeypatch.setattr(reader, "READERS", [down])
+    s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
+    r = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", b"x", "image/png")})
+    assert r.status_code == 200 and r.json()["kind"] == "doc_anh_loi"
+    r = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"})
+    t = r.json()
+    assert r.status_code == 200 and t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua"
+    assert t["ket_luan"]["dau_hieu"] and t["text"]
+
+
+def test_a_failed_turn_writes_no_message_rows(client, monkeypatch):
+    import app.main
+    s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
+    sid = s["session_id"]
+    rows = app.main.db.messages(sid)
+    assert [m["role"] for m in rows] == ["assistant"]
+
+    def crash(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(app.main.S, "answer", crash)
+    with pytest.raises(RuntimeError):
+        client.post(f"/sessions/{sid}/messages", data={"text": "shipper"})
+    assert app.main.db.messages(sid) == rows
+
+
+def test_old_session_state_gets_409(client):
+    import app.main
+    app.main.db.save_session("old", "000123450004", 1000, {"table": {}, "done": False, "asked": []})
+    r = client.post("/sessions/old/messages", data={"text": "x"})
+    assert r.status_code == 409 and "bắt đầu lại" in r.json()["detail"]
+    assert client.post("/sessions/old/decision", json={"nut": "dung_lai"}).status_code == 409

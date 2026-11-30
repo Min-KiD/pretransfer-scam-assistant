@@ -2,7 +2,7 @@
 taken from the chat model's guess, screenshots and the free confirmation question."""
 import pytest
 
-from core import chat, dialog, llm, reader, session
+from core import chat, dialog, infer, llm, reader, session
 from core.scenarios import Scenario
 
 
@@ -104,6 +104,50 @@ def test_not_enough_and_a_broken_turn_both_end_in_chua_du(stub, monkeypatch):
     monkeypatch.setattr(chat, "ask_next", broken)
     s = session.new_state("moi")
     assert session.start(s, SC, "x")["kind"] == "ket_luan" and s["conclusion"]["muc"] == "chua_du_can_cu"
+    failed = [x for x in s["calls"] if x["kind"] == "chat" and not x["ok"]]
+    assert [x["failed"] for x in failed] == [[{"model": chat.CHAT_MODEL, "reason": "error"}]]
+    assert s["conclusion"]["loi_mo_hinh"] == ["chat"]  # a failure, not a model decision
+
+
+def broken(*a, **k):
+    raise llm.LLMError("down", "timeout")
+
+
+def test_failed_fill_and_wording_keep_the_verdict(stub, monkeypatch):
+    monkeypatch.setattr(dialog, "dien_bang", broken)
+    monkeypatch.setattr(dialog, "viet_ket_luan", broken)
+    s = session.new_state("moi", "ca_nhan")
+    turn = session.start(s, SC, "shipper nhắn sms đòi phí")
+    c = s["conclusion"]
+    assert turn["kind"] == "ket_luan" and s["done"] and (c["muc"], c["top"]) == ("giong_chieu_lua", "ship")
+    assert turn["text"] == c["loi"] and "ten ship" in c["loi"] and "dh ship" in c["loi"] and "kt ship" in c["loi"]
+    assert [x["kind"] for x in s["calls"] if not x["ok"]] == ["dien_bang", "ket_luan"]
+    assert c["loi_mo_hinh"] == ["dien_bang", "ket_luan"]
+
+
+def test_template_conclusion_for_not_enough(stub, monkeypatch):
+    monkeypatch.setattr(dialog, "viet_ket_luan", broken)
+    stub["turns"] = [(chat.CHUA_DU, "")]
+    s = session.new_state("moi")
+    session.start(s, SC, "mình chuyển tiền")
+    c = s["conclusion"]
+    assert c["muc"] == "chua_du_can_cu" and c["loi"].startswith(session.TEMPLATE["chua_du_can_cu"].format(ten=""))
+    assert infer.GENERIC_CHECKS[0] in c["loi"]
+
+
+def test_reader_failure_continues_as_text(stub, monkeypatch):
+    monkeypatch.setattr(reader, "READERS", [broken])
+    stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "Qua kênh nào?")]
+    s = new()
+    session.start(s, SC)
+    turn = session.answer(s, SC, "", image=b"img")  # nothing to go on: ask for words, no chat call, nothing counted
+    assert turn["kind"] == "doc_anh_loi" and turn["text"] == session.IMAGE_UNREAD and stub["chat"] == []
+    assert s["history"] == [] and s["reading"] is None and not s["co_anh"]
+    turn = session.answer(s, SC, "shipper nhắn", image=b"img")
+    assert turn["kind"] == "cau_hoi" and turn["text"] == session.IMAGE_UNREAD_THEN + " Ai nhắn trước?"
+    assert stub["chat"][0]["history"] == [{"role": "user", "text": "shipper nhắn"}] and stub["chat"][0]["reading"] is None
+    assert s["history"][-1] == {"role": "assistant", "text": "Ai nhắn trước?"}  # the notice is not in the history
+    assert [x["kind"] for x in s["calls"] if not x["ok"]] == ["reader", "reader"]
 
 
 def image(monkeypatch, fields=None, account=(), messages=(), seen=None):
@@ -126,8 +170,9 @@ def test_app_calls_use_the_short_timeouts(stub, monkeypatch):
     s = new()
     session.start(s, SC, "shipper nhắn")
     session.answer(s, SC, "họ nhắn trước", image=b"img")
-    assert stub["kw"] == {"chat": {"timeout": 20, "retries": 1}, "reader": {"timeout": 30, "retries": 1},
-                          "dien_bang": {"timeout": 20, "retries": 1}, "ket_luan": {"timeout": 20, "retries": 1}}
+    limits = {kind: {k: kw[k] for k in ("timeout", "retries")} for kind, kw in stub["kw"].items()}
+    assert limits == {"chat": {"timeout": 20, "retries": 1}, "reader": {"timeout": 30, "retries": 1},
+                      "dien_bang": {"timeout": 20, "retries": 1}, "ket_luan": {"timeout": 20, "retries": 1}}
 
 
 def new(so_tk="000123450007"):

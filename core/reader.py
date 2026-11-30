@@ -166,12 +166,14 @@ def merge(readings: list[Reading]) -> tuple[dict, dict, list[str]]:
     return fields, strings, unsure
 
 
-def read_screenshot(image: bytes, model: str | None = None,
+def read_screenshot(image: bytes, model: str | None = None, call=None,
                     **gen) -> tuple[dict, dict, list[str], list[llm.Result]]:
-    """model: the reading model (default READER_MODEL); gen: llm.generate's timeout, retries. Result.output of each
-    result is the reader's full JSON (messages, strings and story fields); Result.parsed the same as a
-    ScreenshotReading."""
-    readings = [reader(image, model, **gen) for reader in READERS]
+    """model: the reading model (default READER_MODEL); gen: llm.generate's timeout, retries. call(fn) -> Reading, if
+    given, makes each reader's model call instead: fn(model, **limits) (the app's fallback over models, core.session).
+    Result.output of each result is the reader's full JSON (messages, strings and story fields); Result.parsed the same
+    as a ScreenshotReading."""
+    call = call or (lambda fn: fn(model or READER_MODEL, **gen))
+    readings = [call(lambda m, **g: reader(image, m, **g)) for reader in READERS]
     fields, strings, unsure = merge(readings)
     return fields, strings, unsure, [r.result for r in readings if r.result]
 

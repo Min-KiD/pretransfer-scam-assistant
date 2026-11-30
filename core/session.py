@@ -8,6 +8,11 @@ off the account being paid triggers one confirmation question, which does not co
 The story table is filled once, when the session concludes, for the staff report: the model reads each user message
 (dialog.dien_bang), then the screenshot's story fields are merged in. The scenario comes from the chat model; the
 table only supplies the evidence, the distribution and the missing fields shown in the report.
+
+Every model call goes through _call with the app's limits (core.settings) and is logged in state["calls"]. A failed
+call never ends the session without an answer: a failed chat turn concludes chua_du_can_cu (logged as a failure, and
+named in the conclusion's loi_mo_hinh), an unread screenshot asks the user to describe it in words, a failed fill
+skips that message, and a failed wording falls back to TEMPLATE (the verdict is the chat model's, never the writer's).
 """
 from __future__ import annotations
 
@@ -16,16 +21,24 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
 from . import chat, dialog, llm, reader
-from .settings import call_args
 from .infer import GENERIC_CHECKS, Conclusion, choose_field, conclude, evidence, posterior
 from .lookup import ten_khop_tu_xung as name_match
 from .scenarios import Scenario
 from .schema import FIELDS, empty_table, set_value
+from .settings import call_args
 
 MAX_QUESTIONS = chat.MAX_QUESTIONS
+STATE_VERSION = 2  # a stored state without it (or older) comes from an earlier build and cannot be continued
 CONFIRM = "__xac_nhan__"
 IMAGE_TAG = " [ảnh]"
 READING_KEYS = ("messages", "accounts", "phones", "links", "amounts")  # what the chat model sees of a screenshot
+IMAGE_UNREAD = ("Mình chưa đọc được ảnh chụp màn hình bạn gửi. Bạn kể giúp mình bằng lời trong ảnh có gì nhé: ai "
+                "nhắn, họ nói gì và vì sao cần chuyển tiền.")
+IMAGE_UNREAD_THEN = "Mình chưa đọc được ảnh chụp màn hình bạn gửi; nếu được, bạn kể thêm bằng lời trong ảnh có gì nhé."
+# The conclusion when the wording model fails: one fixed sentence per level, then the scenario's signs and checks.
+TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa “{ten}”.",
+            "giong_binh_thuong": "Tình huống của bạn giống một giao dịch bình thường ({ten}).",
+            "chua_du_can_cu": "Mình chưa đủ căn cứ để nhận ra tình huống của bạn."}
 
 
 def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_tu_xung: str | None = None,
@@ -35,17 +48,43 @@ def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_t
         t = set_value(t, "loai_tai_khoan", loai_tai_khoan, "tra_cuu", "loại tài khoản nhận")
     if ten_khop_tu_xung:
         t = set_value(t, "ten_khop_tu_xung", ten_khop_tu_xung, "tra_cuu", "so tên chủ tài khoản")
-    return {"table": t, "asked": [], "guesses": [], "history": [], "done": False, "conclusion": None,
-            "so_tien": so_tien, "pending": None, "confirm": None, "confirm_used": False, "calls": [],
+    return {"v": STATE_VERSION, "table": t, "asked": [], "guesses": [], "history": [], "done": False,
+            "conclusion": None, "so_tien": so_tien, "pending": None, "confirm": None, "confirm_used": False, "calls": [],
             "co_anh": False, "reading": None, "image_fields": {}, "image_conflicts": [], "image_compared": False,
             "fill_log": [],  # per dien_bang call at the end: source, fields kept, fills dropped for a quote not in the message
             # name match is worked out by code once tu_xung is known; a caller that knows it passes it in
             "auto_ten_khop": ten_khop_tu_xung is None and loai_tai_khoan is not None}
 
 
-def _log_call(state, kind, r):
-    state["calls"].append({"kind": kind, "tokens_in": r.tokens_in, "tokens_out": r.tokens_out, "seconds": r.seconds,
-                           "usd": r.usd})
+def is_current(state: dict) -> bool:
+    return state.get("v") == STATE_VERSION
+
+
+def _models(kind: str) -> list[str]:
+    return [chat.CHAT_MODEL if kind == "chat" else reader.READER_MODEL if kind == "reader" else llm.DEFAULT_MODEL]
+
+
+def _log_call(state, kind, r, failed, seconds):
+    state["calls"].append({"kind": kind, "ok": True, "model": r.model if r else None, "failed": failed,
+                           "tokens_in": r.tokens_in if r else 0, "tokens_out": r.tokens_out if r else 0,
+                           "seconds": round(seconds, 3), "usd": r.usd if r else 0.0})
+
+
+def _call(state: dict, kind: str, fn, result_of=lambda v: v):
+    """One model call of this kind: fn(model, timeout=, retries=) for each of the kind's models in turn until one
+    answers. Logged in state["calls"]: the model that answered (result_of(value) is its llm.Result) and the ones that
+    failed before it, with the reason. Raises llm.LLMError when none answered (logged with ok False)."""
+    failed, t0 = [], time.perf_counter()
+    for m in _models(kind):
+        try:
+            v = fn(m, **call_args(kind))
+        except Exception as e:  # LLMError, or an unexpected error in one provider's path: the next model
+            failed.append({"model": m, "reason": getattr(e, "reason", None) or f"error {type(e).__name__}"})
+            continue
+        _log_call(state, kind, result_of(v), failed, time.perf_counter() - t0)
+        return v
+    state["calls"].append({"kind": kind, "ok": False, "failed": failed, "seconds": round(time.perf_counter() - t0, 3)})
+    raise llm.LLMError(f"{kind}: no model answered", failed[-1]["reason"] if failed else "error")
 
 
 def _account(state) -> str:
@@ -65,10 +104,10 @@ def _next(state: dict, scen: dict[str, Scenario]) -> dict:
         return _say(state, {"kind": "xac_nhan", "text": state["confirm"]})
     asked = len(state["asked"])
     try:
-        r = chat.ask_next(state["history"], scen, _account(state), asked, state["reading"], **call_args("chat"))
-        _log_call(state, "chat", r)
+        r = _call(state, "chat", lambda m, **g: chat.ask_next(state["history"], scen, _account(state), asked,
+                                                              state["reading"], model=m, **g))
         du_doan, q = r.parsed.du_doan, r.parsed.cau_hoi.strip()
-    except llm.LLMError:  # no valid turn after the retries: stop without a guess, as sim/run.py does
+    except llm.LLMError:  # no model gave a valid turn (logged as a failure): stop without a guess
         du_doan, q = chat.CHUA_DU, ""
     state["guesses"].append(du_doan)
     if q and asked < MAX_QUESTIONS:
@@ -117,51 +156,82 @@ def _merge_image(state):
 
 
 def fill_table(state: dict):
-    """Fill the story table from every user message (in parallel, applied in order), then the screenshot."""
+    """Fill the story table from every user message (in parallel, applied in order), then the screenshot. A message
+    whose fill failed is skipped (fill_log loi)."""
     msgs = [(i, m["text"].removesuffix(IMAGE_TAG)) for i, m in enumerate(state["history"]) if m["role"] == "user"]
     msgs = [(i, text) for i, text in msgs if text.strip()]
+
+    def fill(msg):
+        i, text = msg
+        try:
+            return _call(state, "dien_bang", lambda m, **g: dialog.dien_bang(text, None, state["history"][:i], model=m,
+                                                                             **g), lambda v: v[1])
+        except llm.LLMError:
+            return None
+
     with ThreadPoolExecutor(4) as ex:
-        results = list(ex.map(lambda m: dialog.dien_bang(m[1], None, state["history"][:m[0]], **call_args("dien_bang")),
-                              msgs))
-    for (i, _), (fills, r, dropped) in zip(msgs, results):
+        results = list(ex.map(fill, msgs))
+    for (i, _), res in zip(msgs, results):
         source = "tin_mo_dau" if i == 0 else "tra_loi"
-        _log_call(state, "dien_bang", r)
+        if res is None:
+            state["fill_log"].append({"nguon": source, "dien": 0, "bo": 0, "loi": True})
+            continue
+        fills, _, dropped = res
         apply_fills(state, fills, source)
         state["fill_log"].append({"nguon": source, "dien": len(fills), "bo": dropped})
     _merge_image(state)
     _name_match(state)
 
 
+def template_conclusion(c: Conclusion, ten: str) -> str:
+    """The conclusion text without a model: TEMPLATE for the level, the scenario's signs, two things to check."""
+    parts = [TEMPLATE[c.muc].format(ten=ten)]
+    if c.dau_hieu:
+        parts.append("Dấu hiệu của tình huống này: " + "; ".join(c.dau_hieu) + ".")
+    if c.viec_can_kiem_tra:
+        parts.append("Trước khi chuyển, bạn nên: " + "; ".join(c.viec_can_kiem_tra[:2]) + ".")
+    return " ".join(parts)
+
+
 def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
+    """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
+    it (a failure there is logged and replaced, see the module docstring)."""
+    if du_doan == chat.CHUA_DU:
+        muc = chat.CHUA_DU
+    else:
+        muc = "giong_chieu_lua" if scen[du_doan].nhom == "lua_dao" else "giong_binh_thuong"
     fill_table(state)
     t = state["table"]
     base = conclude(t, scen)  # from the table: the distribution and the runner-up for the evidence
-    if du_doan == chat.CHUA_DU:
-        top, muc, signs, checks = base.top, chat.CHUA_DU, [], list(GENERIC_CHECKS)
+    if muc == chat.CHUA_DU:
+        top, signs, checks = base.top, [], list(GENERIC_CHECKS)
         _, gains = choose_field(t, [], scen, posterior(t, scen))
         missing = sorted(gains, key=gains.get, reverse=True)[:3]
     else:
         s = scen[du_doan]
-        top, muc = du_doan, "giong_chieu_lua" if s.nhom == "lua_dao" else "giong_binh_thuong"
-        signs, checks, missing = list(s.dau_hieu), list(s.viec_can_kiem_tra), []
+        top, signs, checks, missing = du_doan, list(s.dau_hieu), list(s.viec_can_kiem_tra), []
     second = next(k for k in base.phan_phoi if k != top)
     c = Conclusion(muc, top, base.phan_phoi.get(top, 0.0), base.phan_phoi, signs, checks,
                    evidence(t, top, second, scen), missing)
-    r = dialog.viet_ket_luan(c, scen[top].ten, t, **call_args("ket_luan"))
-    _log_call(state, "ket_luan", r)
+    ten = scen[top].ten
+    try:
+        text = _call(state, "ket_luan", lambda m, **g: dialog.viet_ket_luan(c, ten, t, model=m, **g)).text
+    except llm.LLMError:
+        text = template_conclusion(c, ten)
     state["done"], state["pending"] = True, None
-    state["conclusion"] = {**asdict(c), "ten": scen[top].ten, "nhom": scen[top].nhom, "loi": r.text}
-    return _say(state, {"kind": "ket_luan", "text": r.text, "conclusion": state["conclusion"]})
+    failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"]))
+    state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed}
+    return _say(state, {"kind": "ket_luan", "text": text, "conclusion": state["conclusion"]})
 
 
 # ---------------------------------------------------------------- turns
 def add_image(state: dict, image: bytes) -> dict:
     """Read a chat screenshot: keep its messages and strings for the chat model and its story fields for the end.
     An account in the image one character off the account being paid goes to khong_chac (an E1 finding: that is
-    usually a misread, not a contradiction) and triggers the one confirmation question."""
-    fields, strings, unsure, results = reader.read_screenshot(image, **call_args("reader"))
-    for r in results:
-        _log_call(state, "doc_anh", r)
+    usually a misread, not a contradiction) and triggers the one confirmation question. Raises llm.LLMError, state
+    untouched, when no reader model answered."""
+    fields, strings, unsure, results = reader.read_screenshot(
+        image, call=lambda fn: _call(state, "reader", fn, lambda rd: rd.result))
     out = (results[0].output or {}) if results else {}
     state["co_anh"] = True
     state["reading"] = {k: out.get(k, []) for k in READING_KEYS}
@@ -203,16 +273,28 @@ def start(state: dict, scen: dict[str, Scenario], opening: str | None = None) ->
 
 def answer(state: dict, scen: dict[str, Scenario], text: str, image: bytes | None = None) -> dict:
     """One user message (text and/or image), then ask or conclude. The answer to the confirmation question resolves
-    the uncertain account and costs no question."""
+    the uncertain account and costs no question. A screenshot no model could read: with text, the turn goes on as
+    text only and the reply starts with IMAGE_UNREAD_THEN; without text, the reply is IMAGE_UNREAD and nothing else
+    happens (no model call, nothing in the history)."""
     if state["done"]:
         raise ValueError("session already concluded")
     t0 = time.perf_counter()
-    image_info = add_image(state, image) if image else None
-    state["history"].append({"role": "user", "text": (text + IMAGE_TAG if image else text).strip()})
+    image_info, unread = None, False
+    if image:
+        try:
+            image_info = add_image(state, image)
+        except llm.LLMError:
+            unread = True
+    if unread and not text.strip():
+        return {"role": "assistant", "kind": "doc_anh_loi", "text": IMAGE_UNREAD,
+                "seconds": round(time.perf_counter() - t0, 3)}
+    state["history"].append({"role": "user", "text": (text + IMAGE_TAG if image_info else text).strip()})
     if state["pending"] == CONFIRM:
         state["table"]["khong_chac"] = [k for k in state["table"]["khong_chac"] if k != "chuoi:account"]
         state["confirm"], state["pending"] = None, None
     turn = _next(state, scen)
+    if unread:  # the history keeps the model's text alone, as the chat model would see it
+        turn["text"] = f"{IMAGE_UNREAD_THEN} {turn['text']}"
     turn["seconds"] = round(time.perf_counter() - t0, 3)
     if image_info:
         turn["doc_anh"] = image_info
