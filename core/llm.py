@@ -52,6 +52,7 @@ PROVIDERS = {
     "anthropic": (None, ("CLAUDE_API_KEY", "ANTHROPIC_API_KEY")),  # the SDK's default base URL
 }
 LOCAL_DEFAULT_URL = "http://127.0.0.1:8000/v1"
+LOCAL_CONNECT_TIMEOUT = 3.0  # seconds to open a connection to a local: server (ours is near: a slow connect means down)
 NO_CREDIT = ("insufficient_quota", "credit balance")  # out of money: fail at once, never retry (Gemini's ordinary 429
 # says "check your plan and billing details", so "billing" alone would stop every rate-limited call)
 RETRYABLE_4XX = (408, 409, 429)
@@ -219,8 +220,10 @@ def _new_chat_model(model: str, temperature: float | None, max_tokens: int | Non
     url = (env_value(base) or LOCAL_DEFAULT_URL) if provider == "local" else base
     extra = {}
     if provider == "local":
+        import httpx
         # Thinking off (Qwen3.5 and Gemma 4 chat templates read enable_thinking)
         extra = {"temperature": temperature, "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+        timeout = httpx.Timeout(timeout, connect=min(timeout, LOCAL_CONNECT_TIMEOUT))
     return ChatOpenAI(model=name, base_url=url, api_key=_api_key(provider), max_retries=0, timeout=timeout,
                       use_responses_api=False, max_tokens=max_tokens, **extra)
 

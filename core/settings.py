@@ -16,6 +16,10 @@ def _number(name: str, default: float) -> float:
 
 
 CHAT_TIMEOUT = _number("CHAT_TIMEOUT", 20)  # one chat turn (core.chat.ask_next)
+# A chat turn of a local: model (the LoRA on our GPU; D1 on an A5000: slowest turn 3.65 s in 100 sessions, E17 mean
+# 1.9 s): a hung server costs the first turn this long before the next model of the chain. Its connect gives up after
+# core.llm.LOCAL_CONNECT_TIMEOUT.
+LOCAL_CHAT_TIMEOUT = _number("LOCAL_CHAT_TIMEOUT", 8)
 READER_TIMEOUT = _number("READER_TIMEOUT", 30)  # one screenshot reading (core.reader)
 WRITER_TIMEOUT = _number("WRITER_TIMEOUT", 20)  # table fill (dialog.dien_bang) and conclusion wording (viet_ket_luan)
 APP_RETRIES = int(_number("APP_RETRIES", 1))  # every app call
@@ -40,6 +44,7 @@ MODELS = {"chat": _chain("CHAT_MODELS", "CHAT_MODEL"), "reader": _chain("READER_
 TIMEOUT = {"chat": CHAT_TIMEOUT, "reader": READER_TIMEOUT, "dien_bang": WRITER_TIMEOUT, "ket_luan": WRITER_TIMEOUT}
 
 
-def call_args(kind: str) -> dict:
-    """The timeout and retries keyword arguments for one app call of this kind."""
-    return {"timeout": TIMEOUT[kind], "retries": APP_RETRIES}
+def call_args(kind: str, model: str = "") -> dict:
+    """The timeout and retries keyword arguments for one app call of this kind to this model."""
+    local_chat = kind == "chat" and model.startswith("local:")
+    return {"timeout": LOCAL_CHAT_TIMEOUT if local_chat else TIMEOUT[kind], "retries": APP_RETRIES}

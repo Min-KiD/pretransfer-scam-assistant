@@ -126,7 +126,7 @@ def _call(state: dict, kind: str, fn, result_of=lambda v: v):
         failed = [{"model": m, "reason": "skipped"} for m in models if m.startswith("local:")]
         models = [m for m in models if not m.startswith("local:")]
     for i, m in enumerate(models):
-        limits = call_args(kind) | ({"retries": 0} if i < len(models) - 1 else {})
+        limits = call_args(kind, m) | ({"retries": 0} if i < len(models) - 1 else {})
         try:
             v = fn(m, **limits)
         except Exception as e:  # LLMError, or an unexpected error in one provider's path: the next model

@@ -62,11 +62,39 @@ def test_local_down_falls_back_in_the_same_turn(chain, monkeypatch):
 
 
 def test_local_hanging_past_the_timeout_falls_back(chain, silent):
+    """A port that accepts the connection and never answers: local: gets settings.LOCAL_CHAT_TIMEOUT (8 s), not the
+    chat timeout of the cloud models, once and without a retry, then the next model answers in the same turn."""
     t0 = time.perf_counter()
     t, call = turn()
     assert t["kind"] == "cau_hoi" and call["model"] == CLOUD
     assert call["failed"] == [{"model": LOCAL, "reason": "timeout"}]
-    assert time.perf_counter() - t0 < 1.0 + 1.5  # one attempt of the local model, no retry before the fallback
+    assert 8.0 <= time.perf_counter() - t0 < 8.0 + 1.5
+
+
+def test_local_connect_hanging_falls_back_after_the_connect_timeout(chain, monkeypatch):
+    """A server whose accept queue is full drops the handshake: the connect gives up after llm.LOCAL_CONNECT_TIMEOUT
+    (3 s), well before the 8 s turn limit."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(0)
+    fill = []
+    for _ in range(3):  # fill the accept queue; later SYNs are dropped
+        c = socket.socket()
+        c.setblocking(False)
+        c.connect_ex(srv.getsockname())
+        fill.append(c)
+    time.sleep(0.2)
+    monkeypatch.setenv("LOCAL_LLM_URL", f"http://127.0.0.1:{srv.getsockname()[1]}/v1")
+    try:
+        t0 = time.perf_counter()
+        t, call = turn()
+        seconds = time.perf_counter() - t0
+    finally:
+        for c in fill + [srv]:
+            c.close()
+    assert t["kind"] == "cau_hoi" and call["model"] == CLOUD
+    assert call["failed"] == [{"model": LOCAL, "reason": "timeout"}]
+    assert 3.0 <= seconds < 3.0 + 1.5
 
 
 def test_local_is_skipped_in_the_window_then_tried_again(chain, monkeypatch):
