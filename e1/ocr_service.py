@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import tempfile
 import threading
 import time
@@ -44,6 +45,8 @@ def make_handler(ocr, info):
             mine = [int(m) for p, m in (x.split(",") for x in smi.splitlines() if "," in x) if int(p) == os.getpid()]
             self._send(200, {**info, "ok": True, "requests": STATE["requests"],
                              "gpu_mib_reserved": round(torch.cuda.memory_reserved() / 2**20),
+                             "gpu_mib_max_reserved": round(torch.cuda.max_memory_reserved() / 2**20),
+                             "gpu_mib_max_allocated": round(torch.cuda.max_memory_allocated() / 2**20),
                              "gpu_mib_process": mine[0] if mine else None})
 
         def do_POST(self):
@@ -91,6 +94,7 @@ def main():
     if a.warmup:
         ocr(Path(a.warmup), "")
     info = {"cold_start_s": round(time.perf_counter() - T0, 2), "packages": packages(), "versions": versions(),
+            "python": platform.python_version(),
             "model": "PP-OCRv6_medium_det + PP-OCRv6_medium_rec, PaddleOCR transformers engine, gpu:0"}
     srv = HTTPServer(("127.0.0.1", a.port), make_handler(ocr, info))
     print("READY " + json.dumps({**info, "port": a.port, "pid": os.getpid()}), flush=True)

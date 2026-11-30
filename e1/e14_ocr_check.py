@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from core import llm, ocr_check, vision
-from core.ocr_check import blob, digit_runs
+from core.ocr_check import digit_groups, digit_runs
 from e1.scenarios import NORMALIZERS, norm_digits
 from e1.score import TYPES, ratio, score_strings, vlm_strings, wilson
 from e1.score_e1b import _lev, empty_preds, fabricated, load_json_dir, normalize_gt
@@ -81,10 +81,20 @@ def excluded(gt: dict) -> set:
 
 
 # ---------------------------------------------------------------- numbers, R1, R2
-def numbers(pred: dict, gt: dict, lines: list[str]) -> tuple[list[dict], list[dict]]:
+RULES = ("orig", "live")
+
+
+def blob(lines: list[str]) -> str:
+    """The OCR text as one string: lines joined (wrapped numbers stay whole), whitespace and dots dropped."""
+    return re.sub(r"[\s.]", "", "".join(lines)).replace("+84", "0")
+
+
+def numbers(pred: dict, gt: dict, lines: list[str], rules: str = "live") -> tuple[list[dict], list[dict]]:
     """The reader's account and phone numbers (normalised, deduplicated per image as core.vision.merge does) with
-    R1 and R2 outcomes, and the labelled numbers it did not return."""
-    text, runs, ex = blob(lines), None, excluded(gt)
+    R1 and R2 outcomes, and the labelled numbers it did not return. rules: "live" = core.ocr_check as it is now
+    (R1 on whole digit groups, R2 only to 8+ digits; chosen after reading the data); "orig" = the rules of the
+    brief (R1: digits anywhere in the OCR text, R2 to any length)."""
+    text, groups, runs, ex = blob(lines), digit_groups(lines), None, excluded(gt)
     got, missed = [], []
     for t in NUM:
         labels = {e["norm"] for e in gt["strings"][t]}
@@ -94,17 +104,28 @@ def numbers(pred: dict, gt: dict, lines: list[str]) -> tuple[list[dict], list[di
             if not k or (t, k) in ex or k in seen:
                 continue
             seen.append(k)
-            f = ocr_check.flagged(k, text)
+            f = k not in text if rules == "orig" else ocr_check.flagged(k, groups)
             rep = None
             if f:
                 runs = digit_runs(lines) if runs is None else runs
-                rep = ocr_check.repair(k, runs)
+                rep = ocr_check.repair(k, runs, min_len=0 if rules == "orig" else ocr_check.MIN_REPAIR)
             got.append({"type": t, "value": p, "key": k, "right": k in labels, "flag": f, "repaired": rep})
         for e in gt["strings"][t]:
             if e["norm"] not in seen:
                 missed.append({"type": t, "label": e["raw"], "key": e["norm"], "in_ocr": e["norm"] in text,
                                "near": min(seen, key=lambda x: _lev(x, e["norm"]), default=None)})
     return got, missed
+
+
+RULE_NAME = {"orig": "brief", "live": "live (post-hoc)"}
+
+
+def bdesc(n: dict, labs) -> str:
+    """R1 and R2 outcome of one number, in words."""
+    if not n["flag"]:
+        return "passes"
+    rep = n["repaired"]
+    return (f"flagged -> {rep}" + (" (label)" if rep in labs else "")) if rep else "flagged, left flagged"
 
 
 def outcome(n: dict, labels: set) -> str:
@@ -257,25 +278,23 @@ def part1() -> list[str]:
                 p = cached[s][m][iid]
                 if iid not in g or iid not in oc or p is None:
                     continue
-                got, missed = numbers(p, g[iid], oc[iid])
-                for n in got:
+                got, missed = numbers(p, g[iid], oc[iid], "orig")
+                live, _ = numbers(p, g[iid], oc[iid], "live")
+                for n, nl in zip(got, live):
                     if n["right"]:
                         continue
                     labs = [e["norm"] for e in g[iid]["strings"][n["type"]]]
                     line, d = line_near(n["key"], oc[iid])
                     c = cause(n, g[iid], oc[iid])
                     causes.setdefault((s, m), []).append(c.split(" (")[0])
-                    rep = n["repaired"]
                     rows.append([s, iid, m, "wrong", n["type"], n["value"], ", ".join(labs) or "-", cut(line), d, c,
-                                 "flagged" if n["flag"] else "passes",
-                                 "-" if not n["flag"] else (f"-> {rep}" + (" (label)" if rep in labs else "")
-                                                            if rep else "left flagged")])
+                                 bdesc(n, labs), bdesc(nl, labs)])
                 for mm in missed:
                     line, d = line_near(mm["key"], oc[iid])
                     rows.append([s, iid, m, "missed", mm["type"], mm["near"] or "-", mm["label"], cut(line), d,
                                  "in the OCR text" if mm["in_ocr"] else "not in the OCR text", "", ""])
     L += table(["Set", "Image", "Model", "Kind", "Type", "Model value (nearest, if missed)", "Label(s) of this type",
-                "Nearest OCR line", "Edits", "Cause", "R1", "R2"], rows)
+                "Nearest OCR line", "Edits", "Cause", "R1, R2 (brief)", "R1, R2 (live, post-hoc)"], rows)
     L.append("")
     crow = []
     for (s, m), cs in causes.items():
@@ -287,20 +306,25 @@ def part1() -> list[str]:
 
     # 3. R1, R2, R3 on every set
     L += ["### 3. R1 flag and R2 repair on the cached reads\n",
-          "R1: a number whose digits are not in the OCR text is flagged. R2: a flagged number is replaced by the only "
-          "OCR digit run within 2 edits, if there is exactly one. \"Right lost\" = a right number R2 replaced.\n"]
+          "Brief rules: R1 flags a number whose digits are not in the OCR text; R2 replaces a flagged number by the "
+          "only OCR digit run within 2 edits, if there is exactly one. Live rules (chosen by the planner after reading "
+          "this report, so post-hoc): R1 also flags a number found only inside a longer OCR digit group; R2 repairs "
+          "only to a run of 8 or more digits. \"Right lost\" = a right number R2 replaced.\n"]
     rows = []
     for s in SETS1:
         g, oc = data[s]
         for m in CACHED:
-            items = [(*numbers(p, g[k], oc[k]), g[k]) for k, p in cached[s][m].items() if k in g and k in oc and p]
-            c = tally(items)
-            rows.append([s, m, c["images"], c["n_wrong"], c["wrong_pass"], c["wrong_flagged"], c["repaired_right"],
-                         c["repaired_wrong"], c["n_right"], kn(c["right_flagged"], c["n_right"]),
-                         c["right_repaired_away"], f"{c['missed']} of {c['labels']}"])
-    L += table(["Set", "Model", "Images", "Wrong numbers", "Wrong, pass", "Wrong, left flagged", "Repaired to the label",
-                "Repaired to something else", "Right numbers", "Right, flagged (not repaired)", "Right lost by R2",
-                "Missed"], rows)
+            for rules in RULES:
+                items = [(*numbers(p, g[k], oc[k], rules), g[k]) for k, p in cached[s][m].items()
+                         if k in g and k in oc and p]
+                c = tally(items)
+                rows.append([s, m, RULE_NAME[rules], c["images"], c["n_wrong"], c["wrong_pass"], c["wrong_flagged"],
+                             c["repaired_right"], c["repaired_wrong"], c["n_right"],
+                             kn(c["right_flagged"], c["n_right"]), c["right_repaired_away"],
+                             f"{c['missed']} of {c['labels']}"])
+    L += table(["Set", "Model", "Rules", "Images", "Wrong numbers", "Wrong, pass", "Wrong, left flagged",
+                "Repaired to the label", "Repaired to something else", "Right numbers", "Right, flagged (not repaired)",
+                "Right lost by R2", "Missed"], rows)
     L += ["\n`gen_ref` labels were kept where `gemini-4-carbon` and the PP-OCRv6 text agreed, so that set favours "
           "OCR: reported, not for the decision.\n",
           "### R3: numbers in the OCR text the model did not return (report only)\n",
@@ -424,8 +448,11 @@ def part2() -> list[str]:
     L = ["## Part 2: the reader as the app runs it\n",
          f"`core.vision.read_image` (app prompt: E1 prompt plus the story fields), `{GEMINI}` at its default "
          f"settings. A1 and A2 are two independent runs; C appends the PP-OCRv6 text to the prompt; H is `{HAIKU}` "
-         "(the fallback reader), `web` only. B1, B2 = R1 and R2 of core.ocr_check applied to A1, A2 from the cached "
-         "OCR text. Order: each set shuffled with seed 20261130, `web` first. Numbers are counted once per image.\n"]
+         "(the fallback reader), `web` only. B = R1 and R2 applied to A1 and A2 from the cached OCR text, with the "
+         "rules of the brief (`B1 brief`, `B2 brief`: the rules the decision was taken on) and with the live rules "
+         "of core.ocr_check (`B1 live`, `B2 live`: R1 on whole digit groups, R2 only to 8+ digits; chosen by the "
+         "planner after reading the brief-rule results, so post-hoc). Order: each set shuffled with seed 20261130, "
+         "`web` first. Numbers are counted once per image.\n"]
     spend = json.loads(LEDGER.read_text()) if LEDGER.exists() else {}
     L.append("Spend for all of E14 (llm.USAGE, failed attempts included): "
              + ", ".join(f"`{m}` {spend.get(m, 0):.4f} USD of {CAPS[m]}" for m in CAPS) + ".\n")
@@ -433,8 +460,8 @@ def part2() -> list[str]:
     # numbers
     L.append("### Account and phone numbers\n")
     rows, pooled = [], {}
-    arms_b = [("A1", "A1", False), ("A2", "A2", False), ("C", "C", False), ("H", "H", False), ("B1", "A1", True),
-              ("B2", "A2", True)]
+    arms_b = [("A1", "A1", None), ("A2", "A2", None), ("C", "C", None), ("H", "H", None), ("B1 brief", "A1", "orig"),
+              ("B2 brief", "A2", "orig"), ("B1 live", "A1", "live"), ("B2 live", "A2", "live")]
     per_arm_items = {}
     for s in SETS2 + ("pooled",):
         for name, src, check in arms_b:
@@ -446,7 +473,7 @@ def part2() -> list[str]:
                 for iid, rec in R[(src, s)].items():
                     if iid not in g:
                         continue
-                    got, missed = numbers(preds_of(rec), g[iid], oc.get(iid, []))
+                    got, missed = numbers(preds_of(rec), g[iid], oc.get(iid, []), check or "orig")
                     if not check:
                         got = [{**n, "flag": False, "repaired": None} for n in got]
                     items.append((got, missed, g[iid]))
@@ -528,17 +555,19 @@ def part2() -> list[str]:
 
     # decision-rule inputs
     L += ["", "### Inputs to the decision rule (the planner applies it)\n"]
-    for b in ("B1", "B2"):
+    for b in ("B1 brief", "B2 brief", "B1 live", "B2 live"):
         c = pooled.get((b, "pooled"))
         w = pooled.get((b, "web"))
         if c and w:
             L.append(f"- {b}, rule 1: right numbers flagged or repaired away, pooled `web`+`E1b`+`gen`: "
                      f"{kn(c['right_flagged'] + c['right_repaired_away'], c['n_right'])}; on `web`: "
                      f"{w['right_flagged'] + w['right_repaired_away']}.")
-    for b, a in (("B1", "A1"), ("B2", "A2")):
-        if (b, "web") in pooled:
+    for a in ("A1", "A2"):
+        b = a.replace("A", "B")
+        if (f"{b} brief", "web") in pooled:
             L.append(f"- Rule 2, `web`: wrong numbers passing unflagged, {a} {pooled[(a, 'web')]['wrong_pass']} -> "
-                     f"{b} {pooled[(b, 'web')]['wrong_pass']}.")
+                     f"{b} brief {pooled[(f'{b} brief', 'web')]['wrong_pass']}, {b} live "
+                     f"{pooled[(f'{b} live', 'web')]['wrong_pass']}.")
     if all((a, "web") in pooled for a in ("A1", "A2", "C")):
         wm = {a: pooled[(a, "web")]["n_wrong"] + pooled[(a, "web")]["missed"] for a in ("A1", "A2", "C")}
         L.append(f"- Arm C rule, `web`: wrong + missed numbers A1 {wm['A1']}, A2 {wm['A2']}, C {wm['C']} "
@@ -551,22 +580,20 @@ def part2() -> list[str]:
     g, oc = data["web"]
     for a in ("A1", "A2", "C"):
         for iid, rec in sorted(R[(a, "web")].items()):
-            got, missed = numbers(preds_of(rec), g[iid], oc.get(iid, []))
-            for n in got:
+            got, missed = numbers(preds_of(rec), g[iid], oc.get(iid, []), "orig")
+            live, _ = numbers(preds_of(rec), g[iid], oc.get(iid, []), "live")
+            for n, nl in zip(got, live):
                 if not n["right"]:
+                    labs = [e["norm"] for e in g[iid]["strings"][n["type"]]]
                     line, d = line_near(n["key"], oc.get(iid, []))
-                    rep = n["repaired"]
-                    rows.append([a, iid, "wrong", n["type"], n["value"],
-                                 ", ".join(e["norm"] for e in g[iid]["strings"][n["type"]]) or "-", cut(line), d,
-                                 cause(n, g[iid], oc.get(iid, [])),
-                                 ("flagged, " + (f"repaired -> {rep}" if rep else "left flagged")) if n["flag"]
-                                 else "passes"])
+                    rows.append([a, iid, "wrong", n["type"], n["value"], ", ".join(labs) or "-", cut(line), d,
+                                 cause(n, g[iid], oc.get(iid, [])), bdesc(n, labs), bdesc(nl, labs)])
             for mm in missed:
                 line, d = line_near(mm["key"], oc.get(iid, []))
                 rows.append([a, iid, "missed", mm["type"], mm["near"] or "-", mm["label"], cut(line), d,
-                             "in the OCR text" if mm["in_ocr"] else "not in the OCR text", ""])
+                             "in the OCR text" if mm["in_ocr"] else "not in the OCR text", "", ""])
     L += table(["Arm", "Image", "Kind", "Type", "Value (nearest, if missed)", "Label(s)", "Nearest OCR line", "Edits",
-                "Cause", "B (R1, R2)"], rows)
+                "Cause", "B brief (R1, R2)", "B live (R1, R2)"], rows)
     L.append("\nReads that failed after all retries are not cached (a rerun tries again); they are listed in the run "
              "log.\n")
     return L
@@ -576,19 +603,26 @@ def notes() -> list[str]:
     """What the tables above do not say by themselves (read from the per-number lists; checked by hand)."""
     return [
         "## Notes on Parts 1 and 2\n",
-        "- **R1 cannot see a dropped digit at either end.** A number missing its first or last digit is a substring "
-        "of the full number in the OCR text, so R1 passes it and R2 never runs: `web_13` (6888939999 for "
-        "68889399999; cached flash-lite, A1 and A2) and `E1b/zalo_02__chuplai` (cached). A stricter R1 that also "
-        "flags a number found only inside a longer OCR digit run (not applied; computed offline on the Part 2 reads) "
-        "flags web_13 in A1 and A2 and R2 repairs it to the label, and flags A1's `09` on web_07; it flags 0 right "
-        "numbers on web, E1b and gen. Web wrong passing would be A1 4 and A2 5 instead of 6 and 6.",
-        "- **Most web wrong numbers that pass are really in the image.** Of B's 6 per run: SMS short codes 1313 and "
-        "5998 returned as phones (`web_024`), and numbers that match a `skipped` label, i.e. digits the labeller "
+        "- **Decision taken on the brief rules; live rules changed after it (post-hoc).** The planner applied the "
+        "decision rule to the brief-rule results (rule 1 met: 0/302 pooled, 0 on web; rule 2 met: web 11 -> 6 and "
+        "8 -> 6), dropped arm C, and then chose two changes after reading the per-number lists: R1 on whole digit "
+        "groups and R2 only to 8+ digits. Both were picked on this data, so their gain below is an in-sample "
+        "estimate; both tables are kept.",
+        "- **Brief R1 cannot see a dropped digit at either end.** A number missing its first or last digit is a "
+        "substring of the full number in the OCR text, so the brief R1 passes it and R2 never runs: `web_13` "
+        "(6888939999 for 68889399999; cached flash-lite, A1 and A2) and `E1b/zalo_02__chuplai` (cached). The live "
+        "R1 flags a number found only inside a longer OCR digit group: web_13 (A1, A2, cached) and zalo_02 are "
+        "flagged and R2 repairs them to the label, and A1's `09` on web_07 is flagged; 0 right numbers flagged on "
+        "web, E1b, gen and E1 (Part 1 table 3, Part 2 numbers table). Web wrong passing: A1 11 -> 6 (brief) -> 4 "
+        "(live), A2 8 -> 6 -> 5.",
+        "- **Most web wrong numbers that pass are really in the image.** Of B brief's 6 per run: SMS short codes 1313 "
+        "and 5998 returned as phones (`web_024`), and numbers that match a `skipped` label, i.e. digits the labeller "
         "could not read for sure or saw masked (`web_18` x2, `web_07`). `b4_check` and these tables count them as "
-        "wrong; E4's `fabricated()` would leave most of them out. R1 cannot catch any of them by design.",
-        "- **R2 can repair into a short fragment.** Cached flash-lite `web_07`: `0919` -> `091` (the visible part of "
-        "a masked number); arm C `web_062`: `CKY1O10480` -> `10480`. Both were wrong before and after. A minimum "
-        "length for the repaired value (e.g. 8 digits) would leave them flagged instead; not applied.",
+        "wrong; E4's `fabricated()` would leave most of them out. R1 cannot catch a number whose digits the OCR "
+        "shows whole; of these only A1's `09` on web_07 (a fragment of the masked number) is flagged by the live R1.",
+        "- **Brief R2 can repair into a short fragment.** Cached flash-lite `web_07`: `0919` -> `091` (the visible "
+        "part of a masked number); arm C `web_062`: `CKY1O10480` -> `10480`. Both were wrong before and after. The "
+        "live R2 repairs only to 8+ digits and leaves both flagged; no repair to a label is lost on any set.",
         "- **The app prompt returns more garbage numbers than the E1 prompt on web**: A1 has 11 wrong vs 6 for the "
         "cached E1-prompt read, 4 of them from the tiny embedded bank notice in `web_111` (all flagged by R1 and "
         "left flagged, so they would go to `khong_chac`).",
@@ -602,6 +636,7 @@ def notes() -> list[str]:
 
 # ---------------------------------------------------------------- Part 3: the service, measured
 PART3 = ROOT / "data/E14/part3.json"
+PEAK = ROOT / "data/E14/part3_peak.json"
 
 
 def q(xs: list[float], p: float) -> float:
@@ -682,17 +717,29 @@ def part3() -> list[str]:
     d = json.loads(PART3.read_text())
     h0, h1, svc, rows = d["health_start"], d["health_end"], d["service"], d["read_image"]
     srv, cli = [s["server_s"] for s in svc], [s["client_s"] for s in svc]
+    peak = json.loads(PEAK.read_text()) if PEAK.exists() else None
     L = ["## Part 3: the service, switched off by default\n",
          "`e1/ocr_service.py` on the GPU server (one warm process, PP-OCRv6 medium det+rec through PaddleOCR's "
          "transformers engine, the E1b environment read-only, bound to 127.0.0.1, started by "
          "`scripts/e14_ocr_serve.sh`); `core/ocr_check.py` is the client with R1 and R2; the hook in "
-         "`core/vision.py::read_image` is five lines. Measured from the laptop through an ssh tunnel on the office "
-         "LAN, so client times include the image upload over the tunnel.\n",
+         "`core/vision.py::read_image` is three lines plus the import. Measured from the laptop through an ssh tunnel "
+         "on the office LAN, so client times include the image upload over the tunnel. The `read_image` runs below "
+         "used the brief rules (the code at measurement time); the rules do not change the timing (see the last "
+         "point of this part).\n",
          f"- Cold start (process start to ready, model load plus one warm-up read): {h0['cold_start_s']} s.",
-         f"- GPU memory held by the OCR process (nvidia-smi): {h0.get('gpu_mib_process')} MiB before the 56 images, "
-         f"{h1.get('gpu_mib_process')} MiB after all requests (torch reserved {h1.get('gpu_mib_reserved')} MiB).",
-         f"- Service output identical to the cached `T__pp-ocrv6-gpu` lines: {sum(s['same_as_cache'] for s in svc)} "
-         f"of {len(svc)} images.\n"]
+         f"- GPU memory of the OCR process (nvidia-smi): {h0.get('gpu_mib_process')} MiB idle after the warm-up read; "
+         f"{h1.get('gpu_mib_process')} MiB after the 56 `web` images (torch reserved {h1.get('gpu_mib_reserved')} "
+         "MiB). PyTorch's caching allocator keeps the memory of the largest image read so far, so the process does "
+         "not shrink back after a large image."]
+    if peak:
+        hp = peak["health"]
+        L.append(f"- Largest `web` image by pixels (`{peak['image']}`), read {peak['reads']} times on a freshly "
+                 f"started service with nvidia-smi sampled every 20 ms ({peak['samples']} samples): process "
+                 f"{peak['mib_before']} MiB before, at most {peak['mib_max_sampled']} MiB while reading (torch: "
+                 f"{hp['gpu_mib_max_allocated']} MiB allocated at peak, {hp['gpu_mib_max_reserved']} MiB reserved); "
+                 f"OCR {', '.join(f'{s:.2f}' for s in peak['seconds'])} s per read.")
+    L.append(f"- Service output identical to the cached `T__pp-ocrv6-gpu` lines: "
+             f"{sum(s['same_as_cache'] for s in svc)} of {len(svc)} images.\n")
     L += table(["Seconds per image, warm (56 `web` images, own resolution)", "p50", "p90", "max"],
                [["OCR inside the service", f"{q(srv, .5):.3f}", f"{q(srv, .9):.3f}", f"{max(srv):.3f}"],
                 ["Round trip from the laptop (upload + OCR + reply)", f"{q(cli, .5):.3f}", f"{q(cli, .9):.3f}",
@@ -714,14 +761,33 @@ def part3() -> list[str]:
     changed = [i for i in both if by["on"][i]["strings"] != by["off"][i]["strings"]
                or by["on"][i]["unsure"] != by["off"][i]["unsure"]]
     flagged = [i for i in both if any(u in ("chuoi:account", "chuoi:phone") for u in by["on"][i]["unsure"])]
-    L.append(f"With the check on, {len(flagged)} of {len(both)} readings put a number in `khong_chac` "
+    L.append(f"With the check on (brief rules), {len(flagged)} of {len(both)} readings put a number in `khong_chac` "
              f"({', '.join(flagged) or 'none'}); readings that differ from the unset run in strings or `khong_chac`: "
              f"{len(changed)} (two VLM calls, so a rerun's own differences count here too).\n")
+    cache = ocr_lines("web")
+    live, ms = {}, []
+    for i in both:
+        t0 = time.perf_counter()
+        _, bad, nts = ocr_check.check(by["off"][i]["strings"], cache[i])
+        ms.append(1000 * (time.perf_counter() - t0))
+        if bad or nts:
+            live[i] = (bad, [n["repaired"] for n in nts])
+    L.append("Live rules on the same readings (the `OCR_URL` unset run, with the cached OCR lines the service "
+             f"reproduces): {sum(bool(b) for b, _ in live.values())} of {len(both)} put a number in `khong_chac` "
+             f"({', '.join(i for i, (b, _) in live.items() if b) or 'none'}); repairs: "
+             f"{', '.join(f'{i} -> {r}' for i, (_, rs) in live.items() for r in rs if r) or 'none'}. "
+             f"`ocr_check.check` takes {q(ms, .5):.2f} ms per image at p50, {max(ms):.2f} ms at most (in-process, "
+             "after the OCR reply).\n")
     L += ["Service-down and service-slow behaviour: `tests/test_ocr_check.py` (nothing listening: the reading comes "
           "back unchanged and one line is logged; a service slower than the timeout: unchanged, and `read_image` "
           "returns within the timeout).\n",
-          "Packages loaded by the service process (the pip list for the deploy image; torch build as installed): "
-          + ", ".join(f"`{k}=={v}`" for k, v in h0["packages"].items()) + ".\n"]
+          f"Packages: `requirements-ocr.txt` pins the {len(h0['packages']) - 1} distributions loaded in the measured "
+          f"service process (Python {peak['health'].get('python') if peak else '3.12'}; "
+          f"torch {h0['versions'].get('torch')}, transformers {h0['versions'].get('transformers')}, paddleocr "
+          f"{h0['versions'].get('paddleocr')}, paddlex {h0['versions'].get('paddlex')}). The OpenCV contrib 4.10 "
+          "wheel is the one imported; the headless 5.0 wheel in the same environment is shadowed and left out. The "
+          "pinned set resolves with one override (paddlex 3.7.2 declares PyYAML==6.0.2, the environment runs "
+          "6.0.3; checked with `uv pip compile`); a fresh install on another machine was not run.\n"]
     return L
 
 

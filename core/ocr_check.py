@@ -4,10 +4,14 @@ OCR_URL: base URL of the OCR service (`POST <OCR_URL>/ocr` with the image bytes 
 {"lines": [{"text", "box"}], "seconds"}), on the GPU box behind an ssh tunnel. Empty or unset: start() returns None
 and core.vision.read_image returns exactly what it returns without this module.
 
-R1 flag: an account or phone number the reader returned whose digits are not in the OCR text (lines joined,
-whitespace and dots dropped, "+84" read as "0") puts "chuoi:<type>" in khong_chac.
+R1 flag: an account or phone number the reader returned is found when it equals one digit group of the OCR text or
+several consecutive ones (groups = digits split by spaces, dots or line breaks; "+84" read as "0"), so a number the
+OCR shows as "0383 9968 701", "0912.345.678" or wrapped over two lines is found, and a number that appears only
+inside a longer group (a digit dropped at either end) is not. A number not found puts "chuoi:<type>" in khong_chac.
 R2 repair: for a number R1 flags, when the OCR text holds exactly one digit run within edit distance 2 of it (length
-difference at most 2), that run replaces it and nothing is flagged. Otherwise the number stays, flagged.
+difference at most 2) and that run has at least MIN_REPAIR digits, the run replaces it and nothing is flagged.
+Otherwise the number stays, flagged. (E14: both the group rule of R1 and MIN_REPAIR were chosen after reading the
+E14 data, see the report.)
 The OCR call runs while the VLM reads the image; past TIMEOUT seconds from the start, or on any error, the reading
 is returned unchanged and one line is logged.
 """
@@ -22,13 +26,16 @@ from concurrent.futures import ThreadPoolExecutor
 TIMEOUT = 2.0
 TYPES = ("account", "phone")
 MAX_EDITS = 2
+MIN_REPAIR = 8
 log = logging.getLogger(__name__)
 _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ocr_check")
 
 
-def blob(lines: list[str]) -> str:
-    """The OCR text as one string: lines joined (wrapped numbers stay whole), whitespace and dots dropped."""
-    return re.sub(r"[\s.]", "", "".join(lines)).replace("+84", "0")
+def digit_groups(lines: list[str]) -> list[list[str]]:
+    """Each stretch of the OCR text made of digits and separators (spaces, dots, line breaks), as its digit groups:
+    "STK 0383 9968 701 (abc)" -> [["0383", "9968", "701"]]."""
+    text = "\n".join(lines).replace("+84", "0")
+    return [re.findall(r"\d+", m) for m in re.findall(r"\d+(?:[\s.]+\d+)*", text)]
 
 
 def digit_runs(lines: list[str]) -> set[str]:
@@ -37,7 +44,7 @@ def digit_runs(lines: list[str]) -> set[str]:
     runs = set()
     for line in lines:
         runs.update(re.findall(r"\d+", re.sub(r"(?<=\d)[\s.\-]+(?=\d)", "", line.replace("+84", "0"))))
-    runs.update(re.findall(r"\d+", blob(lines)))
+    runs.update(re.findall(r"\d+", re.sub(r"[\s.]", "", "".join(lines)).replace("+84", "0")))
     return runs
 
 
@@ -56,26 +63,36 @@ def edits(a: str, b: str, cap: int = MAX_EDITS) -> int:
     return prev[-1]
 
 
-def flagged(number: str, text: str) -> bool:
-    """R1 on a normalised number (digits; phones with a leading 0) and blob(lines)."""
-    return number not in text
+def flagged(number: str, groups: list[list[str]]) -> bool:
+    """R1 on a normalised number (digits; phones with a leading 0) and digit_groups(lines): True unless the number is
+    one group or several consecutive groups of one stretch."""
+    for gs in groups:
+        for i in range(len(gs)):
+            acc = ""
+            for g in gs[i:]:
+                acc += g
+                if len(acc) >= len(number):
+                    break
+            if acc == number:
+                return False
+    return True
 
 
-def repair(number: str, runs: set[str]) -> str | None:
-    """R2: the only OCR digit run within MAX_EDITS edits of number, else None."""
+def repair(number: str, runs: set[str], min_len: int = MIN_REPAIR) -> str | None:
+    """R2: the only OCR digit run within MAX_EDITS edits of number, when it has at least min_len digits; else None."""
     near = {r for r in runs if r != number and edits(r, number) <= MAX_EDITS}
-    return near.pop() if len(near) == 1 else None
+    return near.pop() if len(near) == 1 and len(next(iter(near))) >= min_len else None
 
 
 def check(strings: dict, lines: list[str]) -> tuple[dict, list[str], list[dict]]:
     """R1 and R2 on the normalised strings of a reading. Returns the strings (numbers repaired), the types with a
     flagged number, and one record per number that R1 flagged."""
-    text, runs = blob(lines), None
+    groups, runs = digit_groups(lines), None
     out, bad, notes = dict(strings), [], []
     for t in TYPES:
         kept = []
         for v in strings.get(t, []):
-            if not flagged(v, text):
+            if not flagged(v, groups):
                 kept.append(v)
                 continue
             runs = digit_runs(lines) if runs is None else runs

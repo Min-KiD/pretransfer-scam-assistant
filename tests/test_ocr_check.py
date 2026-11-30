@@ -9,12 +9,31 @@ import pytest
 from core import llm, ocr_check, vision
 
 
-def test_r1_finds_numbers_split_by_spaces_dots_and_line_wraps():
-    lines = ["STK: 1903 6688 8899 Techcombank", "Gọi 0912.345.678 hoặc +84 86 9448260", "Số tài khoản 1234567", "89012"]
-    text = ocr_check.blob(lines)
-    for n in ("190366888899", "0912345678", "0869448260", "123456789012"):
-        assert not ocr_check.flagged(n, text), n
-    assert ocr_check.flagged("190366888898", text)
+def found(number, lines):
+    return not ocr_check.flagged(number, ocr_check.digit_groups(lines))
+
+
+def test_r1_finds_numbers_split_by_spaces_dots_plus84_and_line_wraps():
+    lines = ["STK: 1903 6688 8899 Techcombank", "Gọi 0912.345.678 hoặc +84 86 9448260", "Zalo +84869448261",
+             "Số tài khoản 1234567", "89012", "0383 9968 701 (ted16699)"]
+    for n in ("190366888899", "0912345678", "0869448260", "0869448261", "123456789012", "03839968701"):
+        assert found(n, lines), n
+    assert not found("190366888898", lines)
+
+
+@pytest.mark.parametrize("line", ["SĐT 0912345678 0987654321", "0912345678, 0987654321", "0912345678 / 0987654321",
+                                  "0912345678 - 0987654321", "0912345678 0987.654.321", "STK0912345678 0987654321đ"])
+def test_r1_finds_two_numbers_side_by_side_on_one_line(line):
+    assert found("0912345678", [line]) and found("0987654321", [line])
+
+
+def test_r1_flags_a_number_seen_only_inside_a_longer_one():
+    lines = ["Số tài khoản:68889399999,tại Vietcombank"]  # web_13: the reader dropped the last digit
+    assert not found("6888939999", lines)
+    assert not found("8889399999", lines)  # first digit dropped
+    assert found("68889399999", lines)
+    _, bad, notes = ocr_check.check({"account": ["6888939999"]}, lines)
+    assert notes[0]["repaired"] == "68889399999" and bad == []
 
 
 def test_r2_repairs_only_when_one_run_is_near():
@@ -23,6 +42,12 @@ def test_r2_repairs_only_when_one_run_is_near():
     assert ocr_check.repair("9702291234", runs) is None  # 4 edits away
     two = ocr_check.digit_runs(["STK 97022971510", "STK 97022971519"])
     assert ocr_check.repair("9702297151", two) is None  # two candidates: stays flagged
+
+
+def test_r2_never_repairs_to_fewer_than_8_digits():
+    lines = ["Số điện thoại đăng ký: 091"]  # web_07: the rest of the number is masked in the image
+    out, bad, notes = ocr_check.check({"phone": ["0919"]}, lines)
+    assert out["phone"] == ["0919"] and bad == ["phone"] and notes[0]["repaired"] is None
 
 
 def test_check_repairs_flags_and_keeps_numbers_found():
