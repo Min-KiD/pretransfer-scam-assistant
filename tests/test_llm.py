@@ -157,3 +157,19 @@ def test_anthropic_chat_turn_sends_the_dict_and_validates(server):
 def test_plain_text(server):
     r = llm.generate("p", model="local:qwen3-4b", retries=0)
     assert r.text == REPLY and r.output is None and "response_format" not in server["seen"][0][1]
+
+
+def test_env_file_forms(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("export CHAT_MODEL=local:qwen3-4b-e13c  # the LoRA\n"
+                                   " READER_MODEL = gemini-3.5-flash-lite\n"
+                                   'LLM_MODEL="gemini#3"  # quoted keeps its #\n'
+                                   "EMPTY= # nothing\n"
+                                   "LOCAL_LLM_URL=http://h:8000/v1#frag\n")
+    monkeypatch.setattr(llm, "ROOT", tmp_path)
+    for k in ("CHAT_MODEL", "READER_MODEL", "LLM_MODEL", "EMPTY", "LOCAL_LLM_URL"):
+        monkeypatch.delenv(k, raising=False)
+    assert llm.env_value("CHAT_MODEL") == "local:qwen3-4b-e13c"
+    assert llm.env_value("READER_MODEL") == "gemini-3.5-flash-lite"
+    assert llm.env_value("LLM_MODEL") == "gemini#3"
+    assert llm.env_value("EMPTY") is None
+    assert llm.env_value("LOCAL_LLM_URL") == "http://h:8000/v1#frag"  # a # without a space before it stays

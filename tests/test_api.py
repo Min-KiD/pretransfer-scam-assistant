@@ -147,3 +147,14 @@ def test_name_match_line_is_settable(client, monkeypatch, ten_khop, words):
         body["ten_khop"] = ten_khop
     assert client.post("/sessions", json=body).status_code == 200
     assert seen == [chat.account_line("moi", "ca_nhan", ten_khop)] and f"tên chủ tài khoản {words} với" in seen[0]
+
+
+def test_start_logs_the_model_names_only(client, caplog, monkeypatch):
+    import logging
+    import app.main
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key-value")
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        with TestClient(app.main.app):
+            pass
+    lines = [r.getMessage() for r in caplog.records if "models" in r.getMessage()]
+    assert len(lines) == 1 and chat.CHAT_MODEL in lines[0] and "secret-key-value" not in caplog.text

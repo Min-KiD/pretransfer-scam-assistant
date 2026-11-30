@@ -4,7 +4,9 @@
 """
 from __future__ import annotations
 
+import logging
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -19,7 +21,16 @@ from core.scenarios import load
 
 from .db import DB
 
-app = FastAPI(title="Trợ lý hỏi lại trước khi chuyển tiền")
+
+@asynccontextmanager
+async def lifespan(_app):
+    """At start: the models each kind of call uses (names only, never a key), once, in uvicorn's log."""
+    logging.getLogger("uvicorn.error").info(
+        "models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
+    yield
+
+
+app = FastAPI(title="Trợ lý hỏi lại trước khi chuyển tiền", lifespan=lifespan)
 SCEN, SCEN_ISSUES = load()
 db = DB()
 WEB = Path(__file__).resolve().parent.parent / "web"

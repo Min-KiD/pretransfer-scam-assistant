@@ -107,12 +107,21 @@ class LLMError(RuntimeError):
 
 
 def env_value(name: str) -> str | None:
+    """The environment, else the repo's .env: `K=v`, `export K=v`, spaces around `=`; an unquoted value ends at
+    ` #` (an inline comment); a quoted value is taken as is."""
     if os.environ.get(name):
         return os.environ[name]
     env = ROOT / ".env"
     for line in env.read_text().splitlines() if env.exists() else []:
-        if line.startswith(name + "="):
-            return line.split("=", 1)[1].strip().strip("\"'") or None
+        key, eq, value = line.strip().removeprefix("export ").partition("=")
+        if not eq or key.strip() != name:
+            continue
+        value = value.strip()
+        if value[:1] in ("'", '"') and value[0] in value[1:]:
+            value = value[1:value.index(value[0], 1)]
+        else:
+            value = re.split(r"\s#", value, maxsplit=1)[0].strip() if not value.startswith("#") else ""
+        return value or None
     return None
 
 

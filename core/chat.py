@@ -15,7 +15,7 @@ from pydantic import BaseModel, create_model
 from . import llm
 from .scenarios import Scenario
 
-CHAT_MODEL = llm.env_value("CHAT_MODEL") or "gemini-3.5-flash-lite"  # local:qwen3-4b-e13 with scripts/serve_chat.sh
+CHAT_MODEL = llm.env_value("CHAT_MODEL") or "gemini-3.5-flash-lite"  # local:qwen3-4b-e13c with scripts/serve_chat.sh
 CHUA_DU = "chua_du_can_cu"
 MAX_QUESTIONS = 3
 # The app opens with this fixed question (no model call, not in the chat history); in the experiments the user's
