@@ -1,4 +1,7 @@
 # App, core and simulator (T1). Install: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# Exact versions of every package of a tested install (Python 3.12): requirements.lock, made with
+#   uv pip compile requirements.txt -o requirements.lock --python-version 3.12 --no-header
+# A deploy installs the lock: .venv/bin/pip install -r requirements.lock
 fastapi==0.123.10
 starlette==0.50.0
 uvicorn==0.38.0
