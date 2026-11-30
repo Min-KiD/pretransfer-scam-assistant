@@ -1,0 +1,279 @@
+"""The account graph (M4) inside the app: graph warnings for customers, graph yellows, the staff graph view.
+
+Rules (docs/tasks/M4-release-fix.md):
+- Only staff make an account red (`da_xac_nhan`). The system alone raises an account at most to yellow
+  (`dang_bi_bao_cao`), and a graph yellow carries `dat_boi = "do_thi_tu_dong"` so its wording differs from the
+  yellow of users' reports (`bao_cao_tu_dong`).
+- Risk comes from red accounts only, one step: a rare, non-public phone number or link domain shared directly with a
+  red account (e7/one_step.py). Never through a yellow or unconfirmed account, never from a staff-cleared one.
+- Clues of the current session (screenshot strings, chat text) give a warning for this session only: returned in the
+  payload, nothing written.
+- A graph yellow is written only from saved reports: the clue shared with a red account must be carried by saved
+  reports of at least 2 distinct sessions about this account. Staff-cleared (`nhan_vien_go`) and `quen` accounts are
+  never touched. When staff remove a red label, every graph yellow that no longer qualifies is recalled.
+- The multi-hop PPR score and the Louvain groups only order and group the staff view.
+- The customer gets a boolean and one fixed sentence (GRAPH_WARNING); clue values, scores and evidence go to staff only.
+"""
+from __future__ import annotations
+
+import re
+import time
+from typing import Any
+
+from core.lookup import normalise_account
+from e7.graph_engine import (
+    GraphRiskConfig,
+    build_bipartite_graph,
+    extract_louvain_communities,
+    mask_entity,
+    normalise_domain,
+    normalise_phone,
+    score_account_graph,
+)
+from e7.one_step import (
+    ClueIndex,
+    OneStepRule,
+    PublicFilter,
+    build_clue_index,
+    persistent_score,
+    qualifies,
+    session_score,
+)
+
+# Common Vietnamese public platforms & customer hotlines (subdomain-matched)
+DEFAULT_PUBLIC_ENTITIES: tuple[tuple[str, str], ...] = (
+    ("domain", "shopee.vn"),
+    ("domain", "shp.ee"),
+    ("domain", "facebook.com"),
+    ("domain", "fb.com"),
+    ("domain", "zalo.me"),
+    ("domain", "zalo.vn"),
+    ("domain", "tiki.vn"),
+    ("domain", "lazada.vn"),
+    ("domain", "sendo.vn"),
+    ("domain", "tiktok.com"),
+    ("domain", "chotot.com"),
+    ("domain", "ghn.vn"),
+    ("domain", "viettelpost.vn"),
+    ("domain", "vnpost.vn"),
+    ("domain", "jtexpress.vn"),
+    ("domain", "grab.com"),
+    ("domain", "momo.vn"),
+    ("domain", "zalopay.vn"),
+    ("domain", "vnpay.vn"),
+    ("phone", "19001221"),
+    ("phone", "1900636677"),
+    ("phone", "19008095"),
+    ("phone", "19001088"),
+    ("phone", "1900545413"),
+    ("phone", "1800588822"),
+    ("phone", "1900545415"),
+    ("phone", "19006035"),
+    ("phone", "19002345"),
+    ("phone", "18006789"),
+)
+PUBLIC = PublicFilter(DEFAULT_PUBLIC_ENTITIES)
+
+# The rule that warns and labels. Threshold: the highest of the three presets' day 56-70 thresholds in the offline
+# replay (base 0.1034, s2_high_heterophily 0.1667, holdout_mixed 0.0883; e7/onestep_replay.py, experiments/M4).
+ONE_STEP = OneStepRule(threshold=0.1667, min_sessions=2, hub_cap=45, rarity_power=2.0, decay_per_day=0.015)
+
+# Staff view only (ordering and grouping): the teammate's red-only PPR at his E7_ver2 operating point.
+STAFF_GRAPH_CONFIG = GraphRiskConfig(
+    hub_degree_cap=45,
+    rarity_power=2.0,
+    ppr_alpha=0.70,
+    max_hops=3,
+    abstain_min_support=0.05,
+    flag_threshold=0.20,
+    time_decay_per_day=0.015,
+)
+
+GRAPH_WARNING = ("Tài khoản này dùng chung số điện thoại hoặc đường link với một tài khoản đã bị xác nhận lừa đảo. "
+                 "Bạn nên kiểm tra kỹ trước khi chuyển.")
+RED, YELLOW, BY_GRAPH, CLEARED_BY = "da_xac_nhan", "dang_bi_bao_cao", "do_thi_tu_dong", "nhan_vien_go"
+DAY = 86400.0
+
+# Vietnamese phone numbers and link domains in plain chat text (not money amounts, not account numbers)
+_PHONE_RE = re.compile(
+    r"(?<!\d)(?:(?:\+?84|0)(?:[35789](?:[\s.\-]?\d){8}|2\d(?:[\s.\-]?\d){8})|1[89]00(?:[\s.\-]?\d){4,6})(?!\d)"
+)
+_URL_RE = re.compile(
+    r"(?:https?://|www\.)[^\s<>\"'(),;]+|"
+    r"(?<![@\w.-])[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9-]{1,63})*"
+    r"\.(?:vn|com|net|org|site|xyz|vip|top|cc|me|io|info|shop|online|app|pro|club|click|link|store|co|biz|gov|ee)"
+    r"(?![a-zA-Z0-9-])(?:/[^\s<>\"'(),;]*)?",
+    re.IGNORECASE,
+)
+# Bare (no scheme, no www, no path) ".co" / ".me" read as Vietnamese typed without accents ("roi.co gi" = "rồi có
+# gì", "roi.me" = "rồi mẹ"), so those count only with a scheme, www or a path.
+_WORD_TLDS = (".co", ".me")
+
+
+def extract_clues_from_text(text: str, *, exclude_account: str = "") -> tuple[list[str], list[str]]:
+    """Normalised Vietnamese phone numbers and link domains in plain user text."""
+    if not text or not text.strip():
+        return [], []
+    excl = normalise_account(exclude_account) if exclude_account else ""
+    phones = sorted({p for m in _PHONE_RE.findall(text) if (p := normalise_phone(m)) and p != excl})
+    domains = set()
+    for m in _URL_RE.findall(text):
+        m = m.rstrip(".,;:!?)]}")
+        bare = not re.match(r"(?i)(?:https?://|www\.)", m) and "/" not in m
+        if bare and m.lower().endswith(_WORD_TLDS):
+            continue
+        if d := normalise_domain(m):
+            domains.add(d)
+    return phones, sorted(domains)
+
+
+def _index(db: Any) -> ClueIndex:
+    return build_clue_index(db.report_clues(), PUBLIC, day_seconds=DAY)
+
+
+def _red(accounts: list[dict[str, Any]]) -> set[str]:
+    return {a["so_tk"] for a in accounts if a["nhan"] == RED}
+
+
+def _promotable(acc: dict[str, Any] | None) -> bool:
+    """Unlabelled accounts only: not red, yellow, `quen`, nor cleared by staff."""
+    return acc is None or (acc["nhan"] == "moi" and acc.get("dat_boi") != CLEARED_BY)
+
+
+def is_graph_yellow(acc: dict[str, Any] | None) -> bool:
+    return bool(acc) and acc["nhan"] == YELLOW and acc.get("dat_boi") == BY_GRAPH
+
+
+def session_warning(db: Any, so_tk: str, phones: list[str], domains: list[str]) -> bool:
+    """Warning for this session only, from the clues the customer gave in it. Writes nothing."""
+    so_tk = normalise_account(so_tk)
+    clues = PUBLIC.clues(phones, domains)
+    if not so_tk or not clues:
+        return False
+    acc = db.account(so_tk)
+    if acc and (acc["nhan"] in (RED, "quen") or acc.get("dat_boi") == CLEARED_BY):
+        return False
+    red = _red(db.accounts())
+    if not red:
+        return False
+    return qualifies(session_score(_index(db), so_tk, clues, red, time.time() / DAY, ONE_STEP), ONE_STEP)
+
+
+def _evidence(idx: ClueIndex, so_tk: str, shared: list[dict[str, Any]]) -> list[str]:
+    """Staff-only lines: which clue, which red account, how many accounts carry it, how many sessions about so_tk."""
+    out = []
+    for s in shared:
+        n = len(idx.sessions.get(so_tk, {}).get((s["loai"], s["gia_tri"]), ()))
+        what = "SĐT" if s["loai"] == "phone" else "Link"
+        out.append(f"{what} {mask_entity(s['loai'], s['gia_tri'])}: dùng chung với TK đã xác nhận "
+                   f"{', '.join(s['tk_do'])} ({s['so_tk_dung_chung']} TK dùng chung; {n} phiên báo cáo về TK này)")
+    return out
+
+
+def promote_related_accounts(db: Any) -> list[str]:
+    """After a saved report or a staff confirmation: unlabelled accounts that now meet the persistent rule turn
+    yellow (graph), each with a staff alert. Returns the accounts promoted."""
+    accounts = db.accounts()
+    red = _red(accounts)
+    if not red:
+        return []
+    acc_by_id = {a["so_tk"]: a for a in accounts}
+    idx, now = _index(db), time.time() / DAY
+    promoted = []
+    for so_tk in sorted(idx.sessions):
+        if so_tk in red or not _promotable(acc_by_id.get(so_tk)):
+            continue
+        score, shared = persistent_score(idx, so_tk, red, now, ONE_STEP)
+        if qualifies((score, shared), ONE_STEP):
+            db.set_label(so_tk, YELLOW, BY_GRAPH)
+            db.save_graph_alert(so_tk, score, sorted(s["gia_tri"] for s in shared if s["loai"] == "phone"),
+                                sorted(s["gia_tri"] for s in shared if s["loai"] == "domain"),
+                                _evidence(idx, so_tk, shared))
+            promoted.append(so_tk)
+    return promoted
+
+
+def reconcile_auto_yellow_accounts(db: Any) -> list[str]:
+    """After staff remove a red label: every graph yellow that no longer meets the rule is recalled, back to `moi`
+    (`do_thi_go_tu_dong`), or to the yellow of users' reports if a saved report about it said `giong_chieu_lua`.
+    Returns the accounts recalled."""
+    accounts = db.accounts()
+    autos = [a["so_tk"] for a in accounts if is_graph_yellow(a)]
+    if not autos:
+        return []
+    red = _red(accounts)
+    rows = db.report_clues()
+    idx, now = build_clue_index(rows, PUBLIC, day_seconds=DAY), time.time() / DAY
+    scam_reported = {r["so_tk"] for r in rows if r["muc"] == "giong_chieu_lua"}
+    recalled = []
+    for so_tk in autos:
+        if red and qualifies(persistent_score(idx, so_tk, red, now, ONE_STEP), ONE_STEP):
+            continue
+        db.delete_graph_alert(so_tk)
+        if so_tk in scam_reported:
+            db.set_label(so_tk, YELLOW, "bao_cao_tu_dong")
+        else:
+            db.set_label(so_tk, "moi", "do_thi_go_tu_dong")
+        recalled.append(so_tk)
+    return recalled
+
+
+def _extract_seeds(accounts: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
+    """Staff-confirmed red seeds and staff-cleared barrier accounts."""
+    red = _red(accounts)
+    cleared = {a["so_tk"] for a in accounts if a["nhan"] == "moi" and a.get("dat_boi") == CLEARED_BY} - red
+    return red, cleared
+
+
+def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRiskConfig = STAFF_GRAPH_CONFIG) -> dict:
+    """`/staff/clusters`: every graph-yellow account pending review (`cho_duyet_tu_do_thi`), Louvain groups of
+    reports ordered by the multi-hop red-only PPR score (ordering only, it labels nothing), the reports that ended
+    in `chua_du_can_cu` (possible new tricks), and the filtered hubs."""
+    accounts = db.accounts()
+    acc_by_id = {a["so_tk"]: a for a in accounts}
+    alerts = {a["so_tk"]: a for a in db.graph_alerts()}
+    pending = []
+    for a in accounts:
+        if not is_graph_yellow(a):
+            continue
+        al = alerts.get(a["so_tk"], {})
+        pending.append({"so_tk": a["so_tk"], "nhan": a["nhan"], "dat_boi": a["dat_boi"], "chu_tk": a.get("chu_tk"),
+                        "diem_do_thi": round(float(al.get("diem", 0.0)), 4), "sdt": al.get("sdt", []),
+                        "link": al.get("link", []), "bang_chung_do_thi": al.get("bang_chung", []),
+                        "tao_luc": al.get("tao_luc", a.get("cap_nhat"))})
+    pending.sort(key=lambda p: -p["diem_do_thi"])
+
+    reps = db.report_clues()
+    if not reps:
+        return {"cum": [], "co_the_la_chieu_moi": [], "cho_duyet_tu_do_thi": pending, "hub_da_loc": []}
+
+    red, cleared = _extract_seeds(accounts)
+    graph = build_bipartite_graph(accounts, reps, config=config, public_entities=DEFAULT_PUBLIC_ENTITIES)
+    risk = score_account_graph(accounts, reps, confirmed_scam_ids=red, verified_normal_ids=cleared, method="ppr",
+                               config=config, prebuilt_graph=graph, with_clusters=False)
+    out = []
+    for cl in extract_louvain_communities(graph, resolution=1.75, seed=42):
+        acc_rows, max_sc = [], 0.0
+        for a in cl["accounts"]:
+            meta = acc_by_id.get(a) or {"nhan": "moi", "chu_tk": None, "dat_boi": None}
+            info = risk.account_scores.get(a, {})
+            sc = float(info.get("score", 0.0))
+            if meta["nhan"] != RED:
+                max_sc = max(max_sc, sc)
+            acc_rows.append({"so_tk": a, "nhan": meta["nhan"], "dat_boi": meta.get("dat_boi"),
+                             "chu_tk": meta.get("chu_tk"), "diem_do_thi": round(sc, 4),
+                             "bang_chung_do_thi": [p["summary"] for p in info.get("evidence_paths", [])]})
+        rs = cl["reports"]
+        out.append({
+            "tai_khoan": acc_rows, "sdt": cl["phones"], "link": cl["domains"],
+            "bao_cao": [{"id": r["id"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
+                         "kich_ban": scen_map[r["kich_ban"]].ten if r["kich_ban"] in scen_map else r["kich_ban"]}
+                        for r in rs],
+            "so_bao_cao": len(rs), "giong_chieu_lua": sum(r["muc"] == "giong_chieu_lua" for r in rs),
+            "diem_do_thi": round(max_sc, 4), "hub_da_loc": cl["hubs_filtered_out"],
+        })
+    out.sort(key=lambda g: (-g["diem_do_thi"], -g["giong_chieu_lua"], -g["so_bao_cao"]))
+    visible = [g for g in out if g["giong_chieu_lua"] or g["diem_do_thi"] >= config.flag_threshold
+               or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])]
+    new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
+    return {"cum": visible, "co_the_la_chieu_moi": new, "cho_duyet_tu_do_thi": pending, "hub_da_loc": risk.filtered_hubs}

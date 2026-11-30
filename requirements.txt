@@ -14,6 +14,12 @@ langchain-core==1.8.5
 langchain-google-genai==4.5.3
 langchain-openai==1.8.5
 langchain-anthropic==1.7.13
+# account graph (M4, e7/): the app's clue index and the staff view's ranking and grouping
+networkx==3.7
+numpy==2.5.5
+scipy==1.18.1
+# M4 offline evaluation (e7/eval.py, e7/flow_eval.py, e7/models.py) and tests/test_e7.py
+scikit-learn==1.9.1
 # tests
 pytest==9.2.0
 httpx==0.28.1

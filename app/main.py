@@ -21,6 +21,15 @@ from core import jev, ocr_check
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
+from e7.service import (
+    GRAPH_WARNING,
+    build_staff_clusters,
+    extract_clues_from_text,
+    is_graph_yellow,
+    promote_related_accounts,
+    reconcile_auto_yellow_accounts,
+    session_warning,
+)
 
 from .db import DB
 
@@ -54,9 +63,11 @@ def transfer_check(body: TransferIn):
     if not so_tk:
         raise HTTPException(400, "số tài khoản trống")
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
+    graph = is_graph_yellow(acc)  # yellow from the account graph (M4): its own sentence, not "being reported"
     return {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
             "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
-            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None}
+            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
+            "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None}
 
 
 class SessionIn(BaseModel):
@@ -86,6 +97,25 @@ def _turn_out(sid: str, turn: dict, state: dict) -> dict:
     return out
 
 
+def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str], list[str]]:
+    """Phone numbers and link domains the customer gave in this session: chat text and screenshot strings."""
+    phones, domains = set(state["table"]["chuoi_trich"]["phone"]), set(state["table"]["chuoi_trich"]["link"])
+    for t in texts:
+        p, d = extract_clues_from_text(t, exclude_account=so_tk)
+        phones.update(p)
+        domains.update(d)
+    return sorted(phones), sorted(domains)
+
+
+def _with_graph_warning(out: dict, so_tk: str, state: dict, texts: list[str]) -> dict:
+    """M4, this session only: the clues of this session shared with a staff-confirmed account. Nothing is written;
+    the customer gets a boolean and one fixed sentence, never the clue, the other account or a score."""
+    warn = session_warning(db, so_tk, *_session_clues(so_tk, state, texts))
+    out["canh_bao_do_thi"] = warn
+    out["loi_do_thi"] = GRAPH_WARNING if warn else None
+    return out
+
+
 @app.post("/sessions")
 def create_session(body: SessionIn):
     so_tk = normalise_account(body.so_tk)
@@ -98,7 +128,7 @@ def create_session(body: SessionIn):
         db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state)
-    return _turn_out(sid, turn, state)
+    return _with_graph_warning(_turn_out(sid, turn, state), so_tk, state, [body.tin_mo_dau or ""])
 
 
 def _session(sid: str) -> dict:
@@ -126,7 +156,8 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
-    return _turn_out(sid, turn, state)
+    texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
+    return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
 
 
 class DecisionIn(BaseModel):
@@ -142,53 +173,24 @@ def decision(sid: str, body: DecisionIn):
     c = state["conclusion"]
     content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
                "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": row["so_tien"]}
-    strings = state["table"]["chuoi_trich"]
-    rid = db.add_report(sid, row["so_tk"], c["muc"], c["top"], body.nut, sorted(set(strings["phone"])),
-                        sorted(set(strings["link"])), content)
+    said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
+    phones, domains = _session_clues(row["so_tk"], state, said)  # the report carries typed clues too (M4)
+    rid = db.add_report(sid, row["so_tk"], c["muc"], c["top"], body.nut, phones, domains, content)
     acc = db.account(row["so_tk"])
     if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
         db.set_label(row["so_tk"], "dang_bi_bao_cao", "bao_cao_tu_dong")
+    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 sessions (e7/service.py)
     if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
         jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
-    return {"report_id": rid, "nhan_tai_khoan": db.account(row["so_tk"])["nhan"]}
+    return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
 
 @app.get("/staff/clusters")
 def clusters():
-    """Reports joined when they share the receiving account, a phone number or a link. Reports that ended in
-    'chưa đủ căn cứ' are listed apart as possible new tricks."""
-    reps = db.reports()
-    parent = {r["id"]: r["id"] for r in reps}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    owner = {}
-    for r in reps:
-        for key in [("tk", r["so_tk"])] + [("sdt", p) for p in r["sdt"]] + [("link", l) for l in r["link"]]:
-            if key in owner:
-                parent[find(r["id"])] = find(owner[key])
-            else:
-                owner[key] = r["id"]
-    groups = {}
-    for r in reps:
-        groups.setdefault(find(r["id"]), []).append(r)
-    out = []
-    for rs in groups.values():
-        accs = sorted({r["so_tk"] for r in rs})
-        out.append({"tai_khoan": [{"so_tk": a, "nhan": (db.account(a) or {"nhan": "moi"})["nhan"],
-                                   "chu_tk": (db.account(a) or {}).get("chu_tk")} for a in accs],
-                    "sdt": sorted({p for r in rs for p in r["sdt"]}), "link": sorted({l for r in rs for l in r["link"]}),
-                    "bao_cao": [{"id": r["id"], "muc": r["muc"], "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN
-                                 else r["kich_ban"], "nut": r["nut"], "tao_luc": r["tao_luc"]} for r in rs],
-                    "so_bao_cao": len(rs), "giong_chieu_lua": sum(r["muc"] == "giong_chieu_lua" for r in rs)})
-    out.sort(key=lambda g: (-g["giong_chieu_lua"], -g["so_bao_cao"]))
-    new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
-    return {"cum": [g for g in out if g["giong_chieu_lua"] or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])],
-            "co_the_la_chieu_moi": new}
+    """The account graph for staff (M4): every graph-yellow account waiting for a decision, groups of reports that
+    share rare phone numbers or links (hubs and public numbers cut), ordered by a red-only multi-hop score that only
+    orders, and the reports that ended in 'chưa đủ căn cứ' (possible new tricks)."""
+    return build_staff_clusters(db, SCEN)
 
 
 QUEUE_GROUPS = ("giong_chieu_lua", "chua_du_can_cu", "giong_binh_thuong")
@@ -232,11 +234,15 @@ class LabelIn(BaseModel):
 @app.post("/staff/accounts/{so_tk}/label")
 def set_label(so_tk: str, body: LabelIn):
     so_tk = normalise_account(so_tk)
+    db.delete_graph_alert(so_tk)  # staff decided: no longer a pending graph yellow
+    promoted, recalled = [], []
     if body.hanh_dong == "duyet":
         db.set_label(so_tk, "da_xac_nhan", "nhan_vien")
-    else:  # "không phải lừa đảo": back to an unlabelled receiver
+        promoted = promote_related_accounts(db)
+    else:  # "không phải lừa đảo": back to an unlabelled receiver, never promoted by the graph again
         db.set_label(so_tk, "moi", "nhan_vien_go")
-    return db.account(so_tk)
+        recalled = reconcile_auto_yellow_accounts(db)
+    return {**db.account(so_tk), "do_thi_chuyen_vang": promoted, "do_thi_go_vang": recalled}
 
 
 @app.get("/healthz")
