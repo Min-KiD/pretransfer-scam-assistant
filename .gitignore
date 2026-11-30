@@ -40,6 +40,7 @@ __pycache__/
 *.log
 *.db
 *.sqlite3
+deploy/gpu/gpu.env
 
 # Editors, OS, agent tooling
 .DS_Store

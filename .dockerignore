@@ -1,0 +1,12 @@
+# Allow-list: the app image gets only these (Dockerfile). Never .env, data/, .cache/, experiments/, docs/, test images
+# or weights.
+*
+!requirements.lock
+!app/*.py
+!app/demo_reports.json
+!core/*.py
+!e7/*.py
+!scenarios/*.yaml
+!web/*.html
+!web/*.css
+!deploy/watcher.py

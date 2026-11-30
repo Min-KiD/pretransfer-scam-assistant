@@ -345,3 +345,34 @@ def test_old_database_gets_the_jev_columns(tmp_path):
     assert old["jev_diem"] is None and old["jev_model"] is None
     db.set_jev(old["id"], 0.4, "x", 0.4, "jev-1.14.0")
     assert db.reports()[0]["jev_diem"] == 0.4
+
+
+def test_new_sessions_per_visitor_ip_are_limited_per_hour(client, monkeypatch):
+    monkeypatch.setattr(settings, "SESSIONS_PER_IP_HOUR", 2)
+    body = {"so_tk": "000123450004", "so_tien": 1000, "tin_mo_dau": "mình chuyển tiền"}
+    assert [client.post("/sessions", json=body).status_code for _ in range(2)] == [200, 200]
+    r = client.post("/sessions", json=body)
+    assert r.status_code == 429 and "một giờ" in r.json()["detail"]  # a plain sentence the page shows as is
+    assert TestClient(client.app, client=("203.0.113.9", 50000)).post("/sessions", json=body).status_code == 200
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 3601)  # an hour later the first visitor may start again
+    assert client.post("/sessions", json=body).status_code == 200
+
+
+def test_demo_seed_fills_the_staff_pages_once_and_reset_undoes_visitors(client):
+    import app.main
+    from app import seed
+    db = app.main.db
+    n = seed.seed(db)
+    assert n >= 4 and seed.seed(db) == 0  # a second run adds nothing
+    reps = db.reports()
+    assert len(reps) == n and {r["muc"] for r in reps} == {"giong_chieu_lua", "giong_binh_thuong", "chua_du_can_cu"}
+    q = client.get("/staff/queue").json()
+    assert len(q) == n and all(client.get(f"/staff/reports/{x['id']}").status_code == 200 for x in q)
+    assert client.get("/staff/clusters").json()["cum"]
+    labels = {a["so_tk"]: a["nhan"] for a in db.accounts()}
+    _, d, _ = shipper_report(client)  # a visitor's scam report turns a demo account yellow for everyone
+    assert db.account("000123450004")["nhan"] == "dang_bi_bao_cao"
+    assert seed.seed(db, reset=True) == n
+    assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels and len(db.reports()) == n
+    assert db.q("SELECT COUNT(*) AS k FROM sessions")[0]["k"] == 0

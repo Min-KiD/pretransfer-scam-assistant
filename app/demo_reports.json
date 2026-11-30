@@ -1,0 +1,920 @@
+[
+ {
+  "session_id": "demo-1",
+  "so_tk": "000123450008",
+  "muc": "giong_chieu_lua",
+  "kich_ban": "gia_shipper",
+  "nut": "dung_lai",
+  "sdt": [],
+  "link": [],
+  "noi_dung": {
+   "bang_cau_chuyen": {
+    "nguoi_lien_lac": null,
+    "kenh": "zalo",
+    "tu_xung": "shipper",
+    "ai_bat_dau": null,
+    "ap_luc": [],
+    "yeu_cau": [
+     "chuyen_tien"
+    ],
+    "ly_do_tien": "phi",
+    "loai_tai_khoan": "ca_nhan",
+    "ten_khop_tu_xung": "khong",
+    "da_gap_truc_tiep": null,
+    "duoc_dan_cach_tra_loi": null,
+    "da_chuyen_truoc_do": null,
+    "mau_thuan_loi_ke_va_anh": null,
+    "nhan_tai_khoan": "dang_bi_bao_cao",
+    "bang_chung": [
+     {
+      "truong": "nhan_tai_khoan",
+      "gia_tri": "dang_bi_bao_cao",
+      "nguon": "tra_cuu",
+      "trich": "nhãn tài khoản nhận"
+     },
+     {
+      "truong": "loai_tai_khoan",
+      "gia_tri": "ca_nhan",
+      "nguon": "tra_cuu",
+      "trich": "loại tài khoản nhận"
+     },
+     {
+      "truong": "kenh",
+      "gia_tri": "zalo",
+      "nguon": "tin_mo_dau",
+      "trich": "nhắn Zalo"
+     },
+     {
+      "truong": "tu_xung",
+      "gia_tri": "shipper",
+      "nguon": "tin_mo_dau",
+      "trich": "shipper lạ"
+     },
+     {
+      "truong": "yeu_cau",
+      "gia_tri": [
+       "chuyen_tien"
+      ],
+      "nguon": "tin_mo_dau",
+      "trich": "phải chuyển 30 nghìn"
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "phi",
+      "nguon": "tin_mo_dau",
+      "trich": "phí xác nhận"
+     },
+     {
+      "truong": "ten_khop_tu_xung",
+      "gia_tri": "khong",
+      "nguon": "tra_cuu",
+      "trich": "tài khoản ca_nhan, người kia tự xưng shipper"
+     }
+    ],
+    "khong_chac": [],
+    "chuoi_trich": {
+     "account": [],
+     "phone": [],
+     "link": [],
+     "amount": []
+    }
+   },
+   "phan_phoi": {
+    "gia_shipper": 0.6306,
+    "tinh_cam_qua_mang_gui_qua": 0.1555,
+    "dich_vu_lay_lai_tien": 0.0831,
+    "bt_tra_shipper_khi_nhan_hang": 0.0577,
+    "vay_online_dong_phi_truoc": 0.0452,
+    "mao_danh_nguoi_quen": 0.0068,
+    "dau_tu_san_gia": 0.0049,
+    "mo_vi_tra_sau_nhan_hoa_hong": 0.0023,
+    "dat_coc_gia_re": 0.0021,
+    "gia_don_hang_lon_mua_ho": 0.002,
+    "bt_mua_online_nguoi_ban_moi": 0.0016,
+    "gia_co_quan_nha_nuoc": 0.0016,
+    "gia_cong_an": 0.0014,
+    "chuyen_nham_tien": 0.0013,
+    "bt_mung_cuoi_gop_quy": 0.0011,
+    "gia_ngan_hang": 0.0011,
+    "bao_nguoi_than_cap_cuu": 0.0008,
+    "ctv_online": 0.0005,
+    "bt_dat_coc_da_xem": 0.0003,
+    "bt_tra_tien_nguoi_ban_quen": 0.0001,
+    "bt_chuyen_cho_nguoi_than": 0.0001,
+    "bt_hoa_don_to_chuc": 0.0,
+    "bt_dat_dich_vu_co_xac_nhan": 0.0,
+    "bt_tai_khoan_cua_minh": 0.0,
+    "bt_tra_no_khoan_vay": 0.0
+   },
+   "ket_luan": {
+    "muc": "giong_chieu_lua",
+    "top": "gia_shipper",
+    "top_p": 0.6306,
+    "phan_phoi": {
+     "gia_shipper": 0.6306,
+     "tinh_cam_qua_mang_gui_qua": 0.1555,
+     "dich_vu_lay_lai_tien": 0.0831,
+     "bt_tra_shipper_khi_nhan_hang": 0.0577,
+     "vay_online_dong_phi_truoc": 0.0452,
+     "mao_danh_nguoi_quen": 0.0068,
+     "dau_tu_san_gia": 0.0049,
+     "mo_vi_tra_sau_nhan_hoa_hong": 0.0023,
+     "dat_coc_gia_re": 0.0021,
+     "gia_don_hang_lon_mua_ho": 0.002,
+     "bt_mua_online_nguoi_ban_moi": 0.0016,
+     "gia_co_quan_nha_nuoc": 0.0016,
+     "gia_cong_an": 0.0014,
+     "chuyen_nham_tien": 0.0013,
+     "bt_mung_cuoi_gop_quy": 0.0011,
+     "gia_ngan_hang": 0.0011,
+     "bao_nguoi_than_cap_cuu": 0.0008,
+     "ctv_online": 0.0005,
+     "bt_dat_coc_da_xem": 0.0003,
+     "bt_tra_tien_nguoi_ban_quen": 0.0001,
+     "bt_chuyen_cho_nguoi_than": 0.0001,
+     "bt_hoa_don_to_chuc": 0.0,
+     "bt_dat_dich_vu_co_xac_nhan": 0.0,
+     "bt_tai_khoan_cua_minh": 0.0,
+     "bt_tra_no_khoan_vay": 0.0
+    },
+    "dau_hieu": [
+     "Shipper không gặp mặt mà đòi chuyển khoản trước",
+     "Tài khoản nhận là cá nhân, không phải hãng vận chuyển",
+     "Sau khi chuyển lại bị báo lỗi và đòi chuyển thêm"
+    ],
+    "viec_can_kiem_tra": [
+     "Mở app mua hàng xem có đơn nào đang giao, mã đơn và số tiền có trùng không",
+     "Chỉ trả tiền khi đã cầm hàng",
+     "Tự tra số tổng đài trên website hãng vận chuyển, không gọi số người kia đưa"
+    ],
+    "can_cu": [
+     {
+      "truong": "tu_xung",
+      "gia_tri": "shipper",
+      "llr": 2.944
+     },
+     {
+      "truong": "kenh",
+      "gia_tri": "zalo",
+      "llr": 0.693
+     }
+    ],
+    "thieu": [],
+    "ten": "Giả shipper đòi tiền hàng, rồi báo \"chuyển nhầm\" để đòi chuyển thêm",
+    "nhom": "lua_dao",
+    "loi": "Tình huống của bạn giống chiêu lừa \"giả shipper đòi tiền hàng, rồi báo 'chuyển nhầm' để đòi chuyển thêm\". Bạn đã gặp các điểm trùng là nhắn Zalo và shipper lạ. Trước khi chuyển, bạn nên mở app mua hàng xem có đơn nào đang giao, mã đơn và số tiền có trùng không.",
+    "loi_mo_hinh": []
+   },
+   "cau_da_hoi": [],
+   "hoi_thoai": [
+    {
+     "role": "user",
+     "text": "Có shipper lạ nhắn Zalo bảo đơn hàng của mình bị lỗi hệ thống, phải chuyển 30 nghìn phí xác nhận thì mới giao được. Mình chưa đặt gì gần đây cả.",
+     "co_anh": 0,
+     "ts": 1796032758.4001603
+    },
+    {
+     "role": "assistant",
+     "text": "Tình huống của bạn giống chiêu lừa \"giả shipper đòi tiền hàng, rồi báo 'chuyển nhầm' để đòi chuyển thêm\". Bạn đã gặp các điểm trùng là nhắn Zalo và shipper lạ. Trước khi chuyển, bạn nên mở app mua hàng xem có đơn nào đang giao, mã đơn và số tiền có trùng không.",
+     "co_anh": 0,
+     "ts": 1796032758.4054039
+    }
+   ],
+   "so_tien": 30000
+  },
+  "truoc_gio": 30
+ },
+ {
+  "session_id": "demo-2",
+  "so_tk": "000123450011",
+  "muc": "giong_chieu_lua",
+  "kich_ban": "gia_ngan_hang",
+  "nut": "dung_lai",
+  "sdt": [
+   "0987654321"
+  ],
+  "link": [],
+  "noi_dung": {
+   "bang_cau_chuyen": {
+    "nguoi_lien_lac": null,
+    "kenh": "cuoc_goi",
+    "tu_xung": "ngan_hang",
+    "ai_bat_dau": null,
+    "ap_luc": [],
+    "yeu_cau": [
+     "chuyen_tien"
+    ],
+    "ly_do_tien": "tai_khoan_an_toan",
+    "loai_tai_khoan": "ca_nhan",
+    "ten_khop_tu_xung": "khong",
+    "da_gap_truc_tiep": null,
+    "duoc_dan_cach_tra_loi": null,
+    "da_chuyen_truoc_do": null,
+    "mau_thuan_loi_ke_va_anh": null,
+    "nhan_tai_khoan": "da_xac_nhan",
+    "bang_chung": [
+     {
+      "truong": "nhan_tai_khoan",
+      "gia_tri": "da_xac_nhan",
+      "nguon": "tra_cuu",
+      "trich": "nhãn tài khoản nhận"
+     },
+     {
+      "truong": "loai_tai_khoan",
+      "gia_tri": "ca_nhan",
+      "nguon": "tra_cuu",
+      "trich": "loại tài khoản nhận"
+     },
+     {
+      "truong": "kenh",
+      "gia_tri": "cuoc_goi",
+      "nguon": "tin_mo_dau",
+      "trich": "Có người gọi"
+     },
+     {
+      "truong": "tu_xung",
+      "gia_tri": "ngan_hang",
+      "nguon": "tin_mo_dau",
+      "trich": "xưng là nhân viên ngân hàng"
+     },
+     {
+      "truong": "yeu_cau",
+      "gia_tri": [
+       "chuyen_tien"
+      ],
+      "nguon": "tin_mo_dau",
+      "trich": "phải chuyển tiền"
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "tai_khoan_an_toan",
+      "nguon": "tin_mo_dau",
+      "trich": "sang tài khoản an toàn để mở khóa"
+     },
+     {
+      "truong": "ten_khop_tu_xung",
+      "gia_tri": "khong",
+      "nguon": "tra_cuu",
+      "trich": "tài khoản ca_nhan, người kia tự xưng ngan_hang"
+     }
+    ],
+    "khong_chac": [],
+    "chuoi_trich": {
+     "account": [],
+     "phone": [],
+     "link": [],
+     "amount": []
+    }
+   },
+   "phan_phoi": {
+    "gia_cong_an": 0.5148,
+    "gia_ngan_hang": 0.36,
+    "vay_online_dong_phi_truoc": 0.0647,
+    "chuyen_nham_tien": 0.0275,
+    "bao_nguoi_than_cap_cuu": 0.0186,
+    "bt_tra_shipper_khi_nhan_hang": 0.0042,
+    "gia_shipper": 0.0031,
+    "tinh_cam_qua_mang_gui_qua": 0.0029,
+    "gia_don_hang_lon_mua_ho": 0.0015,
+    "mao_danh_nguoi_quen": 0.0005,
+    "dich_vu_lay_lai_tien": 0.0004,
+    "dat_coc_gia_re": 0.0003,
+    "bt_tra_no_khoan_vay": 0.0002,
+    "mo_vi_tra_sau_nhan_hoa_hong": 0.0002,
+    "bt_chuyen_cho_nguoi_than": 0.0002,
+    "bt_dat_coc_da_xem": 0.0002,
+    "bt_mua_online_nguoi_ban_moi": 0.0002,
+    "gia_co_quan_nha_nuoc": 0.0001,
+    "bt_mung_cuoi_gop_quy": 0.0001,
+    "ctv_online": 0.0001,
+    "dau_tu_san_gia": 0.0,
+    "bt_tra_tien_nguoi_ban_quen": 0.0,
+    "bt_dat_dich_vu_co_xac_nhan": 0.0,
+    "bt_tai_khoan_cua_minh": 0.0,
+    "bt_hoa_don_to_chuc": 0.0
+   },
+   "ket_luan": {
+    "muc": "giong_chieu_lua",
+    "top": "gia_ngan_hang",
+    "top_p": 0.36,
+    "phan_phoi": {
+     "gia_cong_an": 0.5148,
+     "gia_ngan_hang": 0.36,
+     "vay_online_dong_phi_truoc": 0.0647,
+     "chuyen_nham_tien": 0.0275,
+     "bao_nguoi_than_cap_cuu": 0.0186,
+     "bt_tra_shipper_khi_nhan_hang": 0.0042,
+     "gia_shipper": 0.0031,
+     "tinh_cam_qua_mang_gui_qua": 0.0029,
+     "gia_don_hang_lon_mua_ho": 0.0015,
+     "mao_danh_nguoi_quen": 0.0005,
+     "dich_vu_lay_lai_tien": 0.0004,
+     "dat_coc_gia_re": 0.0003,
+     "bt_tra_no_khoan_vay": 0.0002,
+     "mo_vi_tra_sau_nhan_hoa_hong": 0.0002,
+     "bt_chuyen_cho_nguoi_than": 0.0002,
+     "bt_dat_coc_da_xem": 0.0002,
+     "bt_mua_online_nguoi_ban_moi": 0.0002,
+     "gia_co_quan_nha_nuoc": 0.0001,
+     "bt_mung_cuoi_gop_quy": 0.0001,
+     "ctv_online": 0.0001,
+     "dau_tu_san_gia": 0.0,
+     "bt_tra_tien_nguoi_ban_quen": 0.0,
+     "bt_dat_dich_vu_co_xac_nhan": 0.0,
+     "bt_tai_khoan_cua_minh": 0.0,
+     "bt_hoa_don_to_chuc": 0.0
+    },
+    "dau_hieu": [
+     "Nhân viên ngân hàng hỏi mã OTP hoặc mật khẩu",
+     "Link không phải tên miền chính thức của ngân hàng",
+     "Chuyển tiền để \"xác minh\" vào tài khoản cá nhân"
+    ],
+    "viec_can_kiem_tra": [
+     "Cúp máy, gọi số tổng đài in trên thẻ hoặc trong app chính thức",
+     "Không đọc OTP cho bất kỳ ai"
+    ],
+    "can_cu": [
+     {
+      "truong": "tu_xung",
+      "gia_tri": "ngan_hang",
+      "llr": 3.861
+     }
+    ],
+    "thieu": [],
+    "ten": "Giả nhân viên ngân hàng, ví điện tử: nâng hạn mức, khóa tài khoản, xác thực",
+    "nhom": "lua_dao",
+    "loi": "Tình huống bạn gặp rất giống chiêu thức giả nhân viên ngân hàng, ví điện tử: nâng hạn mức, khóa tài khoản, xác thực. Điểm trùng là người kia tự xưng là nhân viên ngân hàng. Trước khi chuyển tiền, bạn nên cúp máy, gọi số tổng đài in trên thẻ hoặc trong app chính thức để xác minh.",
+    "loi_mo_hinh": []
+   },
+   "cau_da_hoi": [],
+   "hoi_thoai": [
+    {
+     "role": "user",
+     "text": "Có người gọi từ số 0987 654 321 xưng là nhân viên ngân hàng, bảo tài khoản của mình bị khóa, phải chuyển tiền sang tài khoản an toàn để mở khóa.",
+     "co_anh": 0,
+     "ts": 1796032761.4723725
+    },
+    {
+     "role": "assistant",
+     "text": "Tình huống bạn gặp rất giống chiêu thức giả nhân viên ngân hàng, ví điện tử: nâng hạn mức, khóa tài khoản, xác thực. Điểm trùng là người kia tự xưng là nhân viên ngân hàng. Trước khi chuyển tiền, bạn nên cúp máy, gọi số tổng đài in trên thẻ hoặc trong app chính thức để xác minh.",
+     "co_anh": 0,
+     "ts": 1796032761.4775777
+    }
+   ],
+   "so_tien": 15000000
+  },
+  "truoc_gio": 20
+ },
+ {
+  "session_id": "demo-3",
+  "so_tk": "000123450009",
+  "muc": "giong_chieu_lua",
+  "kich_ban": "ctv_online",
+  "nut": "kiem_tra_them",
+  "sdt": [
+   "0987654321"
+  ],
+  "link": [
+   "nhiemvu-hoahong.vip"
+  ],
+  "noi_dung": {
+   "bang_cau_chuyen": {
+    "nguoi_lien_lac": null,
+    "kenh": "zalo",
+    "tu_xung": "nha_tuyen_dung",
+    "ai_bat_dau": "ho_truoc",
+    "ap_luc": [],
+    "yeu_cau": [
+     "nap_them_de_rut",
+     "bam_link"
+    ],
+    "ly_do_tien": "nhiem_vu",
+    "loai_tai_khoan": "ca_nhan",
+    "ten_khop_tu_xung": "khong",
+    "da_gap_truc_tiep": null,
+    "duoc_dan_cach_tra_loi": null,
+    "da_chuyen_truoc_do": null,
+    "mau_thuan_loi_ke_va_anh": null,
+    "nhan_tai_khoan": "dang_bi_bao_cao",
+    "bang_chung": [
+     {
+      "truong": "nhan_tai_khoan",
+      "gia_tri": "dang_bi_bao_cao",
+      "nguon": "tra_cuu",
+      "trich": "nhãn tài khoản nhận"
+     },
+     {
+      "truong": "loai_tai_khoan",
+      "gia_tri": "ca_nhan",
+      "nguon": "tra_cuu",
+      "trich": "loại tài khoản nhận"
+     },
+     {
+      "truong": "kenh",
+      "gia_tri": "zalo",
+      "nguon": "tin_mo_dau",
+      "trich": "chị tuyển dụng nhắn Zalo từ số 0987 654 321"
+     },
+     {
+      "truong": "tu_xung",
+      "gia_tri": "nha_tuyen_dung",
+      "nguon": "tin_mo_dau",
+      "trich": "chị tuyển dụng nhắn Zalo"
+     },
+     {
+      "truong": "ai_bat_dau",
+      "gia_tri": "ho_truoc",
+      "nguon": "tin_mo_dau",
+      "trich": "chị tuyển dụng nhắn Zalo từ số 0987 654 321 bảo nạp 500 nghìn"
+     },
+     {
+      "truong": "yeu_cau",
+      "gia_tri": [
+       "nap_them_de_rut",
+       "bam_link"
+      ],
+      "nguon": "tin_mo_dau",
+      "trich": "bảo nạp 500 nghìn làm nhiệm vụ trên nhiemvu-hoahong.vip thì rút được cả gốc lẫn hoa hồng"
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "nhiem_vu",
+      "nguon": "tin_mo_dau",
+      "trich": "làm nhiệm vụ trên nhiemvu-hoahong.vip"
+     },
+     {
+      "truong": "ten_khop_tu_xung",
+      "gia_tri": "khong",
+      "nguon": "tra_cuu",
+      "trich": "tài khoản ca_nhan, người kia tự xưng nha_tuyen_dung"
+     }
+    ],
+    "khong_chac": [],
+    "chuoi_trich": {
+     "account": [],
+     "phone": [],
+     "link": [],
+     "amount": []
+    }
+   },
+   "phan_phoi": {
+    "ctv_online": 0.9976,
+    "mo_vi_tra_sau_nhan_hoa_hong": 0.002,
+    "dau_tu_san_gia": 0.0003,
+    "gia_co_quan_nha_nuoc": 0.0001,
+    "gia_ngan_hang": 0.0,
+    "chuyen_nham_tien": 0.0,
+    "vay_online_dong_phi_truoc": 0.0,
+    "gia_shipper": 0.0,
+    "mao_danh_nguoi_quen": 0.0,
+    "gia_cong_an": 0.0,
+    "tinh_cam_qua_mang_gui_qua": 0.0,
+    "dat_coc_gia_re": 0.0,
+    "dich_vu_lay_lai_tien": 0.0,
+    "gia_don_hang_lon_mua_ho": 0.0,
+    "bao_nguoi_than_cap_cuu": 0.0,
+    "bt_mung_cuoi_gop_quy": 0.0,
+    "bt_tra_shipper_khi_nhan_hang": 0.0,
+    "bt_mua_online_nguoi_ban_moi": 0.0,
+    "bt_chuyen_cho_nguoi_than": 0.0,
+    "bt_tra_tien_nguoi_ban_quen": 0.0,
+    "bt_dat_coc_da_xem": 0.0,
+    "bt_hoa_don_to_chuc": 0.0,
+    "bt_tra_no_khoan_vay": 0.0,
+    "bt_tai_khoan_cua_minh": 0.0,
+    "bt_dat_dich_vu_co_xac_nhan": 0.0
+   },
+   "ket_luan": {
+    "muc": "giong_chieu_lua",
+    "top": "ctv_online",
+    "top_p": 0.9976,
+    "phan_phoi": {
+     "ctv_online": 0.9976,
+     "mo_vi_tra_sau_nhan_hoa_hong": 0.002,
+     "dau_tu_san_gia": 0.0003,
+     "gia_co_quan_nha_nuoc": 0.0001,
+     "gia_ngan_hang": 0.0,
+     "chuyen_nham_tien": 0.0,
+     "vay_online_dong_phi_truoc": 0.0,
+     "gia_shipper": 0.0,
+     "mao_danh_nguoi_quen": 0.0,
+     "gia_cong_an": 0.0,
+     "tinh_cam_qua_mang_gui_qua": 0.0,
+     "dat_coc_gia_re": 0.0,
+     "dich_vu_lay_lai_tien": 0.0,
+     "gia_don_hang_lon_mua_ho": 0.0,
+     "bao_nguoi_than_cap_cuu": 0.0,
+     "bt_mung_cuoi_gop_quy": 0.0,
+     "bt_tra_shipper_khi_nhan_hang": 0.0,
+     "bt_mua_online_nguoi_ban_moi": 0.0,
+     "bt_chuyen_cho_nguoi_than": 0.0,
+     "bt_tra_tien_nguoi_ban_quen": 0.0,
+     "bt_dat_coc_da_xem": 0.0,
+     "bt_hoa_don_to_chuc": 0.0,
+     "bt_tra_no_khoan_vay": 0.0,
+     "bt_tai_khoan_cua_minh": 0.0,
+     "bt_dat_dich_vu_co_xac_nhan": 0.0
+    },
+    "dau_hieu": [
+     "Đi làm mà phải nộp tiền trước",
+     "Đã được trả vài khoản nhỏ, giờ bị đòi nạp khoản lớn hơn",
+     "Tài khoản nhận tiền đổi liên tục, là tài khoản cá nhân"
+    ],
+    "viec_can_kiem_tra": [
+     "Dừng nạp thêm; tiền đã nạp không lấy lại được bằng cách nạp tiếp",
+     "Tìm tên công ty tuyển dụng trên website chính thức của sàn họ mạo danh"
+    ],
+    "can_cu": [
+     {
+      "truong": "yeu_cau",
+      "gia_tri": [
+       "nap_them_de_rut",
+       "bam_link"
+      ],
+      "llr": 4.046
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "nhiem_vu",
+      "llr": 2.565
+     },
+     {
+      "truong": "tu_xung",
+      "gia_tri": "nha_tuyen_dung",
+      "llr": 0.435
+     }
+    ],
+    "thieu": [],
+    "ten": "Tuyển cộng tác viên online, nạp tiền làm nhiệm vụ nhận hoa hồng",
+    "nhom": "lua_dao",
+    "loi": "Tình huống này giống chiêu lừa Tuyển cộng tác viên online, nạp tiền làm nhiệm vụ nhận hoa hồng. Bạn đã gặp các điểm trùng: chị tuyển dụng nhắn Zalo, làm nhiệm vụ trên nhiemvu-hoahong.vip, và bảo nạp 500 nghìn làm nhiệm vụ trên nhiemvu-hoahong.vip thì rút được cả gốc lẫn hoa hồng. Trước khi chuyển, bạn nên tìm tên công ty tuyển dụng trên website chính thức của sàn họ mạo danh.",
+    "loi_mo_hinh": []
+   },
+   "cau_da_hoi": [],
+   "hoi_thoai": [
+    {
+     "role": "user",
+     "text": "Mình làm cộng tác viên online, chị tuyển dụng nhắn Zalo từ số 0987 654 321 bảo nạp 500 nghìn làm nhiệm vụ trên nhiemvu-hoahong.vip thì rút được cả gốc lẫn hoa hồng.",
+     "co_anh": 0,
+     "ts": 1796032764.640933
+    },
+    {
+     "role": "assistant",
+     "text": "Tình huống này giống chiêu lừa Tuyển cộng tác viên online, nạp tiền làm nhiệm vụ nhận hoa hồng. Bạn đã gặp các điểm trùng: chị tuyển dụng nhắn Zalo, làm nhiệm vụ trên nhiemvu-hoahong.vip, và bảo nạp 500 nghìn làm nhiệm vụ trên nhiemvu-hoahong.vip thì rút được cả gốc lẫn hoa hồng. Trước khi chuyển, bạn nên tìm tên công ty tuyển dụng trên website chính thức của sàn họ mạo danh.",
+     "co_anh": 0,
+     "ts": 1796032764.6463747
+    }
+   ],
+   "so_tien": 500000
+  },
+  "truoc_gio": 8
+ },
+ {
+  "session_id": "demo-4",
+  "so_tk": "000123450002",
+  "muc": "giong_binh_thuong",
+  "kich_ban": "bt_tra_tien_nguoi_ban_quen",
+  "nut": "van_chuyen",
+  "sdt": [],
+  "link": [],
+  "noi_dung": {
+   "bang_cau_chuyen": {
+    "nguoi_lien_lac": "nguoi_quen",
+    "kenh": null,
+    "tu_xung": null,
+    "ai_bat_dau": null,
+    "ap_luc": [],
+    "yeu_cau": [
+     "chuyen_tien"
+    ],
+    "ly_do_tien": "tra_hang",
+    "loai_tai_khoan": "to_chuc",
+    "ten_khop_tu_xung": null,
+    "da_gap_truc_tiep": null,
+    "duoc_dan_cach_tra_loi": null,
+    "da_chuyen_truoc_do": null,
+    "mau_thuan_loi_ke_va_anh": null,
+    "nhan_tai_khoan": "quen",
+    "bang_chung": [
+     {
+      "truong": "nhan_tai_khoan",
+      "gia_tri": "quen",
+      "nguon": "tra_cuu",
+      "trich": "nhãn tài khoản nhận"
+     },
+     {
+      "truong": "loai_tai_khoan",
+      "gia_tri": "to_chuc",
+      "nguon": "tra_cuu",
+      "trich": "loại tài khoản nhận"
+     },
+     {
+      "truong": "nguoi_lien_lac",
+      "gia_tri": "nguoi_quen",
+      "nguon": "tin_mo_dau",
+      "trich": "shop quen mình mua mấy lần rồi"
+     },
+     {
+      "truong": "yeu_cau",
+      "gia_tri": [
+       "chuyen_tien"
+      ],
+      "nguon": "tin_mo_dau",
+      "trich": "Mình trả tiền hai cái áo đặt ở shop thời trang Mai Anh"
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "tra_hang",
+      "nguon": "tin_mo_dau",
+      "trich": "Mình trả tiền hai cái áo đặt ở shop thời trang Mai Anh"
+     }
+    ],
+    "khong_chac": [],
+    "chuoi_trich": {
+     "account": [],
+     "phone": [],
+     "link": [],
+     "amount": []
+    }
+   },
+   "phan_phoi": {
+    "bt_tra_tien_nguoi_ban_quen": 0.9201,
+    "bt_dat_dich_vu_co_xac_nhan": 0.0332,
+    "bt_tra_shipper_khi_nhan_hang": 0.0131,
+    "bt_mua_online_nguoi_ban_moi": 0.0111,
+    "bt_hoa_don_to_chuc": 0.0085,
+    "bt_tra_no_khoan_vay": 0.0044,
+    "bt_chuyen_cho_nguoi_than": 0.0018,
+    "bt_mung_cuoi_gop_quy": 0.0018,
+    "mao_danh_nguoi_quen": 0.0018,
+    "dat_coc_gia_re": 0.0017,
+    "bt_tai_khoan_cua_minh": 0.0006,
+    "tinh_cam_qua_mang_gui_qua": 0.0005,
+    "gia_don_hang_lon_mua_ho": 0.0004,
+    "dau_tu_san_gia": 0.0004,
+    "gia_shipper": 0.0002,
+    "bt_dat_coc_da_xem": 0.0002,
+    "dich_vu_lay_lai_tien": 0.0001,
+    "mo_vi_tra_sau_nhan_hoa_hong": 0.0001,
+    "gia_cong_an": 0.0001,
+    "ctv_online": 0.0001,
+    "bao_nguoi_than_cap_cuu": 0.0,
+    "vay_online_dong_phi_truoc": 0.0,
+    "chuyen_nham_tien": 0.0,
+    "gia_ngan_hang": 0.0,
+    "gia_co_quan_nha_nuoc": 0.0
+   },
+   "ket_luan": {
+    "muc": "giong_binh_thuong",
+    "top": "bt_tra_tien_nguoi_ban_quen",
+    "top_p": 0.9201,
+    "phan_phoi": {
+     "bt_tra_tien_nguoi_ban_quen": 0.9201,
+     "bt_dat_dich_vu_co_xac_nhan": 0.0332,
+     "bt_tra_shipper_khi_nhan_hang": 0.0131,
+     "bt_mua_online_nguoi_ban_moi": 0.0111,
+     "bt_hoa_don_to_chuc": 0.0085,
+     "bt_tra_no_khoan_vay": 0.0044,
+     "bt_chuyen_cho_nguoi_than": 0.0018,
+     "bt_mung_cuoi_gop_quy": 0.0018,
+     "mao_danh_nguoi_quen": 0.0018,
+     "dat_coc_gia_re": 0.0017,
+     "bt_tai_khoan_cua_minh": 0.0006,
+     "tinh_cam_qua_mang_gui_qua": 0.0005,
+     "gia_don_hang_lon_mua_ho": 0.0004,
+     "dau_tu_san_gia": 0.0004,
+     "gia_shipper": 0.0002,
+     "bt_dat_coc_da_xem": 0.0002,
+     "dich_vu_lay_lai_tien": 0.0001,
+     "mo_vi_tra_sau_nhan_hoa_hong": 0.0001,
+     "gia_cong_an": 0.0001,
+     "ctv_online": 0.0001,
+     "bao_nguoi_than_cap_cuu": 0.0,
+     "vay_online_dong_phi_truoc": 0.0,
+     "chuyen_nham_tien": 0.0,
+     "gia_ngan_hang": 0.0,
+     "gia_co_quan_nha_nuoc": 0.0
+    },
+    "dau_hieu": [
+     "Đã nhận hàng hoặc gặp trực tiếp người bán",
+     "Tên tài khoản trùng tên người bán"
+    ],
+    "viec_can_kiem_tra": [
+     "Đọc lại tên chủ tài khoản trước khi bấm chuyển"
+    ],
+    "can_cu": [
+     {
+      "truong": "nguoi_lien_lac",
+      "gia_tri": "nguoi_quen",
+      "llr": 3.555
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "tra_hang",
+      "llr": 0.865
+     }
+    ],
+    "thieu": [],
+    "ten": "Trả tiền hàng cho người bán quen hoặc cửa hàng đã mua trực tiếp",
+    "nhom": "binh_thuong",
+    "loi": "Tình huống của bạn giống giao dịch bình thường khi trả tiền hai cái áo đặt ở shop thời trang Mai Anh cho shop quen mình mua mấy lần rồi. Bạn nhớ đọc lại tên chủ tài khoản trước khi bấm chuyển nhé. Hệ thống sẽ không làm phiền thêm.",
+    "loi_mo_hinh": []
+   },
+   "cau_da_hoi": [],
+   "hoi_thoai": [
+    {
+     "role": "user",
+     "text": "Mình trả tiền hai cái áo đặt ở shop thời trang Mai Anh, shop quen mình mua mấy lần rồi, hàng đã nhận đủ.",
+     "co_anh": 0,
+     "ts": 1796032767.5131586
+    },
+    {
+     "role": "assistant",
+     "text": "Tình huống của bạn giống giao dịch bình thường khi trả tiền hai cái áo đặt ở shop thời trang Mai Anh cho shop quen mình mua mấy lần rồi. Bạn nhớ đọc lại tên chủ tài khoản trước khi bấm chuyển nhé. Hệ thống sẽ không làm phiền thêm.",
+     "co_anh": 0,
+     "ts": 1796032767.5184052
+    }
+   ],
+   "so_tien": 450000
+  },
+  "truoc_gio": 5
+ },
+ {
+  "session_id": "demo-5",
+  "so_tk": "000123450006",
+  "muc": "chua_du_can_cu",
+  "kich_ban": "mo_vi_tra_sau_nhan_hoa_hong",
+  "nut": "kiem_tra_them",
+  "sdt": [],
+  "link": [],
+  "noi_dung": {
+   "bang_cau_chuyen": {
+    "nguoi_lien_lac": null,
+    "kenh": null,
+    "tu_xung": null,
+    "ai_bat_dau": null,
+    "ap_luc": [],
+    "yeu_cau": [],
+    "ly_do_tien": "tien_vay_chuyen_di",
+    "loai_tai_khoan": "ca_nhan",
+    "ten_khop_tu_xung": null,
+    "da_gap_truc_tiep": null,
+    "duoc_dan_cach_tra_loi": null,
+    "da_chuyen_truoc_do": null,
+    "mau_thuan_loi_ke_va_anh": null,
+    "nhan_tai_khoan": "moi",
+    "bang_chung": [
+     {
+      "truong": "nhan_tai_khoan",
+      "gia_tri": "moi",
+      "nguon": "tra_cuu",
+      "trich": "nhãn tài khoản nhận"
+     },
+     {
+      "truong": "loai_tai_khoan",
+      "gia_tri": "ca_nhan",
+      "nguon": "tra_cuu",
+      "trich": "loại tài khoản nhận"
+     },
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "tien_vay_chuyen_di",
+      "nguon": "tin_mo_dau",
+      "trich": "Có người nhờ mình chuyển ít tiền"
+     }
+    ],
+    "khong_chac": [],
+    "chuoi_trich": {
+     "account": [],
+     "phone": [],
+     "link": [],
+     "amount": []
+    }
+   },
+   "phan_phoi": {
+    "mo_vi_tra_sau_nhan_hoa_hong": 0.6591,
+    "bt_chuyen_cho_nguoi_than": 0.0181,
+    "mao_danh_nguoi_quen": 0.0179,
+    "bt_mung_cuoi_gop_quy": 0.0178,
+    "bao_nguoi_than_cap_cuu": 0.0174,
+    "chuyen_nham_tien": 0.0174,
+    "gia_shipper": 0.0174,
+    "tinh_cam_qua_mang_gui_qua": 0.0174,
+    "bt_dat_coc_da_xem": 0.0165,
+    "bt_tra_shipper_khi_nhan_hang": 0.0165,
+    "dich_vu_lay_lai_tien": 0.0165,
+    "gia_cong_an": 0.0165,
+    "vay_online_dong_phi_truoc": 0.0165,
+    "bt_tai_khoan_cua_minh": 0.0156,
+    "dat_coc_gia_re": 0.0156,
+    "gia_ngan_hang": 0.0156,
+    "bt_mua_online_nguoi_ban_moi": 0.0146,
+    "ctv_online": 0.0146,
+    "gia_co_quan_nha_nuoc": 0.0146,
+    "gia_don_hang_lon_mua_ho": 0.0146,
+    "bt_tra_tien_nguoi_ban_quen": 0.0128,
+    "dau_tu_san_gia": 0.0128,
+    "bt_dat_dich_vu_co_xac_nhan": 0.0018,
+    "bt_hoa_don_to_chuc": 0.0015,
+    "bt_tra_no_khoan_vay": 0.0009
+   },
+   "ket_luan": {
+    "muc": "chua_du_can_cu",
+    "top": "mo_vi_tra_sau_nhan_hoa_hong",
+    "top_p": 0.6591,
+    "phan_phoi": {
+     "mo_vi_tra_sau_nhan_hoa_hong": 0.6591,
+     "bt_chuyen_cho_nguoi_than": 0.0181,
+     "mao_danh_nguoi_quen": 0.0179,
+     "bt_mung_cuoi_gop_quy": 0.0178,
+     "bao_nguoi_than_cap_cuu": 0.0174,
+     "chuyen_nham_tien": 0.0174,
+     "gia_shipper": 0.0174,
+     "tinh_cam_qua_mang_gui_qua": 0.0174,
+     "bt_dat_coc_da_xem": 0.0165,
+     "bt_tra_shipper_khi_nhan_hang": 0.0165,
+     "dich_vu_lay_lai_tien": 0.0165,
+     "gia_cong_an": 0.0165,
+     "vay_online_dong_phi_truoc": 0.0165,
+     "bt_tai_khoan_cua_minh": 0.0156,
+     "dat_coc_gia_re": 0.0156,
+     "gia_ngan_hang": 0.0156,
+     "bt_mua_online_nguoi_ban_moi": 0.0146,
+     "ctv_online": 0.0146,
+     "gia_co_quan_nha_nuoc": 0.0146,
+     "gia_don_hang_lon_mua_ho": 0.0146,
+     "bt_tra_tien_nguoi_ban_quen": 0.0128,
+     "dau_tu_san_gia": 0.0128,
+     "bt_dat_dich_vu_co_xac_nhan": 0.0018,
+     "bt_hoa_don_to_chuc": 0.0015,
+     "bt_tra_no_khoan_vay": 0.0009
+    },
+    "dau_hieu": [],
+    "viec_can_kiem_tra": [
+     "Gọi lại cho người hoặc tổ chức qua số in trên thẻ, website chính thức, không dùng số họ đưa",
+     "Hỏi một người thân trước khi chuyển"
+    ],
+    "can_cu": [
+     {
+      "truong": "ly_do_tien",
+      "gia_tri": "tien_vay_chuyen_di",
+      "llr": 3.689
+     }
+    ],
+    "thieu": [
+     "ap_luc",
+     "tu_xung",
+     "kenh"
+    ],
+    "ten": "Rủ mở ví trả sau, vay nhanh hoặc mua trả góp rồi chuyển số tiền đó đi để nhận hoa hồng",
+    "nhom": "lua_dao",
+    "loi": "Bạn ơi, hiện tại chưa đủ căn cứ để nhận ra tình huống của bạn vì thiếu thông tin người kia tự xưng là ai, liên lạc qua kênh nào và có hối thúc, dọa, hứa lợi hay bảo giữ bí mật không. Bạn hãy tự kiểm tra bằng cách gọi lại cho người hoặc tổ chức qua số in trên thẻ, website chính thức (không dùng số họ đưa) và hỏi một người thân trước khi chuyển nhé.",
+    "loi_mo_hinh": []
+   },
+   "cau_da_hoi": [
+    "Bạn có biết người nhờ bạn chuyển tiền là ai không và tài khoản nhận tiền đứng tên ai?",
+    "Bạn nhận được yêu cầu chuyển tiền này qua đâu và lý do họ đưa ra để nhờ bạn chuyển là gì?"
+   ],
+   "hoi_thoai": [
+    {
+     "role": "user",
+     "text": "Có người nhờ mình chuyển ít tiền, mình cũng không rõ lắm.",
+     "co_anh": 0,
+     "ts": 1796032768.3369746
+    },
+    {
+     "role": "assistant",
+     "text": "Bạn có biết người nhờ bạn chuyển tiền là ai không và tài khoản nhận tiền đứng tên ai?",
+     "co_anh": 0,
+     "ts": 1796032768.3439522
+    },
+    {
+     "role": "user",
+     "text": "Không biết nữa.",
+     "co_anh": 0,
+     "ts": 1796032769.298511
+    },
+    {
+     "role": "assistant",
+     "text": "Bạn nhận được yêu cầu chuyển tiền này qua đâu và lý do họ đưa ra để nhờ bạn chuyển là gì?",
+     "co_anh": 0,
+     "ts": 1796032769.3041763
+    },
+    {
+     "role": "user",
+     "text": "Mình không nhớ.",
+     "co_anh": 0,
+     "ts": 1796032771.9151316
+    },
+    {
+     "role": "assistant",
+     "text": "Bạn ơi, hiện tại chưa đủ căn cứ để nhận ra tình huống của bạn vì thiếu thông tin người kia tự xưng là ai, liên lạc qua kênh nào và có hối thúc, dọa, hứa lợi hay bảo giữ bí mật không. Bạn hãy tự kiểm tra bằng cách gọi lại cho người hoặc tổ chức qua số in trên thẻ, website chính thức (không dùng số họ đưa) và hỏi một người thân trước khi chuyển nhé.",
+     "co_anh": 0,
+     "ts": 1796032771.9226894
+    }
+   ],
+   "so_tien": 2000000
+  },
+  "truoc_gio": 2
+ }
+]

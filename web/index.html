@@ -15,7 +15,10 @@
     <datalist id="mau"></datalist>
     <label>Số tiền (đ) <input id="so_tien" type="number" min="1000" step="1000" value="30000"></label>
     <button id="btn_check">Tiếp tục</button>
-    <p class="muted">Tài khoản mẫu (dữ liệu tự dựng): <span id="mau_list"></span></p>
+    <div class="muted">Tài khoản thử (dữ liệu tự dựng), bấm để điền:
+      <ul id="mau_list"></ul>
+      Một phiên kết luận "giống chiêu lừa" sẽ đổi tài khoản đó sang "đang bị báo cáo" cho cả những người thử sau.
+    </div>
     <div id="check_result"></div>
   </section>
 
@@ -44,9 +47,20 @@ let sid = null, names = {};
 // the screenshot reading and the conclusion's internals are for testing only: open the page with ?debug=1.
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
 if (!DEBUG) $("why").classList.add("hidden");
-const SAMPLE = [
-  ["000123450001", "quen"], ["000123450004", "moi"], ["000123450007", "dang_bi_bao_cao"], ["000123450010", "da_xac_nhan"]];
-$("mau_list").textContent = SAMPLE.map(([n, l]) => `${n} (${l})`).join(", ");
+const SAMPLE = [  // the demo accounts' labels at the start (python -m app.seed --reset puts them back)
+  ["000123450001", "người nhận quen: chuyển luôn, không hỏi"],
+  ["000123450004", "người nhận mới: mời kiểm tra nhanh 30 giây"],
+  ["000123450007", "đang bị người dùng báo cáo: cảnh báo vàng, luôn hỏi"],
+  ["000123450010", "nhân viên đã xác nhận lừa đảo: cảnh báo đỏ, luôn hỏi"]];
+for (const [n, what] of SAMPLE) {
+  const li = document.createElement("li");
+  const a = document.createElement("a");
+  a.href = "#";
+  a.textContent = n;
+  a.onclick = (e) => { e.preventDefault(); $("so_tk").value = n; };
+  li.append(a, ` — ${what}`);
+  $("mau_list").appendChild(li);
+}
 $("mau").innerHTML = SAMPLE.map(([n]) => `<option value="${n}">`).join("");
 
 const BUSY = "Hệ thống đang bận, bạn thử lại sau ít phút nhé.";

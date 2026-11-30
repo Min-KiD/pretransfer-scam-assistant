@@ -1,0 +1,69 @@
+# The app box (D2): the app, an HTTPS proxy, the watcher, and the tunnel end the GPU box dials. See deploy/README.md.
+#
+#   docker compose up -d --build        # settings from .env (APP_ENV_FILE to use another file)
+#
+# Published ports: 80 and 443 (Caddy) and TUNNEL_PORT (2222, ssh for the GPU box's key only). The chat model and the
+# OCR service arrive on the tunnel container's ports 8000 and 8100, which are not published: only containers of this
+# compose network (app, watcher) reach them, at the fixed addresses below, whatever pod the GPU box is.
+name: pretransfer
+
+x-logging: &logging  # 5 x 20 MB per container at most: 8 days of logs cannot fill the disk
+  driver: json-file
+  options: {max-size: "20m", max-file: "5"}
+
+x-app-env: &app-env
+  APP_DB: /data/app.sqlite
+  USAGE_LOG: /data/usage.jsonl
+  DATA_DIR: /data
+  LOCAL_LLM_URL: http://tunnel:8000/v1
+  OCR_URL: ${OCR_URL-http://tunnel:8100}  # OCR_URL= (empty) in .env turns the OCR cross-check off
+  TZ: ${TZ:-Asia/Ho_Chi_Minh}
+
+services:
+  app:
+    build: .
+    image: pretransfer-app
+    env_file: ${APP_ENV_FILE:-.env}
+    environment: *app-env
+    volumes: [appdata:/data]
+    restart: always
+    logging: *logging
+
+  watcher:
+    image: pretransfer-app
+    command: python deploy/watcher.py
+    env_file: ${APP_ENV_FILE:-.env}
+    environment: *app-env
+    volumes: [appdata:/data]
+    depends_on: [app]
+    restart: always
+    logging: *logging
+
+  caddy:
+    image: caddy:2.10
+    ports: ["80:80", "443:443"]
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN in .env, e.g. <public ip with dashes>.sslip.io}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+    restart: always
+    logging: *logging
+
+  tunnel:
+    build: deploy/tunnel
+    image: pretransfer-tunnel
+    ports: ["${TUNNEL_PORT:-2222}:2222"]
+    environment:
+      TUNNEL_PUBKEY: ${TUNNEL_PUBKEY:?set TUNNEL_PUBKEY in .env, the public half of the GPU box's tunnel key}
+    volumes: [tunnel_hostkey:/etc/ssh/hostkey]
+    restart: always
+    logging: *logging
+
+volumes:
+  appdata: {}
+  caddy_data: {}
+  caddy_config: {}
+  tunnel_hostkey: {}

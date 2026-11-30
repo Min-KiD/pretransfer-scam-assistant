@@ -5,19 +5,22 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 import uuid
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from core import jev, ocr_check
+from core import jev, ocr_check, settings
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
@@ -116,8 +119,34 @@ def _with_graph_warning(out: dict, so_tk: str, state: dict, texts: list[str]) ->
     return out
 
 
+# New sessions per visitor IP in the last hour (settings.SESSIONS_PER_IP_HOUR). In memory: a restart forgets it.
+IP_STARTS: dict[str, deque] = defaultdict(deque)
+_ip_lock = threading.Lock()
+LIMIT_TEXT = "Bạn đã bắt đầu nhiều lượt kiểm tra trong một giờ qua. Bạn thử lại sau ít phút nhé."
+
+
+def _may_start(ip: str) -> bool:
+    limit = settings.SESSIONS_PER_IP_HOUR
+    if limit <= 0:
+        return True
+    now = time.time()
+    with _ip_lock:
+        if len(IP_STARTS) > 10000:  # drop visitors with no start in the last hour
+            for k in [k for k, q in IP_STARTS.items() if not q or q[-1] <= now - 3600]:
+                del IP_STARTS[k]
+        q = IP_STARTS[ip]
+        while q and q[0] <= now - 3600:
+            q.popleft()
+        if len(q) >= limit:
+            return False
+        q.append(now)
+        return True
+
+
 @app.post("/sessions")
-def create_session(body: SessionIn):
+def create_session(body: SessionIn, request: Request):
+    if not _may_start(request.client.host if request.client else ""):
+        raise HTTPException(429, LIMIT_TEXT)
     so_tk = normalise_account(body.so_tk)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
     state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)

@@ -1,0 +1,9 @@
+# HTTPS for APP_DOMAIN with an automatic certificate (Let's Encrypt, ZeroSSL if that fails); an sslip.io name of the
+# box's public IP works, so no domain has to be bought. Everything goes to the app container.
+{$APP_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy app:8000
+}

@@ -1,0 +1,23 @@
+# sshd of the tunnel container (deploy/tunnel/Dockerfile): key login for `tunnel` only, remote forwards only.
+Port 2222
+HostKey /etc/ssh/hostkey/ssh_host_ed25519_key
+AuthorizedKeysFile /etc/ssh/keys/%u
+AllowUsers tunnel
+PermitRootLogin no
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+# -R only, bound where the client asks (0.0.0.0 of this container), and only these two listens
+AllowTcpForwarding remote
+GatewayPorts clientspecified
+PermitListen 0.0.0.0:8000 0.0.0.0:8100
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitTTY no
+PermitUserRC no
+ForceCommand /sbin/nologin
+# A dead GPU box's connection is dropped within 45 s, so a new pod can bind the two ports again
+ClientAliveInterval 15
+ClientAliveCountMax 3

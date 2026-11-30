@@ -37,6 +37,8 @@ if TABLE_FILL not in ("per_message", "whole"):
 JEV = (env_value("JEV") or "off").strip().lower() == "on"
 JEV_TIMEOUT = 5.0
 JEV_RETRIES = 1
+# New sessions one visitor (client IP; behind the proxy, the X-Forwarded-For it sets) may start per hour; 0 = no limit.
+SESSIONS_PER_IP_HOUR = int(_number("SESSIONS_PER_IP_HOUR", 60))
 
 
 def _chain(name: str, single: str) -> list[str]:
