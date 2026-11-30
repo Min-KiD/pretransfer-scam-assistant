@@ -40,6 +40,10 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let sid = null, names = {};
+// The customer sees the questions and, at the end, the conclusion, its signs and what to check. The model's guess,
+// the screenshot reading and the conclusion's internals are for testing only: open the page with ?debug=1.
+const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
+if (!DEBUG) $("why").classList.add("hidden");
 const SAMPLE = [
   ["000123450001", "quen"], ["000123450004", "moi"], ["000123450007", "dang_bi_bao_cao"], ["000123450010", "da_xac_nhan"]];
 $("mau_list").textContent = SAMPLE.map(([n, l]) => `${n} (${l})`).join(", ");
@@ -66,9 +70,36 @@ function say(role, text) {
   $("log").appendChild(d);
   $("log").scrollTop = 1e9;
 }
+function sayList(title, items) {
+  if (!items || !items.length) return;
+  const d = document.createElement("div");
+  d.className = "bubble assistant";
+  const p = document.createElement("p");
+  p.textContent = title;
+  const ul = document.createElement("ul");
+  for (const x of items) {
+    const li = document.createElement("li");
+    li.textContent = x;
+    ul.appendChild(li);
+  }
+  d.append(p, ul);
+  $("log").appendChild(d);
+  $("log").scrollTop = 1e9;
+}
 function showTurn(t) {
   names = t.ten_kich_ban || names;
   say("assistant", t.text);
+  if (t.ket_luan) {
+    sayList("Dấu hiệu của tình huống này:", t.ket_luan.dau_hieu);
+    sayList("Trước khi chuyển, bạn nên:", t.ket_luan.viec_can_kiem_tra);
+  }
+  if (DEBUG) showInternals(t);
+  if (t.done) {
+    $("send").classList.add("hidden");
+    $("end").classList.remove("hidden");
+  }
+}
+function showInternals(t) {
   const dist = Object.entries(t.phan_phoi).map(([k, p]) =>
     `<tr><td>${names[k] || k}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("");
   let extra = "";
@@ -89,10 +120,6 @@ function showTurn(t) {
       a.mau_thuan.length ? `; mâu thuẫn: ${a.mau_thuan.join("; ")}` : ""}.</p>` + extra;
   }
   $("why_body").innerHTML = extra + (dist ? `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>` : "");
-  if (t.done) {
-    $("send").classList.add("hidden");
-    $("end").classList.remove("hidden");
-  }
 }
 $("btn_check").onclick = async () => {
   $("chat").classList.add("hidden");
