@@ -160,3 +160,42 @@ def test_start_logs_the_model_names_only(client, caplog, monkeypatch):
             pass
     lines = [r.getMessage() for r in caplog.records if "models" in r.getMessage()]
     assert len(lines) == 1 and "chat stub-chat;" in lines[0] and "secret-key-value" not in caplog.text
+
+
+def test_healthz_models_local_skip_and_ocr(client, monkeypatch):
+    import socket
+    import time
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from core import session
+
+    monkeypatch.delenv("OCR_URL", raising=False)
+    monkeypatch.setattr(session, "LOCAL", {"down_until": 0.0})
+    h = client.get("/healthz")
+    assert h.status_code == 200
+    j = h.json()
+    assert j["models"] == {"chat": ["stub-chat"], "reader": ["stub-reader"], "writer": ["stub-ket_luan"]}
+    assert j["local"] == {"skipped": False, "until": None} and j["ocr"] == {"on": False, "ok": None}
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/health" else 404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Health)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("OCR_URL", f"http://127.0.0.1:{srv.server_port}")
+    session.LOCAL["down_until"] = time.time() + 30
+    j = client.get("/healthz").json()
+    srv.shutdown()
+    assert j["local"]["skipped"] is True and j["local"]["until"] and j["ocr"] == {"on": True, "ok": True}
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    monkeypatch.setenv("OCR_URL", f"http://127.0.0.1:{port}")
+    assert client.get("/healthz").json()["ocr"] == {"on": True, "ok": False}
+    assert str(port) not in client.get("/healthz").text  # the address stays private

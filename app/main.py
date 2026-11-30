@@ -7,14 +7,17 @@ from __future__ import annotations
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from core import ocr_check
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
@@ -208,6 +211,22 @@ def set_label(so_tk: str, body: LabelIn):
     else:  # "không phải lừa đảo": back to an unlabelled receiver
         db.set_label(so_tk, "moi", "nhan_vien_go")
     return db.account(so_tk)
+
+
+@app.get("/healthz")
+def healthz():
+    """No paid call: the model chains, whether local: models are being skipped after a failure (and until when), and
+    whether the OCR service answers GET /health (on: OCR_URL set; its address is not shown)."""
+    until = S.local_skipped_until()
+    ocr = {"on": bool(ocr_check.url()), "ok": None}
+    if ocr["on"]:
+        try:
+            ocr["ok"] = httpx.get(ocr_check.url().rstrip("/") + "/health", timeout=2.0).status_code == 200
+        except httpx.HTTPError:
+            ocr["ok"] = False
+    until = datetime.fromtimestamp(until).astimezone().isoformat(timespec="seconds") if until else None
+    return {"models": {"chat": S._models("chat"), "reader": S._models("reader"), "writer": S._models("ket_luan")},
+            "local": {"skipped": until is not None, "until": until}, "ocr": ocr}
 
 
 @app.get("/")
