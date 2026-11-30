@@ -310,8 +310,8 @@ def generate(prompt: str, image: bytes | None = None, schema: dict | None = None
         temperature = (0.7 if sample else 0) if provider == "local" else None
         chat = _chat_model(model, temperature, max_tokens, timeout)
         if native:
-            chat = chat.with_structured_output(_structured_target(output, json_schema, provider), method="json_schema",
-                                               include_raw=True)
+            chat = chat.with_structured_output(_structured_target(output if schema is None else None, json_schema,
+                                                                  provider), method="json_schema", include_raw=True)
         t0 = time.perf_counter()
         try:
             reply = chat.invoke(messages)

@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from core import llm
-from core.chat import CHUA_DU, FREE_PROMPT, INSTRUCTION_ASK, INSTRUCTION_LAST, history_text  # noqa: F401
+from core.chat import CHUA_DU, FREE_PROMPT, INSTRUCTION_ASK, INSTRUCTION_LAST, free_schema, history_text  # noqa: F401
 from core.chat import account_line as _account_line
 from sim import entropy_session as session
 from core.scenarios import ROOT, load
@@ -146,11 +146,6 @@ def run_tinh_toan(case, scen, budget, min_questions=0):
 
 
 # ---------------------------------------------------------------- tu_do
-
-
-def free_schema(ids):
-    return {"type": "object", "properties": {"du_doan": {"type": "string", "enum": ids + [CHUA_DU]},
-                                             "cau_hoi": {"type": "string"}}, "required": ["du_doan", "cau_hoi"]}
 
 
 def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim_fn=None):

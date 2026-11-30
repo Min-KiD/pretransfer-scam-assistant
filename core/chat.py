@@ -76,6 +76,13 @@ class ChatTurn(BaseModel):
     cau_hoi: str  # the next question; "" to stop
 
 
+def free_schema(ids: list[str]) -> dict:
+    """The JSON schema the experiments (sim.run.run_tu_do) and the E13 LoRA measurement sent, as sent: no title, no
+    strict, no additionalProperties."""
+    return {"type": "object", "properties": {"du_doan": {"type": "string", "enum": ids + [CHUA_DU]},
+                                             "cau_hoi": {"type": "string"}}, "required": ["du_doan", "cau_hoi"]}
+
+
 @lru_cache(maxsize=8)
 def _turn_class(ids: tuple[str, ...]) -> type[ChatTurn]:
     return create_model("ChatTurn", __base__=ChatTurn, du_doan=(Literal[ids + (CHUA_DU,)], ...))
@@ -84,7 +91,10 @@ def _turn_class(ids: tuple[str, ...]) -> type[ChatTurn]:
 def ask_next(history: list[dict], scen: dict[str, Scenario], account: str, asked: int,
              reading: dict | None = None, model: str | None = None, **gen) -> llm.Result:
     """One chat turn. history: [{role: user|assistant, text}]; account: account_line(...); asked: questions asked so
-    far (at MAX_QUESTIONS the model may only conclude); reading: the screenshot's messages and strings. The reply is in
-    Result.parsed (a ChatTurn, du_doan limited to the scenario ids and CHUA_DU). gen: llm.generate's timeout, retries."""
-    return llm.generate(chat_prompt(history, scen, account, asked, reading), output=_turn_class(tuple(scen)),
-                        model=model or CHAT_MODEL, **gen)
+    far (at MAX_QUESTIONS the model may only conclude); reading: the screenshot's messages and strings. The provider
+    gets free_schema, so the request body is the harness's; the reply is validated into Result.parsed (a ChatTurn,
+    du_doan limited to the scenario ids and CHUA_DU; anything else is retried, then LLMError). gen: llm.generate's
+    timeout, retries."""
+    ids = tuple(scen)
+    return llm.generate(chat_prompt(history, scen, account, asked, reading), schema=free_schema(list(ids)),
+                        output=_turn_class(ids), model=model or CHAT_MODEL, **gen)
