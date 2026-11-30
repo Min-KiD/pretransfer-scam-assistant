@@ -2,7 +2,7 @@
 taken from the chat model's guess, screenshots and the free confirmation question."""
 import pytest
 
-from core import chat, dialog, infer, llm, reader, session
+from core import chat, dialog, infer, llm, reader, session, settings
 from core.scenarios import Scenario
 
 
@@ -49,6 +49,8 @@ def stub(monkeypatch):
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "dien_bang", dien_bang)
     monkeypatch.setattr(dialog, "viet_ket_luan", viet_ket_luan)
+    for kind in ("chat", "reader", "dien_bang", "ket_luan"):  # one model each, whatever .env says
+        monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
     return box
 
 
@@ -105,7 +107,7 @@ def test_not_enough_and_a_broken_turn_both_end_in_chua_du(stub, monkeypatch):
     s = session.new_state("moi")
     assert session.start(s, SC, "x")["kind"] == "ket_luan" and s["conclusion"]["muc"] == "chua_du_can_cu"
     failed = [x for x in s["calls"] if x["kind"] == "chat" and not x["ok"]]
-    assert [x["failed"] for x in failed] == [[{"model": chat.CHAT_MODEL, "reason": "error"}]]
+    assert [x["failed"] for x in failed] == [[{"model": "stub-chat", "reason": "error"}]]
     assert s["conclusion"]["loi_mo_hinh"] == ["chat"]  # a failure, not a model decision
 
 

@@ -1,7 +1,8 @@
 """The app's runtime settings, read once from the environment or .env (core.llm.env_value; the environment wins).
 
-Per call kind: seconds per attempt and retries after the first attempt. Experiment scripts call core.llm directly and
-keep its defaults (600 s, 5 retries); only the app (core.session) uses these.
+Per call kind: the models tried in order (the fallback chain), seconds per attempt and retries after the first attempt.
+Experiment scripts call core.llm directly and keep its defaults (600 s, 5 retries); only the app (core.session) uses
+these.
 """
 from __future__ import annotations
 
@@ -18,6 +19,21 @@ READER_TIMEOUT = _number("READER_TIMEOUT", 30)  # one screenshot reading (core.r
 WRITER_TIMEOUT = _number("WRITER_TIMEOUT", 20)  # table fill (dialog.dien_bang) and conclusion wording (viet_ket_luan)
 APP_RETRIES = int(_number("APP_RETRIES", 1))  # every app call
 
+LOCAL_SKIP_SECONDS = _number("LOCAL_SKIP_SECONDS", 60)  # after a local: model fails, the app skips local: models
+
+
+def _chain(name: str, single: str) -> list[str]:
+    """A comma list (e.g. CHAT_MODELS=local:qwen3-4b-e13c,gemini-3.5-flash-lite,anthropic:claude-haiku-5-5), else
+    the one model of the single-model setting, else the default."""
+    v = env_value(name)
+    if v:
+        return [m.strip() for m in v.split(",") if m.strip()]
+    return [env_value(single) or "gemini-3.5-flash-lite"]
+
+
+WRITER_MODELS = _chain("WRITER_MODELS", "LLM_MODEL")
+MODELS = {"chat": _chain("CHAT_MODELS", "CHAT_MODEL"), "reader": _chain("READER_MODELS", "READER_MODEL"),
+          "dien_bang": WRITER_MODELS, "ket_luan": WRITER_MODELS}
 TIMEOUT = {"chat": CHAT_TIMEOUT, "reader": READER_TIMEOUT, "dien_bang": WRITER_TIMEOUT, "ket_luan": WRITER_TIMEOUT}
 
 

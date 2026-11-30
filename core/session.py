@@ -16,11 +16,12 @@ skips that message, and a failed wording falls back to TEMPLATE (the verdict is 
 """
 from __future__ import annotations
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from . import chat, dialog, llm, reader
+from . import chat, dialog, llm, reader, settings
 from .infer import GENERIC_CHECKS, Conclusion, choose_field, conclude, evidence, posterior
 from .lookup import ten_khop_tu_xung as name_match
 from .scenarios import Scenario
@@ -65,7 +66,30 @@ def is_current(state: dict) -> bool:
 
 
 def _models(kind: str) -> list[str]:
-    return [chat.CHAT_MODEL if kind == "chat" else reader.READER_MODEL if kind == "reader" else llm.DEFAULT_MODEL]
+    """The models a call of this kind tries, in order (settings.MODELS)."""
+    return list(settings.MODELS[kind])
+
+
+# After a local: model fails (not for an invalid reply: the server answered), every call skips local: models until
+# down_until (epoch seconds), so a dead GPU does not cost each turn a timeout; then they are tried again.
+LOCAL = {"down_until": 0.0}
+_local_lock = threading.Lock()
+
+
+def local_skipped_until() -> float | None:
+    """When local: models are tried again (epoch seconds), or None if they are not being skipped."""
+    until = LOCAL["down_until"]
+    return until if until > time.time() else None
+
+
+def _local_result(model: str, reason: str | None):
+    if not model.startswith("local:"):
+        return
+    with _local_lock:
+        if reason is None:
+            LOCAL["down_until"] = 0.0
+        elif reason != "invalid":
+            LOCAL["down_until"] = time.time() + settings.LOCAL_SKIP_SECONDS
 
 
 def _log_call(state, kind, r, failed, seconds):
@@ -75,16 +99,26 @@ def _log_call(state, kind, r, failed, seconds):
 
 
 def _call(state: dict, kind: str, fn, result_of=lambda v: v):
-    """One model call of this kind: fn(model, timeout=, retries=) for each of the kind's models in turn until one
-    answers. Logged in state["calls"]: the model that answered (result_of(value) is its llm.Result) and the ones that
-    failed before it, with the reason. Raises llm.LLMError when none answered (logged with ok False)."""
+    """One model call of this kind: fn(model, timeout=, retries=) for each model of the kind's chain in turn until one
+    answers. local: models are skipped while LOCAL is set (unless the chain has nothing else). Only the last model
+    tried gets the retries: before it, a failure moves on to the next model at once. Logged in state["calls"]: the
+    model that answered (result_of(value) is its llm.Result) and the ones that failed or were skipped before it, with
+    the reason. Raises llm.LLMError when none answered (logged with ok False)."""
     failed, t0 = [], time.perf_counter()
-    for m in _models(kind):
+    models = _models(kind)
+    if local_skipped_until() is not None and any(not m.startswith("local:") for m in models):
+        failed = [{"model": m, "reason": "skipped"} for m in models if m.startswith("local:")]
+        models = [m for m in models if not m.startswith("local:")]
+    for i, m in enumerate(models):
+        limits = call_args(kind) | ({"retries": 0} if i < len(models) - 1 else {})
         try:
-            v = fn(m, **call_args(kind))
+            v = fn(m, **limits)
         except Exception as e:  # LLMError, or an unexpected error in one provider's path: the next model
-            failed.append({"model": m, "reason": getattr(e, "reason", None) or f"error {type(e).__name__}"})
+            reason = getattr(e, "reason", None) or f"error {type(e).__name__}"
+            failed.append({"model": m, "reason": reason})
+            _local_result(m, reason)
             continue
+        _local_result(m, None)
         _log_call(state, kind, result_of(v), failed, time.perf_counter() - t0)
         return v
     state["calls"].append({"kind": kind, "ok": False, "failed": failed, "seconds": round(time.perf_counter() - t0, 3)})

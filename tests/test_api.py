@@ -4,7 +4,7 @@ import importlib
 import pytest
 from fastapi.testclient import TestClient
 
-from core import chat, dialog, llm
+from core import chat, dialog, llm, settings
 
 
 def fake(text="", output=None):
@@ -35,6 +35,8 @@ def client(tmp_path, monkeypatch):
                         lambda text, f, h, **k: (dialog.clean_fills(SHIP if "shipper" in text else []), fake(), 0))
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
+    for kind in ("chat", "reader", "dien_bang", "ket_luan"):  # one model each, whatever .env says
+        monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
     import app.db
     import app.main
     importlib.reload(app.db)
@@ -157,4 +159,4 @@ def test_start_logs_the_model_names_only(client, caplog, monkeypatch):
         with TestClient(app.main.app):
             pass
     lines = [r.getMessage() for r in caplog.records if "models" in r.getMessage()]
-    assert len(lines) == 1 and chat.CHAT_MODEL in lines[0] and "secret-key-value" not in caplog.text
+    assert len(lines) == 1 and "chat stub-chat;" in lines[0] and "secret-key-value" not in caplog.text
