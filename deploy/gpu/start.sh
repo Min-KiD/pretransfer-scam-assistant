@@ -12,17 +12,11 @@
 # (restart with back-off 2 s doubling to 60 s; one log file each in STATE_DIR/logs, cut at 50 MB). It exits non-zero
 # only when the GPU itself is unusable (nvidia-smi fails 3 times in a row, 30 s apart).
 set -euo pipefail
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
-GPU_ENV=${GPU_ENV:-$REPO/deploy/gpu/gpu.env}
-if [[ -f $GPU_ENV ]]; then set -a; . "$GPU_ENV"; set +a; fi
-
-if [[ -z ${STATE_DIR:-} ]]; then
-  if [[ -d /workspace && -w /workspace ]]; then STATE_DIR=/workspace/pretransfer-gpu; else STATE_DIR=$REPO/.cache/gpu; fi
-fi
+. "$(dirname "$0")/env.sh"
 BASE_MODEL=${BASE_MODEL:-Qwen/Qwen3-4B-Instruct-2507}
 SERVED_NAME=${SERVED_NAME:-qwen3-4b-e13c}  # the app's CHAT_MODELS entry is local:$SERVED_NAME
 VLLM_VERSION=${VLLM_VERSION:-0.34.0}
-GPU_UTIL=${GPU_UTIL:-0.70}                 # 0.70 of 24 GB leaves about 5 GB for OCR
+GPU_UTIL=${GPU_UTIL:-0.70}                 # leaves about 7 GB of 24 GB (4.8 GB of 16 GB) for OCR
 MAX_MODEL_LEN=${MAX_MODEL_LEN:-16384}
 MAX_NUM_SEQS=${MAX_NUM_SEQS:-8}
 VLLM_PORT=${VLLM_PORT:-8000}
@@ -46,8 +40,13 @@ flock -n 9 || { echo "already running (pid $(cat "$RUN/start.pid" 2>/dev/null));
 echo $$ >"$RUN/start.pid"
 export HF_HOME=${HF_HOME:-$STATE_DIR/hf} PADDLE_PDX_CACHE_HOME=${PADDLE_PDX_CACHE_HOME:-$STATE_DIR/paddlex} \
   UV_CACHE_DIR=$STATE_DIR/uv-cache UV_PYTHON_INSTALL_DIR=$STATE_DIR/python PATH=$STATE_DIR/bin:$PATH \
+  UV_HTTP_TIMEOUT=${UV_HTTP_TIMEOUT:-300} HF_HUB_DISABLE_PROGRESS_BARS=1 \
   VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 TOKENIZERS_PARALLELISM=false PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-  BASE_MODEL ADAPTER_REPO ADAPTER_REVISION=${ADAPTER_REVISION:-} HF_TOKEN
+  VLLM_HTTP_TIMEOUT_KEEP_ALIVE=30
+# VLLM_HTTP_TIMEOUT_KEEP_ALIVE: vLLM closes an idle connection after 5 s by default, the app's client drops one after
+# 5 s too; through the tunnel the client then reuses a connection the server has just closed ("Server disconnected",
+# a fallback and 60 s without the local model). The server must keep it longer than the client.
+export BASE_MODEL ADAPTER_REPO ADAPTER_REVISION=${ADAPTER_REVISION:-} HF_TOKEN
 say() { echo "$(date '+%F %T') $*"; }
 
 # ---------------------------------------------------------------- the GPU
@@ -62,29 +61,35 @@ if [[ -n "$(nvidia-smi --query-compute-apps=pid --format=csv,noheader)" ]]; then
 fi
 
 # ---------------------------------------------------------------- tools, then the two environments
-if ! command -v ssh >/dev/null || ! command -v curl >/dev/null; then
-  [[ $(id -u) == 0 ]] || { say "need ssh and curl (apt-get install openssh-client curl as root)"; exit 2; }
-  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client curl ca-certificates >/dev/null
+# gcc: Triton compiles a small C stub against the venv's Python headers when vLLM starts.
+if ! command -v ssh >/dev/null || ! command -v curl >/dev/null || ! command -v gcc >/dev/null; then
+  [[ $(id -u) == 0 ]] || { say "need ssh, curl and gcc (apt-get install openssh-client curl gcc libc6-dev as root)"; exit 2; }
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-client curl ca-certificates gcc \
+    libc6-dev >/dev/null
 fi
 if ! command -v uv >/dev/null; then
   say "installing uv"
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$STATE_DIR/bin" UV_NO_MODIFY_PATH=1 sh >/dev/null
 fi
 
+# Both venvs on uv's own Python 3.12 build: it ships the headers Triton compiles against (a system Python often has
+# none without python3-dev). A marker that does not match means a fresh venv.
 VENV=$STATE_DIR/venv-vllm VPY=$STATE_DIR/venv-vllm/bin/python
-want="vllm==$VLLM_VERSION"
+want="vllm==$VLLM_VERSION managed-python-3.12"
 if [[ "$(cat "$VENV/.installed" 2>/dev/null)" != "$want" ]]; then
-  say "installing $want into $VENV"
-  uv venv -q --allow-existing -p 3.12 "$VENV"
-  uv pip install -q -p "$VPY" "$want"
+  say "installing vllm==$VLLM_VERSION into $VENV"
+  rm -rf "$VENV"
+  uv venv -q --python-preference only-managed -p 3.12 "$VENV"
+  uv pip install -q -p "$VPY" "vllm==$VLLM_VERSION"
   echo "$want" >"$VENV/.installed"
 fi
 OVENV=$STATE_DIR/venv-ocr OPY=$STATE_DIR/venv-ocr/bin/python
 if [[ $OCR == on ]]; then
-  want=$(sha256sum "$REPO/requirements-ocr.txt" | cut -d' ' -f1)
+  want="$(sha256sum "$REPO/requirements-ocr.txt" | cut -d' ' -f1) managed-python-3.12"
   if [[ "$(cat "$OVENV/.installed" 2>/dev/null)" != "$want" ]]; then
     say "installing the OCR packages (requirements-ocr.txt) into $OVENV"
-    uv venv -q --allow-existing -p 3.12 "$OVENV"
+    rm -rf "$OVENV"
+    uv venv -q --python-preference only-managed -p 3.12 "$OVENV"
     echo "PyYAML==6.0.3" >"$STATE_DIR/ocr-override.txt"  # see requirements-ocr.txt
     uv pip install -q -p "$OPY" -r "$REPO/requirements-ocr.txt" --override "$STATE_DIR/ocr-override.txt" \
       --extra-index-url https://download.pytorch.org/whl/cu130 --index-strategy unsafe-best-match

@@ -18,6 +18,7 @@ PermitTunnel no
 PermitTTY no
 PermitUserRC no
 ForceCommand /sbin/nologin
-# A dead GPU box's connection is dropped within 45 s, so a new pod can bind the two ports again
+# A dead GPU box's connection is dropped after about a minute (the 4th unanswered check; 77 s for a frozen box in the
+# rehearsal), so a new pod can bind the two ports again
 ClientAliveInterval 15
 ClientAliveCountMax 3
