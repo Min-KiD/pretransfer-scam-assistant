@@ -12,18 +12,21 @@ R2 repair: for a number R1 flags, when the OCR text holds exactly one digit run 
 difference at most 2) and that run has at least MIN_REPAIR digits, the run replaces it and nothing is flagged.
 Otherwise the number stays, flagged. (E14: both the group rule of R1 and MIN_REPAIR were chosen after reading the
 E14 data, see the report.)
-The OCR call runs while the VLM reads the image; past TIMEOUT seconds from the start, or on any error, the reading
-is returned unchanged and one line is logged.
+The OCR call runs while the VLM reads the image. Once the VLM readings are done, apply() waits at most GRACE more
+seconds for it (the VLM alone takes about 2.3 s, so a slower OCR reply costs the user nothing until then). Past
+GRACE, or on any error, the reading is returned unchanged and one line is logged. POST_TIMEOUT is a hard cap on the
+HTTP call itself so a hung service cannot hold a pool thread. (E14: changed after the Part 3 latency measurement,
+which ran with a 2 s deadline from the start of the call.)
 """
 from __future__ import annotations
 
 import logging
 import os
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor
 
-TIMEOUT = 2.0
+GRACE = 1.0
+POST_TIMEOUT = 15.0
 TYPES = ("account", "phone")
 MAX_EDITS = 2
 MIN_REPAIR = 8
@@ -107,7 +110,7 @@ def check(strings: dict, lines: list[str]) -> tuple[dict, list[str], list[dict]]
 
 def _post(url: str, image: bytes) -> list[str]:
     import httpx
-    r = httpx.post(url.rstrip("/") + "/ocr", content=image, timeout=TIMEOUT)
+    r = httpx.post(url.rstrip("/") + "/ocr", content=image, timeout=POST_TIMEOUT)
     r.raise_for_status()
     return [x["text"] for x in r.json()["lines"]]
 
@@ -117,15 +120,16 @@ def start(image: bytes):
     url = os.environ.get("OCR_URL", "").strip()
     if not url:
         return None
-    return time.monotonic() + TIMEOUT, _pool.submit(_post, url, image)
+    return _pool.submit(_post, url, image)
 
 
 def apply(job, strings: dict, unsure: list[str]) -> tuple[dict, list[str]]:
-    """Wait for the OCR lines until the deadline, then R1 and R2. Timeout or error: inputs back unchanged."""
-    deadline, fut = job
+    """Called once the VLM readings are done: wait at most GRACE seconds more for the OCR lines, then R1 and R2.
+    Timeout or error: inputs back unchanged."""
     try:
-        lines = fut.result(timeout=max(0.0, deadline - time.monotonic()))
+        lines = job.result(timeout=GRACE)
     except Exception as e:  # timeout, connection refused, bad reply: the reading stands as the VLM gave it
+        job.cancel()  # still queued behind slow calls: drop it (a running call ends by POST_TIMEOUT)
         log.warning("ocr_check skipped: %s %s", type(e).__name__, str(e)[:200])
         return strings, unsure
     out, bad, _ = check(strings, lines)

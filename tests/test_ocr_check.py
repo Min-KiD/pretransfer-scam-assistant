@@ -68,7 +68,13 @@ def reading(account):
 
 @pytest.fixture
 def reader(monkeypatch):
-    monkeypatch.setattr(vision, "READERS", [lambda img, model=None: reading(["26191818301"])])
+    """The VLM reader stubbed; reader.vlm_seconds sets how long it takes."""
+    def read(img, model=None):
+        time.sleep(read.vlm_seconds)
+        return reading(["26191818301"])
+    read.vlm_seconds = 0.0
+    monkeypatch.setattr(vision, "READERS", [read])
+    return read
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -127,11 +133,21 @@ def test_service_down_gives_the_reading_unchanged(reader, monkeypatch, caplog):
     assert "ocr_check skipped" in caplog.text
 
 
-def test_service_slow_gives_the_reading_unchanged_within_the_timeout(reader, service, monkeypatch, caplog):
-    monkeypatch.setattr(ocr_check, "TIMEOUT", 0.3)
-    monkeypatch.setenv("OCR_URL", service(delay=1.0))
+def test_service_slow_gives_the_reading_unchanged_after_vlm_plus_grace(reader, service, monkeypatch, caplog):
+    monkeypatch.setattr(ocr_check, "GRACE", 0.3)
+    reader.vlm_seconds = 0.5
+    monkeypatch.setenv("OCR_URL", service(delay=2.0))
     t0 = time.perf_counter()
     _, strings, unsure, _ = vision.read_image(b"img")
-    assert time.perf_counter() - t0 < 0.8
+    assert 0.5 + 0.3 <= time.perf_counter() - t0 < 0.5 + 0.3 + 0.4
     assert strings["account"] == ["26191818301"] and unsure == []
     assert "ocr_check skipped" in caplog.text
+
+
+def test_ocr_reply_after_2s_is_used_when_the_vlm_is_still_reading(reader, service, monkeypatch):
+    reader.vlm_seconds = 3.0  # default GRACE; the OCR replies 2.5 s after the image is sent, before the VLM is done
+    monkeypatch.setenv("OCR_URL", service(delay=2.5))
+    t0 = time.perf_counter()
+    _, strings, unsure, _ = vision.read_image(b"img")
+    assert time.perf_counter() - t0 < 3.0 + 0.3  # no wait past the VLM
+    assert strings["account"] == ["261918183031"] and unsure == []

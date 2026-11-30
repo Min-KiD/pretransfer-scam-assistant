@@ -724,8 +724,9 @@ def part3() -> list[str]:
          "`scripts/e14_ocr_serve.sh`); `core/ocr_check.py` is the client with R1 and R2; the hook in "
          "`core/vision.py::read_image` is three lines plus the import. Measured from the laptop through an ssh tunnel "
          "on the office LAN, so client times include the image upload over the tunnel. The `read_image` runs below "
-         "used the brief rules (the code at measurement time); the rules do not change the timing (see the last "
-         "point of this part).\n",
+         "used the brief rules and the first wait rule (the code at measurement time: OCR reply due 2 s after the "
+         "call started); the number rules do not change the timing (see the last point of this part), the wait rule "
+         "changed afterwards (see below the latency table).\n",
          f"- Cold start (process start to ready, model load plus one warm-up read): {h0['cold_start_s']} s.",
          f"- GPU memory of the OCR process (nvidia-smi): {h0.get('gpu_mib_process')} MiB idle after the warm-up read; "
          f"{h1.get('gpu_mib_process')} MiB after the 56 `web` images (torch reserved {h1.get('gpu_mib_reserved')} "
@@ -758,6 +759,15 @@ def part3() -> list[str]:
              f"by {q(sec['on'], .9) - q(sec['off'], .9):+.2f} s (rule 3: at most +0.5 s). The VLM call's own time "
              "varies from read to read, so the two columns differ by Gemini's noise as well. OCR calls skipped "
              f"(timeout or error): {sum(r['ocr_skipped'] for r in rows)}; failed reads: {len(rows) - len(ok)}.\n")
+    vlm_min = min(r["api_seconds"] for r in ok if r["mode"] == "on")
+    L.append("**Wait rule changed after this measurement.** The numbers above were taken with the first rule: the OCR "
+             "reply was due 2 s after the call started. Now `apply()` waits for it until the VLM readings are done "
+             f"and then at most GRACE = {ocr_check.GRACE:.1f} s more; httpx has its own hard cap of "
+             f"{ocr_check.POST_TIMEOUT:.0f} s so a hung service cannot hold a thread. On these 56 images no reply "
+             f"missed the 2 s deadline and the fastest VLM read took {vlm_min:.2f} s, so under the new rule every "
+             "call would have ended at the same moment (the OCR reply) and the latency rows stand; with the app far "
+             "from the GPU, large images whose reply takes over 2 s are now still used while the VLM reads. Not "
+             "remeasured (no new API calls).\n")
     changed = [i for i in both if by["on"][i]["strings"] != by["off"][i]["strings"]
                or by["on"][i]["unsure"] != by["off"][i]["unsure"]]
     flagged = [i for i in both if any(u in ("chuoi:account", "chuoi:phone") for u in by["on"][i]["unsure"])]
