@@ -33,6 +33,7 @@
       <label class="file">Gửi ảnh <input id="img" type="file" accept="image/*"></label>
       <button>Gửi</button>
     </form>
+    <p id="goi_y_anh" class="muted">Bạn có thể gửi ảnh chụp đoạn chat với người nhận: chụp phần có lời đề nghị chuyển tiền, số tài khoản, số điện thoại hoặc đường link.</p>
     <div id="end" class="hidden">
       <button data-nut="dung_lai">Dừng lại</button>
       <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
@@ -146,6 +147,11 @@ function showInternals(t) {
   }
   $("why_body").innerHTML = extra + (dist ? `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>` : "");
 }
+const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";
+function warnText(c) {  // the receiver's label in one sentence
+  return c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
+    : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.") : "";
+}
 $("btn_check").onclick = async () => {
   $("chat").classList.add("hidden");
   $("end").classList.add("hidden");
@@ -154,26 +160,45 @@ $("btn_check").onclick = async () => {
   let c;
   try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
   catch (e) { $("check_result").textContent = e.message; return; }
+  showReceiver(c, c.khong_nhac);
+};
+function showReceiver(c, quiet) {
   const who = c.chu_tk ? `${c.chu_tk} - ${c.ngan_hang}` : "chưa có thông tin chủ tài khoản";
   const box = $("check_result");
   if (c.tro_chuyen === "khong") {
     box.innerHTML = `<p>${who}. Người nhận quen. <button>Chuyển</button></p>`;
     return;
   }
-  if (c.tro_chuyen === "moi_kiem_tra") {
-    box.innerHTML = `<p>${who}.</p><p class="invite">${c.loi_moi} <button id="yes">Kiểm tra</button> <button id="skip">Bỏ qua, chuyển</button></p>`;
-    $("yes").onclick = () => begin(c);
-    $("skip").onclick = () => box.innerHTML = "<p>Đã chuyển (mẫu).</p>";
+  if (quiet) {  // "Không nhắc lại" holds for this customer: one quiet line, no invitation, no chat
+    box.innerHTML = `<p class="muted">${who}. ${warnText(c) || "Người nhận mới."} Bạn đã chọn không nhắc lại với tài
+      khoản này. <a href="#" id="again">Kiểm tra lại</a> <button id="skip">Chuyển</button></p>`;
+    $("again").onclick = (e) => { e.preventDefault(); showReceiver(c, false); };
+    $("skip").onclick = () => skipCheck(c, false);
     return;
   }
-  box.innerHTML = `<p>${who}.</p>`;
-  begin(c);
-};
+  const opt = c.co_the_khong_nhac
+    ? ` <label class="inline"><input type="checkbox" id="no_remind"> Không nhắc lại với tài khoản này</label>` : "";
+  if (c.tro_chuyen === "moi_kiem_tra") {
+    box.innerHTML = `<p>${who}.</p><p class="invite">${c.loi_moi} <button id="yes">Kiểm tra</button> <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
+    $("yes").onclick = () => begin(c);
+  } else {  // yellow or red: the chat opens as before, with a way past it
+    box.innerHTML = `<p>${who}. <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
+    begin(c);
+  }
+  $("skip").onclick = () => {
+    if (c.canh_bao === "do" && !confirm(RED_SKIP)) return;
+    skipCheck(c, !!($("no_remind") && $("no_remind").checked));
+  };
+}
+async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is recorded for staff
+  try { await api("/transfer/skip", {so_tk: c.so_tk, so_tien: +$("so_tien").value, khong_nhac: noRemind}); }
+  catch (e) { $("check_result").textContent = e.message; return; }
+  $("chat").classList.add("hidden");
+  $("check_result").innerHTML = "<p>Đã chuyển (mẫu).</p>";
+}
 async function begin(c) {
   $("warn").className = c.canh_bao ? "warn " + c.canh_bao : "";
-  $("warn").textContent = c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
-    : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.")
-      : "";
+  $("warn").textContent = warnText(c);
   $("chat").classList.remove("hidden");
   $("log").innerHTML = "";
   try {

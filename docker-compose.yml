@@ -24,7 +24,11 @@ services:
     build: .
     image: pretransfer-app
     env_file: ${APP_ENV_FILE:-.env}
-    environment: *app-env
+    environment:
+      <<: *app-env
+      # Login (app/auth.py): compose stops here when one is missing, rather than an app that keeps refusing to start
+      DEMO_PASSWORD: ${DEMO_PASSWORD:?set DEMO_PASSWORD in .env, the one password of the test accounts}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env, e.g. openssl rand -hex 32}
     volumes: [appdata:/data]
     restart: always
     logging: *logging

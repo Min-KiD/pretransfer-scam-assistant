@@ -523,3 +523,95 @@ def test_old_database_gets_the_khach_columns(tmp_path):
     db.add_report("t", "2", "giong_binh_thuong", "x", "dung_lai", [], [], {})
     assert db.session("t")["khach"] == "user3" and db.reports()[1]["khach"] == "user3"
     assert appdb.DB(path).session("t")["khach"] == "user3"  # opening it again changes nothing
+
+
+# ---------------------------------------------------------------- reset, skips, "do not remind", hint (U1)
+NEW, NEW2, YELLOW, RED, KNOWN = "000123450004", "000123450006", "000123450007", "000123450010", "000123450001"
+
+
+def check(c, so_tk):
+    return c.post("/transfer/check", json={"so_tk": so_tk, "so_tien": 30000}).json()
+
+
+def skip(c, so_tk, so_tien=30000, khong_nhac=False):
+    return c.post("/transfer/skip", json={"so_tk": so_tk, "so_tien": so_tien, "khong_nhac": khong_nhac})
+
+
+def test_reset_restores_the_seed_and_an_open_session_still_finishes(client):
+    import app.main
+    from app import seed
+    db = app.main.db
+    n = seed.seed(db)
+    labels = {a["so_tk"]: a["nhan"] for a in db.accounts()}
+    u1, u2 = logged_in(client.app, "user1"), logged_in(client.app, "user2")
+    sid = u1.post("/sessions", json={"so_tk": NEW, "so_tien": 30000}).json()["session_id"]  # open during the reset
+    shipper_report(client)  # a visitor's report turns NEW yellow
+    client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "duyet"})
+    assert skip(u2, NEW2, khong_nhac=True).status_code == 200 and check(u2, NEW2)["khong_nhac"]
+    assert client.get("/staff/skips").json()
+    r = client.post("/staff/reset")
+    assert r.status_code == 200 and r.json()["bao_cao_mau"] == n
+    assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels and len(db.reports()) == n
+    assert client.get("/staff/skips").json() == [] and not check(u2, NEW2)["khong_nhac"]
+    t = u1.post(f"/sessions/{sid}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"})
+    assert t.status_code == 200 and t.json()["done"]
+    d = u1.post(f"/sessions/{sid}/decision", json={"nut": "dung_lai"})
+    assert d.status_code == 200 and client.get(f"/staff/reports/{d.json()['report_id']}").json()["khach"] == "user1"
+
+
+def test_skips_are_recorded_and_shown_to_staff_red_first(client):
+    import app.main
+    db = app.main.db
+    u1, u2, u3 = (logged_in(client.app, u) for u in ("user1", "user2", "user3"))
+    labels = {a["so_tk"]: a["nhan"] for a in db.accounts()}
+    assert skip(u1, NEW, 30000).status_code == 200
+    assert skip(u2, YELLOW, 50000).status_code == 200 and skip(u1, YELLOW, 60000).status_code == 200
+    assert skip(u1, KNOWN).status_code == 400  # a known receiver has no check to skip
+    assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels  # a skip never changes a label
+    view = client.get("/staff/skips").json()
+    assert [a["so_tk"] for a in view] == [YELLOW, NEW] and not any(a["co_luot_do"] for a in view)
+    assert view[0]["so_luot"] == 2 and {(x["khach"], x["nhan"], x["so_tien"]) for x in view[0]["luot"]} == {
+        ("user2", "dang_bi_bao_cao", 50000), ("user1", "dang_bi_bao_cao", 60000)}
+    client.post(f"/staff/accounts/{NEW}/label", json={"hanh_dong": "duyet"})  # NEW turns red: a later skip is marked
+    assert skip(u3, NEW, 70000).status_code == 200 and skip(u3, RED, 80000).status_code == 200
+    view = client.get("/staff/skips").json()
+    assert [(a["so_tk"], a["co_luot_do"]) for a in view[:2]] in ([(NEW, True), (RED, True)], [(RED, True), (NEW, True)])
+    new = next(a for a in view if a["so_tk"] == NEW)
+    assert [x["nhan"] for x in new["luot"]] == ["da_xac_nhan", "moi"]  # newest first, each with its label then
+    assert new["nhan"] == "da_xac_nhan" and new["chu_tk"] == "LE MINH TUAN"
+
+
+def test_do_not_remind_is_per_customer_never_for_red_and_ends_when_the_label_worsens(client):
+    u1, u2 = logged_in(client.app, "user1"), logged_in(client.app, "user2")
+    c = check(u1, NEW)
+    assert c["co_the_khong_nhac"] and not c["khong_nhac"]
+    assert check(u1, YELLOW)["co_the_khong_nhac"] and not check(u1, RED)["co_the_khong_nhac"]
+    assert not check(u1, KNOWN)["co_the_khong_nhac"]
+    skip(u1, NEW, khong_nhac=True)
+    skip(u1, YELLOW, khong_nhac=True)
+    skip(u1, RED, khong_nhac=True)  # not offered for red: no mark
+    assert check(u1, NEW)["khong_nhac"] and check(u1, YELLOW)["khong_nhac"] and not check(u1, RED)["khong_nhac"]
+    assert not check(u2, NEW)["khong_nhac"]  # per customer
+    shipper_report(u2)  # NEW: new -> yellow, worse than when user1 ticked
+    assert check(u1, NEW)["canh_bao"] == "vang" and not check(u1, NEW)["khong_nhac"]
+    client.post(f"/staff/accounts/{NEW}/label", json={"hanh_dong": "go"})  # back to new: the mark stays ended
+    assert not check(u1, NEW)["khong_nhac"]
+    client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "duyet"})  # yellow -> red
+    assert not check(u1, YELLOW)["khong_nhac"]
+    client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "go"})
+    assert not check(u1, YELLOW)["khong_nhac"]
+
+
+def test_screenshot_hint_is_page_text_only(client, monkeypatch):
+    import re
+    hint = re.search(r'id="goi_y_anh"[^>]*>([^<]+)<', client.get("/web/index.html").text).group(1).strip()
+    assert "ảnh chụp" in hint
+    histories = []
+    monkeypatch.setattr(chat, "ask_next", lambda h, *a, **k: histories.append([dict(m) for m in h]) or ask_next(h, *a, **k))
+    u = logged_in(client.app, "user1")
+    s = u.post("/sessions", json={"so_tk": NEW, "so_tien": 30000}).json()
+    assert s["text"] == chat.OPENING_QUESTION
+    u.post(f"/sessions/{s['session_id']}/messages", data={"text": "người bán hàng nhắn"})
+    # the opening question is not in the model's history (core/session.py::start): the first call reads the answer alone
+    assert histories[0] == [{"role": "user", "text": "người bán hàng nhắn"}]
+    assert not [m for h in histories for m in h if hint in m["text"]]

@@ -8,7 +8,7 @@
 </head>
 <body>
 <header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button>
-  <a href="/logout">Đăng xuất</a></header>
+  <button id="reset">Khôi phục dữ liệu mẫu</button> <a href="/logout">Đăng xuất</a></header>
 <main>
   <section class="card">
     <h2>Hàng chờ báo cáo</h2>
@@ -16,6 +16,12 @@
       tham khảo (Jev) từ cao xuống, báo cáo chưa có điểm xếp sau, cũ trước. Điểm chỉ để chọn báo cáo đọc trước, không
       thay kết luận.</p>
     <div id="queue"></div>
+  </section>
+  <section class="card">
+    <h2>Chuyển không kiểm tra</h2>
+    <p class="muted">Khách bấm "Bỏ qua, chuyển" (hoặc chuyển khi đã chọn không nhắc lại). Lượt bỏ qua không đổi nhãn tài
+      khoản. Tài khoản có lượt chuyển khi đã bị xác nhận lừa đảo đứng đầu: khách đó có thể là nạn nhân.</p>
+    <div id="skips"></div>
   </section>
   <section class="card">
     <h2>Cụm báo cáo</h2>
@@ -103,8 +109,25 @@ async function openReport(id) {
       `<tr><td>${esc(names[s] || s)}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("")}</table>
     <h3>Hội thoại</h3>${n.hoi_thoai.map(m => `<div class="bubble ${m.role}">${esc(m.text)}${m.co_anh ? " [ảnh]" : ""}</div>`).join("")}`;
 }
-$("reload").onclick = load;
+async function loadSkips() {
+  const s = await call("/staff/skips");
+  const time = (t) => new Date(t * 1000).toLocaleString("vi-VN");
+  $("skips").innerHTML = s.length ? s.map(a => `
+    <div class="cluster">
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>:
+        ${a.so_luot} lượt chuyển không kiểm tra${a.co_luot_do ? ' <span class="warn do">có lượt chuyển khi đã xác nhận lừa đảo: khách có thể là nạn nhân</span>' : ""}</p>
+      <ul>${a.luot.map(x => `<li><small>${esc(x.khach)}, ${x.so_tien.toLocaleString("vi-VN")}đ, ${time(x.tao_luc)}, nhãn lúc đó: ${x.nhan}</small></li>`).join("")}</ul>
+    </div>`).join("") : "<p class='muted'>Chưa có lượt nào.</p>";
+}
+$("reload").onclick = () => { load(); loadSkips(); };
+$("reset").onclick = async () => {
+  if (!confirm("Khôi phục dữ liệu mẫu? Nhãn tài khoản, báo cáo, lượt bỏ qua và lựa chọn \"không nhắc lại\" của mọi khách sẽ về như ban đầu.")) return;
+  const r = await call("/staff/reset", {});
+  alert(`Đã khôi phục: ${r.bao_cao_mau} báo cáo mẫu.`);
+  load(); loadSkips();
+};
 load();
+loadSkips();
 </script>
 </body>
 </html>

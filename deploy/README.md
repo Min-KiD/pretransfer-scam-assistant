@@ -140,14 +140,22 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 | Jev on or off | `JEV=on` or `JEV=` in `.env`, then `docker compose up -d` |
 | OCR cross-check off | a line `OCR_URL=` (empty) in `.env`, then `docker compose up -d`; on the GPU box `OCR=off` in `gpu.env` and restart `start.sh` frees its GPU memory |
 | new code | `git pull && docker compose up -d --build` |
-| demo reset | `docker compose exec app python -m app.seed --reset` |
+| demo reset | staff page, "Khôi phục dữ liệu mẫu" (keeps sessions, so open chats finish); or, deleting every session too, `docker compose exec app python -m app.seed --reset` |
+| change the password | new `DEMO_PASSWORD` in `.env`, then `docker compose up -d` (logged-in visitors stay logged in until `SESSION_SECRET` changes too) |
 | restore a backup | `docker compose stop app watcher`, copy the file over `/data/app.sqlite` (below), `docker compose start app watcher` |
+
+**Logins.** Customers `user1`, `user2`, `user3` use the transfer page, staff `admin` the staff page (a customer gets
+403 there), all with `DEMO_PASSWORD`; the login page lists the names, never the password. Logins last 14 days; 10
+wrong passwords from one IP block that IP for 10 minutes (in memory: a restart forgets it). `/healthz` needs no login.
 
 **Demo data and what visitors change.** The app's first start adds the demo accounts (the page's "Tài khoản thử" list)
 and five demo reports for the staff pages. Visitors share one database: a session that ends "giống chiêu lừa" makes
 its report and turns that account to "đang bị báo cáo" (yellow) for every later visitor; reports that share a phone
-number or link put the related accounts on the staff graph. `python -m app.seed --reset` deletes every visitor's
-sessions, messages, reports, graph alerts and account labels and puts the demo data back.
+number or link put the related accounts on the staff graph. A "Bỏ qua, chuyển" is listed on the staff page under
+"Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the
+account looks worse. The staff page's "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips and
+"do not remind" marks of the seed; `python -m app.seed --reset` does the same and also deletes every session and
+message.
 
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and

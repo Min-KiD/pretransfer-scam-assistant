@@ -2,8 +2,11 @@
 staff pages are not empty.
 
     python -m app.seed            # adds what is missing (demo reports by session id demo-N); safe to run again
-    python -m app.seed --reset    # deletes every session, message, report, graph alert and account label (visitors'
-                                  # too), then adds the demo accounts and reports again
+    python -m app.seed --reset    # deletes every session, message, report, graph alert, account label, skip and
+                                  # "do not remind" mark (visitors' too), then adds the demo accounts and reports again
+
+The staff page's "Khôi phục dữ liệu mẫu" (POST /staff/reset) is the same reset but keeps sessions and messages, so a
+chat open during the reset still finishes.
 
 The reports (app/demo_reports.json, made by experiments/D2/make_demo_reports.py) are real sessions of the app with
 stories written for the demo, saved with the customer's button. Each sits on a demo account that already carries the
@@ -23,17 +26,20 @@ from e7.service import promote_related_accounts
 from .db import DB
 
 DEMO_FILE = Path(__file__).with_name("demo_reports.json")
-TABLES = ("sessions", "messages", "reports", "graph_alerts", "account_labels")
+DEMO_TABLES = ("reports", "graph_alerts", "account_labels", "skips", "no_remind")  # what a reset puts back
+SESSION_TABLES = ("sessions", "messages")
 
 
-def seed(db: DB, reset: bool = False) -> int:
-    """Returns how many demo reports were added."""
+def seed(db: DB, reset: bool = False, keep_sessions: bool = False) -> int:
+    """Returns how many demo reports were added. reset: empty DEMO_TABLES first, and SESSION_TABLES unless
+    keep_sessions."""
     now = time.time()
     with db.lock, db.conn:
         if reset:
-            for t in TABLES:
+            tables = DEMO_TABLES + (() if keep_sessions else SESSION_TABLES)
+            for t in tables:
                 db.conn.execute(f"DELETE FROM {t}")
-            db.conn.execute("DELETE FROM sqlite_sequence")
+            db.conn.execute(f"DELETE FROM sqlite_sequence WHERE name IN ({','.join('?' * len(tables))})", tables)
         db.conn.executemany("INSERT OR IGNORE INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
                             [(*a, now) for a in SEED_ACCOUNTS])
     have = {r["session_id"] for r in db.report_clues()}
