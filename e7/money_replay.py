@@ -2,7 +2,8 @@
 
 Offline replay of the money-flow rule (e7/money.py) next to M4. Needs e7-synth-v2 data.
 
-    python -m e7.money_replay [--src DIR] [--transfers DIR] [--out DIR] [preset ...]   (defaults: main() below)
+    python -m e7.money_replay [--src DIR] [--transfers DIR] [--out DIR] [preset ...]
+    (defaults: data/E7 and data/E7T in, data/U3/replay.jsonl out, presets base s2_high_heterophily holdout_mixed)
 
 Sessions are the saved reports, in time order, with labels, clues and transfers as they stood at that moment. The
 label and clue part is the replay of e7/onestep_replay.py (same causality: staff labels of day k apply from day k+1,
@@ -227,7 +228,7 @@ def main() -> None:
     ap.add_argument("presets", nargs="*", default=list(PRESETS))
     ap.add_argument("--src", type=Path, default=DEFAULT_SRC)
     ap.add_argument("--transfers", type=Path, default=DEFAULT_TRANSFERS)
-    ap.add_argument("--out", type=Path, default=ROOT / "experiments" / "U3")
+    ap.add_argument("--out", type=Path, default=ROOT / "data" / "U3")
     args = ap.parse_args()
     res = [run_preset(args.src / p, args.transfers / p / "transfers.jsonl", ONE_STEP.threshold) for p in args.presets]
     picks = [r["T_pick"] for r in res if r["T_pick"] is not None]

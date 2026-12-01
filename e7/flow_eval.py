@@ -16,7 +16,7 @@ Evaluates the actual operational loop on Days 71-90 customer sessions:
    - Replays Days 56-90 ordering the waiting yellow queue via each method (`queue_default`,
      `queue_g1b_ppr`, `queue_g3_tabular`, `queue_g3_hybrid_cs`, `queue_g4_louvain_wl`,
      `queue_hybrid_ring_first`), with the PPR thresholds fixed from part 1,
-     using deterministic `staff_outcome` so each account meets the same staff error regardless
+     using the deterministic `_staff_outcome` below so each account meets the same staff error regardless
      of queue order, then scores Days 71-90 customer sessions.
 
 The shipped rule is not one of these policies: `e7/one_step.py` says how it relates to the red-only PPR here, and
@@ -24,6 +24,7 @@ The shipped rule is not one of these policies: `e7/one_step.py` says how it rela
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from typing import Any
 
@@ -36,7 +37,6 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from core.scenarios import load as load_scenarios
-from e7.gen_graph import staff_outcome
 from e7.graph_engine import (
     BipartiteGraph,
     GraphRiskConfig,
@@ -53,6 +53,46 @@ from e7.models import (
     cluster_structural_features,
     wl_subtree_feature_dict,
 )
+
+
+def _staff_outcome(
+    account: dict[str, Any],
+    day: int,
+    preset: dict[str, Any],
+    seed: int,
+    n_prior_reviews: int = 0,
+    observed_correct_override: int | None = None,
+) -> tuple[str, int]:
+    """Deterministic staff review outcome for replaying alternative queue orders.
+
+    Uses only `account`'s true status on `day` plus a deterministic hash of
+    `(seed, so_tk, n_prior_reviews)` so the same account meets the same staff
+    mistake regardless of queue order. This is not the generator's own draw (`e7.gen_graph.staff_outcome`):
+    reviews the data set already holds are pinned through `observed_correct_override`.
+    Returns `(label, gt_staff_correct)` where label is `da_xac_nhan` or `verified_normal`.
+    """
+    wrong_red = float(preset.get("staff_wrong_red_prob", 0.03))
+    wrong_clear = float(preset.get("staff_wrong_clear_prob", 0.08))
+
+    is_scam_now = bool(account.get("gt_is_scam", 0))
+    if is_scam_now and account.get("gt_role") == "hijacked_account":
+        hday = account.get("gt_hijack_day", account.get("hijack_day"))
+        if hday is not None and day < int(hday):
+            is_scam_now = False
+
+    if observed_correct_override is not None:
+        correct = int(bool(observed_correct_override))
+    else:
+        key = f"{seed}|{account['so_tk']}|{n_prior_reviews}".encode("utf-8")
+        u = int.from_bytes(hashlib.blake2b(key, digest_size=8).digest(), "big") / float(1 << 64)
+        err_prob = wrong_clear if is_scam_now else wrong_red
+        correct = 0 if u < err_prob else 1
+
+    if is_scam_now:
+        label = "da_xac_nhan" if correct else "verified_normal"
+    else:
+        label = "verified_normal" if correct else "da_xac_nhan"
+    return label, correct
 
 
 def _session_online_ppr(
@@ -442,7 +482,7 @@ def run_flow_evaluation(data: dict[str, Any]) -> dict[str, Any]:
             waiting.sort(key=lambda s: (-base_scam_cnt.get(s, 0), base_flagged_day[s], s))
             for sid in waiting[:int(row["capacity"])]:
                 n_pr = base_prior_rev.get(sid, 0)
-                lbl, corr = staff_outcome(
+                lbl, corr = _staff_outcome(
                     acc_by_id[sid], d, preset, seed, n_pr,
                     observed_correct_override=obs_override.get((sid, n_pr)),
                 )
@@ -625,7 +665,7 @@ def run_flow_evaluation(data: dict[str, Any]) -> dict[str, Any]:
 
             for sid in waiting[:int(row["capacity"])]:
                 n_pr = prior_rev.get(sid, 0)
-                lbl, corr = staff_outcome(
+                lbl, corr = _staff_outcome(
                     acc_by_id[sid], d, preset, seed, n_pr,
                     observed_correct_override=obs_override.get((sid, n_pr)),
                 )

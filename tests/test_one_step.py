@@ -1,5 +1,6 @@
 """The account-graph rule (e7/one_step.py) as pure functions, with the app's constants (e7/service.py ONE_STEP):
 hub cap, time decay, dilution, the 2-customer rule for a graph yellow, and what a diluting report really does."""
+import json
 import math
 
 import pytest
@@ -102,12 +103,15 @@ def test_dilution_by_saved_reports_of_one_login():
 
 
 def test_replays_refuse_data_without_the_v2_schema(tmp_path):
-    """The replays of the shipped rule and the money-flow experiment need e7-synth-v2 data; this tree's generator
-    writes v1, which they refuse with a clear message instead of failing on a missing field."""
+    """The replays of the shipped rule and the money-flow experiment need e7-synth-v2 data (what e7/gen_graph.py
+    writes); older v1 data is refused with a clear message instead of failing on a missing field."""
     from e7.gen_graph import GenPreset, generate_dataset, require_v2, save_dataset
     from e7.onestep_replay import run
 
-    save_dataset(generate_dataset(GenPreset(name="tiny", n_accounts=300), seed=7), tmp_path / "tiny")
+    manifest = save_dataset(generate_dataset(GenPreset(name="tiny", n_accounts=300), seed=7), tmp_path / "tiny")
+    assert run(tmp_path / "tiny", ONE_STEP.threshold)["preset"] == "tiny"  # v2 passes
+    old = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**old, "schema_version": "e7-synth-v1"}), encoding="utf-8")
     with pytest.raises(ValueError, match="e7.onestep_replay needs e7-synth-v2 data"):
         run(tmp_path / "tiny", ONE_STEP.threshold)
-    require_v2({"schema_version": "e7-synth-v2"}, "x")  # v2 passes
+    require_v2({"schema_version": "e7-synth-v2"}, "x")
