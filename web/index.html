@@ -32,6 +32,7 @@
       <label class="file">Gửi ảnh <input id="img" type="file" accept="image/*"></label>
       <button>Gửi</button>
     </form>
+    <button id="stop" type="button">Dừng, tôi muốn chuyển</button>
     <div id="end" class="hidden">
       <button data-nut="dung_lai">Dừng lại</button>
       <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
@@ -114,6 +115,7 @@ function showTurn(t) {
   if (DEBUG) showInternals(t);
   if (t.done) {
     $("send").classList.add("hidden");
+    $("stop").classList.add("hidden");
     $("end").classList.remove("hidden");
   }
 }
@@ -143,6 +145,7 @@ $("btn_check").onclick = async () => {
   $("chat").classList.add("hidden");
   $("end").classList.add("hidden");
   $("send").classList.remove("hidden");
+  $("stop").classList.remove("hidden");
   $("done_note").textContent = "";
   let c;
   try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
@@ -185,6 +188,10 @@ $("send").onsubmit = async (ev) => {
   say("user", text + (file ? ` [ảnh: ${file.name}]` : ""));
   $("msg").value = ""; $("img").value = "";
   try { showTurn(await api(`/sessions/${sid}/messages`, null, f)); }
+  catch (e) { say("assistant", e.message); }
+};
+$("stop").onclick = async () => {  // the first press asks for one more answer; the next one concludes
+  try { showTurn(await api(`/sessions/${sid}/stop`, {})); }
   catch (e) { say("assistant", e.message); }
 };
 document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {

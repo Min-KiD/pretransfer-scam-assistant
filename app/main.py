@@ -157,6 +157,7 @@ def create_session(body: SessionIn, request: Request):
         db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state)
+    _save_report(sid, so_tk, body.so_tien, state)
     return _with_graph_warning(_turn_out(sid, turn, state), so_tk, state, [body.tin_mo_dau or ""])
 
 
@@ -185,8 +186,48 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
+    _save_report(sid, row["so_tk"], row["so_tien"], state)
     texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
     return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+
+
+@app.post("/sessions/{sid}/stop")
+def stop(sid: str):
+    """"Dừng, tôi muốn chuyển" (U2): the first press asks for one more answer; the next concludes from the chat
+    model's latest guess (no chat call; an ordinary guess ends chưa đủ căn cứ)."""
+    row = _session(sid)
+    state = row["state"]
+    if state["done"]:
+        raise HTTPException(409, "phiên đã kết luận")
+    turn = S.stop(state, SCEN)
+    db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
+    db.save_session(sid, row["so_tk"], row["so_tien"], state)
+    _save_report(sid, row["so_tk"], row["so_tien"], state)
+    texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
+    return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+
+
+def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
+    """Once the session has its conclusion (U2): the staff report (no button yet), the label it brings, the account
+    graph, and the Jev score in the background. Once per session: a second call returns the saved report's id."""
+    if not state["done"]:
+        return None
+    rid = db.report_id(sid)
+    if rid is not None:
+        return rid
+    c = state["conclusion"]
+    content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
+               "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": so_tien}
+    said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
+    phones, domains = _session_clues(so_tk, state, said)  # the report carries typed clues too (M4)
+    rid = db.add_report(sid, so_tk, c["muc"], c["top"], None, phones, domains, content, c.get("dung_som", False))
+    acc = db.account(so_tk)
+    if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
+        db.set_label(so_tk, "dang_bi_bao_cao", "bao_cao_tu_dong")
+    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 sessions (e7/service.py)
+    if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
+        jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
+    return rid
 
 
 class DecisionIn(BaseModel):
@@ -195,22 +236,13 @@ class DecisionIn(BaseModel):
 
 @app.post("/sessions/{sid}/decision")
 def decision(sid: str, body: DecisionIn):
+    """The customer's button: recorded on the report saved at the conclusion (pressing again changes the choice)."""
     row = _session(sid)
     state = row["state"]
     if not state["done"]:
         raise HTTPException(409, "phiên chưa kết luận")
-    c = state["conclusion"]
-    content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
-               "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": row["so_tien"]}
-    said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
-    phones, domains = _session_clues(row["so_tk"], state, said)  # the report carries typed clues too (M4)
-    rid = db.add_report(sid, row["so_tk"], c["muc"], c["top"], body.nut, phones, domains, content)
-    acc = db.account(row["so_tk"])
-    if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
-        db.set_label(row["so_tk"], "dang_bi_bao_cao", "bao_cao_tu_dong")
-    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 sessions (e7/service.py)
-    if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
-        jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
+    rid = _save_report(sid, row["so_tk"], row["so_tien"], state)  # a session concluded before U2 has none yet
+    db.set_choice(sid, body.nut)
     return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
 
@@ -242,8 +274,20 @@ def queue():
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
-                    "jev_khac": khac})
+                    "jev_khac": khac, "dung_som": bool(r["dung_som"])})
     return out
+
+
+IDLE_SECONDS = 600  # a session with a customer message, no conclusion and no message for this long is "bỏ dở"
+clock = time.time  # tests inject their own
+
+
+@app.get("/staff/abandoned")
+def abandoned():
+    """Sessions the customer left (U2): at least one customer message, no conclusion, no activity for 10 minutes.
+    Worked out when staff read the page; nothing is written and no label changes."""
+    return [{"session_id": r["id"], "so_tk": r["so_tk"], "bat_dau": r["tao_luc"], "cuoi": r["cuoi"],
+             "tin_khach": r["tin_khach"]} for r in db.abandoned(clock() - IDLE_SECONDS)]
 
 
 @app.get("/staff/reports/{rid}")

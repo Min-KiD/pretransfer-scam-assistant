@@ -12,7 +12,10 @@ from core.lookup import SEED_ACCOUNTS
 
 DB_PATH = Path(os.environ.get("APP_DB", Path(__file__).resolve().parent.parent / "data/app/app.sqlite"))
 
-SCHEMA = """
+REPORTS = """CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, so_tk TEXT NOT NULL, muc TEXT NOT NULL,
+  kich_ban TEXT, nut TEXT, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);"""
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS account_labels (
   so_tk TEXT PRIMARY KEY, ngan_hang TEXT, chu_tk TEXT, loai TEXT, nhan TEXT NOT NULL,
   dat_boi TEXT NOT NULL, cap_nhat REAL NOT NULL);
@@ -21,9 +24,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT,
   co_anh INTEGER NOT NULL DEFAULT 0, ts REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS reports (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, so_tk TEXT NOT NULL, muc TEXT NOT NULL,
-  kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);
+{REPORTS}
 CREATE TABLE IF NOT EXISTS graph_alerts (
   so_tk TEXT PRIMARY KEY, diem REAL NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL,
   bang_chung TEXT NOT NULL, tao_luc REAL NOT NULL);
@@ -31,6 +32,8 @@ CREATE TABLE IF NOT EXISTS graph_alerts (
 # Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
+# U2: the customer stopped the questions early (1), shown to staff.
+ADDED_COLUMNS = (*JEV_COLUMNS, ("dung_som", "INTEGER NOT NULL DEFAULT 0"))
 
 
 class DB:
@@ -41,14 +44,30 @@ class DB:
         self.lock = threading.Lock()
         with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
-            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(reports)")}
-            for name, kind in JEV_COLUMNS:
+            cols = list(self.conn.execute("PRAGMA table_info(reports)"))
+            if any(c["name"] == "nut" and c["notnull"] for c in cols):
+                self._nullable_nut(cols)  # U2: a report exists before the customer's button, nut NULL until then
+                cols = list(self.conn.execute("PRAGMA table_info(reports)"))
+            have = {c["name"] for c in cols}
+            for name, kind in ADDED_COLUMNS:
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE reports ADD COLUMN {name} {kind}")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
                     "INSERT INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
                     [(*a, time.time()) for a in SEED_ACCOUNTS])
+
+    def _nullable_nut(self, cols):
+        """A file made before U2 has reports.nut NOT NULL: rebuild the table with the same rows and every column
+        it had (SQLite cannot drop a NOT NULL in place), in one transaction."""
+        base = {"id", "session_id", "so_tk", "muc", "kich_ban", "nut", "sdt", "link", "noi_dung", "tao_luc"}
+        extra = [f"ALTER TABLE reports ADD COLUMN {c['name']} {c['type']}"
+                 + (f" NOT NULL DEFAULT {c['dflt_value']}" if c["notnull"] and c["dflt_value"] is not None else "") + ";"
+                 for c in cols if c["name"] not in base]
+        names = ", ".join(c["name"] for c in cols)
+        self.conn.executescript("\n".join([
+            "BEGIN;", "ALTER TABLE reports RENAME TO reports_old;", REPORTS, *extra,
+            f"INSERT INTO reports ({names}) SELECT {names} FROM reports_old;", "DROP TABLE reports_old;", "COMMIT;"]))
 
     def q(self, sql, args=()):
         with self.lock:
@@ -92,11 +111,31 @@ class DB:
         return self.q("SELECT role, text, co_anh, ts FROM messages WHERE session_id=? ORDER BY id", (sid,))
 
     # reports
-    def add_report(self, sid, so_tk, muc, kich_ban, nut, sdt, link, noi_dung) -> int:
-        return self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc) "
-                      "VALUES (?,?,?,?,?,?,?,?,?)",
-                      (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
-                       json.dumps(noi_dung, ensure_ascii=False), time.time()))
+    def add_report(self, sid, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, dung_som: bool = False) -> int:
+        """One report per session: a second call for the same session leaves the first and returns its id."""
+        self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc, dung_som) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING",
+               (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
+                json.dumps(noi_dung, ensure_ascii=False), time.time(), int(dung_som)))
+        return self.report_id(sid)
+
+    def report_id(self, sid: str) -> int | None:
+        r = self.q("SELECT id FROM reports WHERE session_id=?", (sid,))
+        return r[0]["id"] if r else None
+
+    def set_choice(self, sid: str, nut: str):
+        """The customer's button on the session's report (the last press wins)."""
+        self.x("UPDATE reports SET nut=? WHERE session_id=?", (nut, sid))
+
+    def abandoned(self, before: float) -> list[dict]:
+        """Sessions with at least one customer message, no conclusion, and no message since `before` (U2)."""
+        rows = self.q(
+            "SELECT s.id, s.so_tk, s.tao_luc, MAX(m.ts) AS cuoi FROM sessions s JOIN messages m ON m.session_id = s.id "
+            "WHERE json_extract(s.state, '$.done') = 0 GROUP BY s.id "
+            "HAVING SUM(m.role = 'user') > 0 AND MAX(m.ts) < ? ORDER BY cuoi DESC", (before,))
+        for r in rows:
+            r["tin_khach"] = [m["text"] for m in self.messages(r["id"]) if m["role"] == "user"]
+        return rows
 
     def set_jev(self, rid: int, jev_diem: float, jev_chon: str, jev_p: float, jev_model: str):
         self.x("UPDATE reports SET jev_diem=?, jev_chon=?, jev_p=?, jev_model=? WHERE id=?",

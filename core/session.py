@@ -46,6 +46,12 @@ TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa �
 # A receiver staff confirmed as a scam account never ends "giống giao dịch bình thường" (the floor); the conclusion
 # opens with this sentence.
 FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là tài khoản lừa đảo."
+# Early stop (U2): the first press of "Dừng, tôi muốn chuyển" asks for one more answer (no model call, not in the
+# history the chat model reads); a second press, or one after that answer, concludes from the chat model's latest
+# guess. An ordinary guess is not trusted that early: it ends chua_du_can_cu. The conclusion opens with STOP_TEXT.
+STOP_ASK = ("Bạn trả lời thêm giúp mình một câu nữa nhé, kết quả sẽ đáng tin hơn. Nếu vẫn muốn dừng, bạn bấm lại "
+            "nút “Dừng, tôi muốn chuyển”.")
+STOP_TEXT = "Bạn đã dừng sớm nên việc kiểm tra chưa đầy đủ."
 
 
 def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_tu_xung: str | None = None,
@@ -277,11 +283,33 @@ def template_conclusion(c: Conclusion, ten: str) -> str:
     return " ".join(parts)
 
 
-def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
+def early_verdict(guesses: list[str], scen: dict[str, Scenario]) -> str:
+    """The verdict of an early stop from the chat model's guesses so far: its latest guess if it is a scam scenario
+    (giong_chieu_lua), else chua_du_can_cu (an ordinary guess, chua_du, or no guess yet)."""
+    g = guesses[-1] if guesses else chat.CHUA_DU
+    return "giong_chieu_lua" if g in scen and scen[g].nhom == "lua_dao" else chat.CHUA_DU
+
+
+def stop(state: dict, scen: dict[str, Scenario]) -> dict:
+    """The customer pressed "Dừng, tôi muốn chuyển": the first time, ask for one more answer; after that, conclude
+    now from the latest guess (no chat call)."""
+    if state["done"]:
+        raise ValueError("session already concluded")
+    if not state.get("stop_asked"):
+        state["stop_asked"] = True
+        return {"role": "assistant", "kind": "xin_them", "text": STOP_ASK}
+    guesses = state["guesses"]
+    return _conclude(state, scen, guesses[-1] if guesses else chat.CHUA_DU, early=True)
+
+
+def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool = False) -> dict:
     """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
     it (a failure there is logged and replaced, see the module docstring). Floor: an ordinary guess for a receiver
-    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT."""
-    if du_doan == chat.CHUA_DU:
+    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT. early: the customer
+    stopped the questions (stop), so the verdict is early_verdict and the text opens with STOP_TEXT."""
+    if early:
+        muc = early_verdict([du_doan], scen)
+    elif du_doan == chat.CHUA_DU:
         muc = chat.CHUA_DU
     else:
         muc = "giong_chieu_lua" if scen[du_doan].nhom == "lua_dao" else "giong_binh_thuong"
@@ -307,10 +335,13 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str) -> dict:
         text = template_conclusion(c, ten)
     if state["floor"]:
         text = f"{FLOOR_TEXT} {text}"
+    if early:
+        text = f"{STOP_TEXT} {text}"
     state["done"], state["pending"] = True, None
     # model calls that failed (the OCR cross-check is optional: without it the reading stands as the model read it)
     failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"] and x["kind"] != "ocr"))
-    state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed}
+    state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed,
+                           "dung_som": early}
     return _say(state, {"kind": "ket_luan", "text": text, "conclusion": state["conclusion"]})
 
 
@@ -417,4 +448,4 @@ def field_label(name: str) -> str:
     return FIELDS[name].label
 
 
-__all__ = ["new_state", "start", "answer", "fill_table", "MAX_QUESTIONS"]
+__all__ = ["new_state", "start", "answer", "stop", "fill_table", "MAX_QUESTIONS"]
