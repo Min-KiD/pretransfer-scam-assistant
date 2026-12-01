@@ -3,6 +3,12 @@
 DEMO_PASSWORD (the password) and SESSION_SECRET (the key that signs the login cookie, HMAC-SHA256) come from the
 environment or .env (core.llm.env_value); the app does not start without them (app.main's lifespan). Neither is ever
 returned or logged. The cookie holds the user name and its expiry, signed; a changed name or expiry fails the check.
+
+Kept simple for the demo, and not how production would do it: the server keeps no login list, so logging out
+(GET /logout, a link on the pages) only deletes the cookie in that browser; a copied cookie stays valid until its
+expiry (LIFETIME), and the only way to end every login at once is a new SESSION_SECRET. Logout is a GET, so another
+site could log a visitor out; it cannot do anything else in their name (the cookie is SameSite=Lax and every change
+is a POST).
 """
 from __future__ import annotations
 

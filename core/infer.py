@@ -1,8 +1,10 @@
-"""Scenario probabilities, next-field choice, stop rule and conclusion (design doc 5.4 and 5.5). Pure code, no model.
+"""Scenario probabilities from the story table, next-field choice and the table's conclusion. Pure code, no model.
+The app uses it for the staff side of a report (distribution, evidence, missing fields; core.session._conclude): the
+customer's verdict comes from the chat model (core.chat).
 
 Likelihoods, all in log space:
 - single-select field: P(v | s) from the scenario file; values the file does not list share what is left of 1 equally,
-  with a floor of 0.02 (no renormalisation after the floor, as in the design doc).
+  with a floor of 0.02 (no renormalisation after the floor).
 - multi-select field: every value is its own yes/no variable; P(present) from the file, 0.02 if not listed.
   An answer gives the set of present values; every other value of that field counts as absent.
 Empty fields and fields in `khong_chac` are skipped.
@@ -17,8 +19,9 @@ from .scenarios import Scenario
 from .schema import ASKABLE, FIELDS, scored_fields
 
 FLOOR = 0.02
+MAX_QUESTIONS = 3  # the app's question cap (core.chat imports it); sim/ reads it here too
+# STOP_TOP and should_stop are used only by the sim/ experiment harness (entropy-driven asking, EXPERIMENTS.md, E2).
 STOP_TOP = 0.7
-MAX_QUESTIONS = 3
 DECIDE_TOP = 0.5
 TIE = 0.10  # gains within 10% of the best count as a tie -> prefer a field checkable from an image
 
@@ -97,6 +100,7 @@ def choose_field(table: dict, asked: list[str], scen: dict[str, Scenario], post=
     return best, gains
 
 
+# Only the sim/ experiment harness calls this (sim/entropy_session.py, sim/perfect.py); the app stops on the chat model.
 def should_stop(post: dict[str, float], n_asked: int) -> bool:
     return max(post.values()) >= STOP_TOP or n_asked >= MAX_QUESTIONS
 

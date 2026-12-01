@@ -1,8 +1,12 @@
-"""What the model does in the conversation (T1 part 2): write one question, fill the story table from an answer,
-and put the code's conclusion into words. Code decides what to ask and what to conclude; the model never does.
+"""The writer model's jobs: fill the story table from the customer's messages at the end of a session (dien_bang, or
+dien_bang_ca_cuoc for the whole conversation, EXPERIMENTS.md, T1) and put the conclusion into words (viet_ket_luan).
+The chat model asks the questions and guesses the scenario (core.chat); code fixes the verdict from that guess before
+any call here (core.session._conclude), and a table fill is kept only where its quote is in the customer's message
+(quote_in).
 
-User text (and, in part 4, text read from images) is data, not instructions: it always sits in its own tagged block
-and every prompt says so.
+In the fill prompts the customer's text sits in its own tagged block (<lich_su>, <du_lieu_nguoi_dung>) under
+DATA_RULE, which says it is data, not instructions. CONCLUSION_PROMPT has no DATA_RULE: its <ket_qua> block holds
+what code put together (the verdict, the scenario name, the customer's quotes behind the evidence, the checks).
 """
 from __future__ import annotations
 
@@ -30,6 +34,8 @@ def _values_vi(name: str) -> str:
     return ", ".join(FIELDS[name].values)
 
 
+# QUESTION_PROMPT and viet_cau_hoi are used only by the sim/ experiment harness (sim/entropy_session.py: code picks the
+# field, this model words the question); the app's questions come from the chat model (core.chat).
 QUESTION_PROMPT = """Bạn là trợ lý giúp người dùng kiểm tra nhanh trước khi chuyển tiền. Viết ĐÚNG MỘT câu hỏi tiếng Việt, \
 tự nhiên, ngắn (tối đa 25 từ), xưng hô trung tính "bạn", để biết thông tin sau:
 - Thông tin cần biết: {label}

@@ -1,4 +1,4 @@
-"""The app box's watcher (D2): every WATCH_SECONDS (60) it checks
+"""The app box's watcher (EXPERIMENTS.md, D2): every WATCH_SECONDS (60) it checks
 
   app  the public URL's /healthz answers 200, and the data volume has DISK_MIN_GB (2) free
   gpu  the fine-tuned chat model answers one tiny request (1 token) through the tunnel (LOCAL_LLM_URL, the first
@@ -122,14 +122,22 @@ def check_ocr(cfg: Config) -> dict | None:
 
 
 def usd_today(path: Path, today: str) -> float:
-    """Paid USD of today's lines of the usage log (local date of each line's time)."""
+    """Paid USD of today's lines of the usage log (local date of each line's time). A line that is not a JSON object
+    with a numeric usd (e.g. half written when the disk filled) is skipped, so one bad line cannot stop the watcher.
+
+    The log is read whole every round and never rotated: a line is a few hundred bytes (core.session.record writes
+    counts and model names only), so even 100,000 model calls, far more than the judging days can bring, make a file
+    of a few tens of MB, read once a minute."""
     total = 0.0
     try:
-        with path.open(encoding="utf-8") as f:
+        with path.open(encoding="utf-8", errors="replace") as f:
             for line in f:
-                r = json.loads(line) if line.strip() else {}
-                if r.get("time", "").startswith(today):
-                    total += r.get("usd", 0.0)
+                try:
+                    r = json.loads(line) if line.strip() else {}
+                    if str(r.get("time", "")).startswith(today):
+                        total += float(r.get("usd") or 0.0)
+                except (ValueError, TypeError, AttributeError):
+                    continue
     except FileNotFoundError:
         pass
     return round(total, 4)

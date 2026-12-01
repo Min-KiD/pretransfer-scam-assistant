@@ -33,6 +33,11 @@ def norm_digits(s: str) -> str:
     return re.sub(r"\D", "", s)
 
 
+# Phone numbers are normalised in three places, and unifying them would change behaviour: norm_phone (here) turns one
+# reading into digits for comparison (an 11-digit 84... number becomes 0...) and is also the E1 scorers' normaliser
+# (e1/scenarios.py imports it), so changing it would move E1's scores; core/ocr_check.py works on raw OCR lines, where
+# it must keep the digit groups, so it only rewrites a literal "+84"; e7/graph_engine.normalise_phone builds
+# account-graph keys from free chat text and also drops strings too short or too long to be a phone number.
 def norm_phone(s: str) -> str:
     d = norm_digits(s)
     if d.startswith("84") and len(d) == 11:

@@ -1,7 +1,9 @@
-# The app box's image (D2): the app, the demo seed (app/seed.py) with its data (app/demo_reports.json and the demo
-# world app/demo_world.json, both copied with app/) and the watcher (deploy/watcher.py), one image.
+# The app box's image (EXPERIMENTS.md, D2): the app, the demo seed (app/seed.py) with its data (app/demo_reports.json
+# and the demo world app/demo_world.json, both copied with app/) and the watcher (deploy/watcher.py), one image.
 # Built by docker compose (docker-compose.yml); see deploy/README.md. Only what .dockerignore lets in is copied: no
-# .env, data, caches, experiments, test images or weights.
+# .env, data, caches, test images or weights, no offline world builder (app/build_world.py), and of e7/ only the
+# three modules the app imports (service.py, one_step.py, graph_engine.py) and __init__.py. The packages are
+# requirements.lock as it is, so the test runner (pytest) is installed too.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -16,7 +18,8 @@ COPY core core
 COPY e7 e7
 COPY scenarios scenarios
 COPY web web
-# web/ includes fonts/ (MoMo Trust, OFL, served unmodified with OFL.txt) and samples/ ("Gợi ý dùng thử", U4)
+# web/ includes fonts/ (MoMo Trust, OFL, served unmodified with OFL.txt) and samples/ ("Gợi ý dùng thử";
+# EXPERIMENTS.md, U4)
 COPY deploy/watcher.py deploy/watcher.py
 
 # Non-root; /data (SQLite, usage log, backups) is the compose file's named volume, created owned by this user.

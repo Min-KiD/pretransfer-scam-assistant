@@ -1,4 +1,4 @@
-"""Render E7 benchmark results into a clean Markdown report (`experiments/E7/report.md`)."""
+"""Render the results of e7/eval.py (EXPERIMENTS.md, E7) into a Markdown report next to its results.json."""
 from __future__ import annotations
 
 import json

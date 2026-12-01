@@ -1,6 +1,6 @@
 """Offline replay of the customer flow with the M4 rule exactly as the app ships it (e7/one_step.py).
 
-    python -m e7.onestep_replay <data dir of one preset> [<more dirs>]   (e.g. ../e7-data-v2/data/E7/base)
+    python -m e7.onestep_replay <data dir of one preset> [<more dirs>]   (e7-synth-v2 data, e.g. data/E7/base)
 
 Sessions are replayed in time order with the causality of e7/flow_eval.py: staff labels of day k apply from day k+1,
 a session sees the reports saved before it, the report-driven yellows of `label_events` apply after their report.
@@ -27,7 +27,7 @@ from typing import Any
 
 import numpy as np
 
-from e7.gen_graph import load_dataset
+from e7.gen_graph import load_dataset, require_v2
 from e7.one_step import ClueIndex, OneStepRule, PublicFilter, one_step_score, persistent_score, qualifies, session_score
 
 RED, YELLOW, CLEARED = "da_xac_nhan", "dang_bi_bao_cao", "verified_normal"
@@ -160,6 +160,7 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
 
 def run(data_dir: Path, app_tau: float) -> dict[str, Any]:
     data = load_dataset(data_dir)
+    require_v2(data, "e7.onestep_replay")
     review = replay(data, tau=None, persist=False, mode="review")
     own = replay(data, tau=None, persist=False)  # the shipped rule's own threshold, days 56-70
     shipped_own = replay(data, tau=own["tau"], persist=True)

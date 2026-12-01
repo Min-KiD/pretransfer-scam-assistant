@@ -1,15 +1,15 @@
-"""Jev (TypeSafe System One, pinned jev-1.14.0): a score per finished session that orders the staff queue (R1 Part C;
-the rule pre-registered and passed in E17 Part 4). It never touches the customer's verdict, the account label or
-anything the customer sees.
+"""Jev (TypeSafe System One, pinned jev-1.14.0): a score per finished session that orders the staff queue
+(EXPERIMENTS.md, E16 and E17). It never touches the customer's verdict, the account label or anything the customer
+sees.
 
     submit(state, scen, store)   after the report is saved: one call in the background; store(fields) gets
                                  {jev_diem, jev_chon, jev_p, jev_model} when Jev answered, nothing otherwise
-On: settings.JEV (JEV=on) and TYPESAFE_API_KEY set; otherwise no request. The request is the one of sim/e17_jev.py
-(origin/e17-app-conditions 242803b): state = the conversation the chat model read last (the conclusion message is not
-sent) and the account line it saw; one Choice over the 25 scenario ids, each option "ten - mo_ta", the catalogue sent
-once as the criteria. Score (jev_diem) = the probability mass on the scam scenarios; jev_chon the pick, jev_p its
-probability. settings.JEV_TIMEOUT (5 s) per attempt, settings.JEV_RETRIES (1); any failure: no score. Every call is
-one usage-log line, kind jev (core.session.record).
+On: settings.JEV (JEV=on) and TYPESAFE_API_KEY set; otherwise no request. The request is the one E17 measured: state =
+the conversation the chat model read last (the conclusion message is not sent) and the account line it saw; one
+Choice over the 25 scenario ids, each option "ten - mo_ta", the catalogue sent once as the criteria. Score (jev_diem) =
+the probability mass on the scam scenarios; jev_chon the pick, jev_p its probability. settings.JEV_TIMEOUT (5 s) per
+attempt, settings.JEV_RETRIES (1); any failure: no score. Every call is one usage-log line, kind jev
+(core.session.record).
 """
 from __future__ import annotations
 

@@ -1,5 +1,11 @@
-"""SQLite storage, one file (design doc 8): sessions, messages, reports, account_labels, graph_alerts, skips, no_remind,
-transfers, khach_tk."""
+"""SQLite storage, one file: sessions, messages, reports, account_labels, graph_alerts, skips, no_remind, transfers,
+khach_tk.
+
+The ALTER TABLE steps in DB.__init__ (and _nullable_nut) stay so a database made by an earlier build of the app
+upgrades in place, as it did in the deployment rehearsal (EXPERIMENTS.md, D2). messages.co_anh is always 0: the app
+marks a screenshot in the message text itself (" [ảnh]", app.main), and the column stays so files from earlier builds
+keep the same shape.
+"""
 from __future__ import annotations
 
 import json
@@ -7,6 +13,7 @@ import os
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from core.lookup import SEED_ACCOUNTS
@@ -49,7 +56,7 @@ CREATE TABLE IF NOT EXISTS khach_tk (khach TEXT PRIMARY KEY, so_tk TEXT NOT NULL
 # skips (U1): every transfer a customer made without the check, with the account's label and warning at that moment.
 # no_remind (U1): the customer's "Không nhắc lại với tài khoản này", with how bad the account looked then (muc, see
 # app.main.muc_of); it ends when the account looks worse.
-# Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
+# Added to reports for core/jev.py, also to a file made before it: the Jev score for the staff queue
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
 # U2: the customer stopped the questions early (1), shown to staff.
@@ -62,9 +69,11 @@ KHACH_TABLES = ("sessions", "reports")
 class DB:
     def __init__(self, path: Path = DB_PATH):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()  # reentrant: q() and x() run inside transaction()
+        self._in_tx = False
         with self.lock, self.conn:
             self.conn.executescript(SCHEMA)
             cols = list(self.conn.execute("PRAGMA table_info(reports)"))
@@ -106,7 +115,7 @@ class DB:
             return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
 
     def x(self, sql, args=()):
-        with self.lock, self.conn:
+        with self.transaction():
             return self.conn.execute(sql, args).lastrowid
 
     # accounts
@@ -116,6 +125,35 @@ class DB:
     def account(self, so_tk: str) -> dict | None:
         r = self.q("SELECT * FROM account_labels WHERE so_tk=?", (so_tk,))
         return r[0] if r else None
+
+    @contextmanager
+    def transaction(self):
+        """Several writes as one transaction, all or nothing: x() inside it does not commit, and other threads wait on
+        the lock until it ends. Nested, it joins the outer one."""
+        with self.lock:
+            if self._in_tx:
+                yield
+                return
+            self._in_tx = True
+            try:
+                with self.conn:
+                    yield
+            finally:
+                self._in_tx = False
+
+    def backup(self, dest: Path) -> Path:
+        """A consistent copy of the whole database at dest (sqlite3's backup API), taken under the lock; written to a
+        .part file first, so dest is never half written."""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(".part")
+        dst = sqlite3.connect(tmp)
+        try:
+            with self.lock:
+                self.conn.backup(dst)
+        finally:
+            dst.close()
+        tmp.replace(dest)
+        return dest
 
     def set_label(self, so_tk: str, nhan: str, by: str):
         """One statement, so two requests labelling a new account at once cannot both insert it."""
@@ -136,9 +174,8 @@ class DB:
         r[0]["state"] = json.loads(r[0]["state"])
         return r[0]
 
-    def add_message(self, sid: str, role: str, text: str, co_anh: bool = False):
-        self.x("INSERT INTO messages (session_id, role, text, co_anh, ts) VALUES (?,?,?,?,?)",
-               (sid, role, text, int(co_anh), time.time()))
+    def add_message(self, sid: str, role: str, text: str):
+        self.x("INSERT INTO messages (session_id, role, text, ts) VALUES (?,?,?,?)", (sid, role, text, time.time()))
 
     def messages(self, sid: str) -> list[dict]:
         return self.q("SELECT role, text, co_anh, ts FROM messages WHERE session_id=? ORDER BY id", (sid,))

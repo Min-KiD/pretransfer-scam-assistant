@@ -1,14 +1,16 @@
-"""E7 Leakage-Free Temporal & Held-Out Ring Evaluation Harness.
+"""E7 Leakage-Free Temporal & Held-Out Ring Evaluation Harness (EXPERIMENTS.md, E7; offline only).
+
+Thresholds are tuned on staff labels of days 56-70 only, never on `gt_*` fields, so a dataset needs staff reviews in
+that window (`e7-synth-v2` data). Data from this tree's generator (`e7/gen_graph.py`, `e7-synth-v1`) has none, and
+`run_dataset` refuses it.
 
 Usage:
-    python -m e7.eval --preset base --seeds 20261127 20261128 20261129
-    python -m e7.eval --sweep --seeds 20261127 20261128 20261129
+    python -m e7.eval --data-dir <dir of one preset, or a dir of presets> [--only base ...] [--no-flow]
 """
 from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +18,7 @@ import numpy as np
 from sklearn.metrics import average_precision_score, f1_score, roc_curve
 
 from core.scenarios import load as load_scenarios
-from e7.gen_graph import PRESETS, GenPreset, generate_dataset, load_dataset
+from e7.gen_graph import load_dataset
 from e7.graph_engine import GraphRiskConfig, build_bipartite_graph
 from e7.models import (
     ClusterArmOutput,
@@ -233,24 +235,24 @@ def run_dataset(
     val_ids = [s for s in val_ids if s not in train_pos_seeds and s not in train_neg_seeds]
     test_ids = [s for s in test_ids if s not in train_pos_seeds and s not in train_neg_seeds]
 
-    # Strictly zero-gt_* validation tuning whenever D56..70 staff reviews exist (all e7-synth-v2 datasets!)
-    # Exclude observable pending-yellow accounts (`val_weak_ids`) from validation negatives so unreviewed
-    # backlog scams do not distort threshold/FPR calibration (uses label_events.jsonl ONLY, zero gt_*).
-    if val_new_pos_seeds:
-        reported_by_val = sorted(s for s, d in first_rep_day.items() if d <= va_end)
-        val_pending = val_weak_ids - val_pos_seeds
-        val_tune_ids = [
-            s for s in reported_by_val
-            if s not in train_pos_seeds and s not in train_neg_seeds and s not in val_pending
-        ]
-        y_val_tune = np.array([1 if s in val_new_pos_seeds else 0 for s in val_tune_ids], dtype=int)
-        val_label_source = "staff_labels_d56_70_no_gt"
-        g4_val_pos: set[str] | None = val_pos_seeds
-    else:
-        val_tune_ids = val_ids
-        y_val_tune = np.array([int(gt_by_acc[s]["gt_is_scam"]) for s in val_tune_ids], dtype=int)
-        val_label_source = "v1_gt_fallback"
-        g4_val_pos = None
+    # Validation tuning uses staff labels only (zero gt_*). Exclude observable pending-yellow accounts
+    # (`val_weak_ids`) from validation negatives so unreviewed backlog scams do not distort threshold/FPR
+    # calibration (uses label_events.jsonl ONLY). Without staff confirmations in days 56-70 there is nothing to tune
+    # on: refuse rather than fall back to ground truth.
+    if not val_new_pos_seeds:
+        raise ValueError(
+            f"e7.eval tunes thresholds on staff confirmations of days {int(tr_end) + 1}-{int(va_end)}, never on gt_* "
+            f"fields: {preset_name} (schema {schema_version}) has none (e7-synth-v2 data has them; v1 data has none)"
+        )
+    reported_by_val = sorted(s for s, d in first_rep_day.items() if d <= va_end)
+    val_pending = val_weak_ids - val_pos_seeds
+    val_tune_ids = [
+        s for s in reported_by_val
+        if s not in train_pos_seeds and s not in train_neg_seeds and s not in val_pending
+    ]
+    y_val_tune = np.array([1 if s in val_new_pos_seeds else 0 for s in val_tune_ids], dtype=int)
+    val_label_source = "staff_labels_d56_70_no_gt"
+    g4_val_pos: set[str] | None = val_pos_seeds
 
     y_val_gt = np.array([int(gt_by_acc[s]["gt_is_scam"]) for s in val_ids], dtype=int)
 
@@ -333,12 +335,6 @@ def run_dataset(
     return result
 
 
-def run_single_seed(preset: GenPreset, seed: int) -> dict[str, Any]:
-    """Run all node-level (G0..G3) and subgraph-level (G4) arms on one generated v1 dataset."""
-    data = generate_dataset(preset, seed=seed)
-    return run_dataset(data, label=preset.name, run_flow=False)
-
-
 def aggregate_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
     def _agg(key: str, fields: list[str]) -> list[dict[str, Any]]:
         by_arm: dict[str, list[dict[str, Any]]] = {}
@@ -371,8 +367,8 @@ def aggregate_runs(runs: list[dict[str, Any]]) -> dict[str, Any]:
     ]
     out = {
         "preset": runs[0]["preset"],
-        "schema_version": runs[0].get("schema_version", "e7-synth-v1"),
-        "val_label_source": runs[0].get("val_label_source", "v1_gt_fallback"),
+        "schema_version": runs[0]["schema_version"],
+        "val_label_source": runs[0]["val_label_source"],
         "seeds": [r["seed"] for r in runs],
         "split_counts_mean": {
             k: round(float(np.mean([r["split_counts"][k] for r in runs])), 1)
@@ -404,93 +400,58 @@ def _discover_disk_scenarios(data_dir: Path) -> list[tuple[str, Path]]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run E7 benchmark (Node + Cluster + Flow/Queue Replay).")
-    ap.add_argument("--preset", default="base", choices=sorted(PRESETS.keys()))
-    ap.add_argument("--sweep", action="store_true", help="Run base + S1..S6 + base_2class comparison (v1 generator).")
-    ap.add_argument("--data-dir", type=Path, default=None,
-                    help="Evaluate saved disk dataset(s) (e.g. `data/E7_ver2` or `data/E7_ver2/base`).")
+    ap.add_argument("--data-dir", type=Path, required=True,
+                    help="Saved e7-synth-v2 dataset(s): one preset dir, or a dir of preset dirs.")
     ap.add_argument("--only", nargs="+", default=None,
                     help="Optional scenario subfolder names to filter when using `--data-dir`.")
     ap.add_argument("--no-flow", action="store_true", help="Skip customer-session & staff-queue replay on v2.")
-    ap.add_argument("--seeds", type=int, nargs="+", default=[20261127, 20261128, 20261129])
     ap.add_argument("--out", type=Path, default=OUT_DIR)
     args = ap.parse_args()
 
     all_results: dict[str, Any] = {}
-    if args.data_dir is not None:
-        scenarios = _discover_disk_scenarios(args.data_dir)
-        if args.only:
-            want = set(args.only)
-            scenarios = [(name, p) for name, p in scenarios if name in want]
-        for label, sdir in scenarios:
-            data = load_dataset(sdir)
-            run = run_dataset(data, label=label, run_flow=not args.no_flow)
-            agg = aggregate_runs([run])
-            all_results[label] = {"aggregate": agg, "runs": [run]}
+    scenarios = _discover_disk_scenarios(args.data_dir)
+    if args.only:
+        want = set(args.only)
+        scenarios = [(name, p) for name, p in scenarios if name in want]
+    for label, sdir in scenarios:
+        data = load_dataset(sdir)
+        run = run_dataset(data, label=label, run_flow=not args.no_flow)
+        agg = aggregate_runs([run])
+        all_results[label] = {"aggregate": agg, "runs": [run]}
 
-            print(f"\n=== {label} (schema={run['schema_version']}, seed={run['seed']}, val={run['val_label_source']}) ===")
-            print("Split:", agg["split_counts_mean"])
-            for row in agg["node_summary"]:
+        print(f"\n=== {label} (schema={run['schema_version']}, seed={run['seed']}, val={run['val_label_source']}) ===")
+        print("Split:", agg["split_counts_mean"])
+        for row in agg["node_summary"]:
+            print(
+                f"  [NODE]    {row['arm']:20s} PR-AUC={row['pr_auc']:.3f} P@20={row['p_at_20']:.3f} "
+                f"P@50={row['p_at_50']:.3f} ShopFPR={row['honest_shop_fpr']:.3f} "
+                f"Seen={row['seen_ring_recall']:.3f} Unseen={row['unseen_ring_recall']:.3f} ({row['infer_ms']:.1f}ms)"
+            )
+        for row in agg["cluster_summary"]:
+            print(
+                f"  [CLUSTER] {row['arm']:20s} PR-AUC={row['cluster_pr_auc']:.3f} P@10={row['cluster_p_at_10']:.3f} "
+                f"F1={row['cluster_f1']:.3f} Unseen={row['unseen_ring_cluster_recall']:.3f} "
+                f"BenFPR={row['benign_cluster_fpr']:.3f} Purity={row['mean_purity']:.3f} MaxSz={row['max_cluster_size']:.0f}"
+            )
+        fm = run.get("flow_metrics")
+        if fm:
+            print("  [FLOW-CUSTOMER] (D71-90 sessions, taus:", fm["customer_facing"]["ppr_taus"], ")")
+            for pname, pm in fm["customer_facing"]["policies"].items():
                 print(
-                    f"  [NODE]    {row['arm']:20s} PR-AUC={row['pr_auc']:.3f} P@20={row['p_at_20']:.3f} "
-                    f"P@50={row['p_at_50']:.3f} ShopFPR={row['honest_shop_fpr']:.3f} "
-                    f"Seen={row['seen_ring_recall']:.3f} Unseen={row['unseen_ring_recall']:.3f} ({row['infer_ms']:.1f}ms)"
+                    f"    {pname:22s} ScamAll={100*pm['scam_warn_all']:5.1f}% "
+                    f"Seen={100*pm['scam_warn_seen']:5.1f}% Unseen={100*pm['scam_warn_unseen']:5.1f}% "
+                    f"OrdWarn={100*pm['ord_warn']:5.2f}% ({pm['n_ord_warned']})"
                 )
-            for row in agg["cluster_summary"]:
-                print(
-                    f"  [CLUSTER] {row['arm']:20s} PR-AUC={row['cluster_pr_auc']:.3f} P@10={row['cluster_p_at_10']:.3f} "
-                    f"F1={row['cluster_f1']:.3f} Unseen={row['unseen_ring_cluster_recall']:.3f} "
-                    f"BenFPR={row['benign_cluster_fpr']:.3f} Purity={row['mean_purity']:.3f} MaxSz={row['max_cluster_size']:.0f}"
-                )
-            fm = run.get("flow_metrics")
-            if fm:
-                print("  [FLOW-CUSTOMER] (D71-90 sessions, taus:", fm["customer_facing"]["ppr_taus"], ")")
-                for pname, pm in fm["customer_facing"]["policies"].items():
+            if fm.get("staff_queue_replay"):
+                print("  [FLOW-QUEUE-REPLAY] (D56-90 staff order -> D71-90 sessions)")
+                for qname, qm in fm["staff_queue_replay"].items():
                     print(
-                        f"    {pname:22s} ScamAll={100*pm['scam_warn_all']:5.1f}% "
-                        f"Seen={100*pm['scam_warn_seen']:5.1f}% Unseen={100*pm['scam_warn_unseen']:5.1f}% "
-                        f"OrdWarn={100*pm['ord_warn']:5.2f}% ({pm['n_ord_warned']})"
+                        f"    {qname:22s} StaffPrec={100*qm['staff_scam_precision']:5.1f}% "
+                        f"RingsRedD70={qm['distinct_scam_rings_red_by_d70']:2d} "
+                        f"EntryRed={100*qm['entry_scam_red']:5.1f}% EntryWarn={100*qm['entry_scam_warn']:5.1f}% "
+                        f"1Step={100*qm['onestep60_scam_warn']:5.1f}%/{100*qm['onestep60_ord_warn']:4.1f}% "
+                        f"PPR={100*qm['ppr_strict_scam_warn']:5.1f}%/{100*qm['ppr_strict_ord_warn']:4.1f}%"
                     )
-                if fm.get("staff_queue_replay"):
-                    print("  [FLOW-QUEUE-REPLAY] (D56-90 staff order -> D71-90 sessions)")
-                    for qname, qm in fm["staff_queue_replay"].items():
-                        print(
-                            f"    {qname:22s} StaffPrec={100*qm['staff_scam_precision']:5.1f}% "
-                            f"RingsRedD70={qm['distinct_scam_rings_red_by_d70']:2d} "
-                            f"EntryRed={100*qm['entry_scam_red']:5.1f}% EntryWarn={100*qm['entry_scam_warn']:5.1f}% "
-                            f"1Step={100*qm['onestep60_scam_warn']:5.1f}%/{100*qm['onestep60_ord_warn']:4.1f}% "
-                            f"PPR={100*qm['ppr_strict_scam_warn']:5.1f}%/{100*qm['ppr_strict_ord_warn']:4.1f}%"
-                        )
-    else:
-        jobs: list[tuple[str, GenPreset]] = []
-        if args.sweep:
-            for pname, p in PRESETS.items():
-                jobs.append((pname, p))
-            jobs.append((
-                "base_2class_10pct_neg",
-                GenPreset(**{**asdict(PRESETS["base"]), "name": "base_2class_10pct_neg", "verified_normal_frac": 0.10}),
-            ))
-        else:
-            jobs.append((args.preset, PRESETS[args.preset]))
-
-        for label, preset in jobs:
-            runs = [run_single_seed(preset, s) for s in args.seeds]
-            agg = aggregate_runs(runs)
-            all_results[label] = {"aggregate": agg, "runs": runs}
-
-            print(f"\n=== {label} (seeds={args.seeds}) ===")
-            print("Split:", agg["split_counts_mean"])
-            for row in agg["node_summary"]:
-                print(
-                    f"  [NODE]    {row['arm']:20s} PR-AUC={row['pr_auc']:.3f} P@20={row['p_at_20']:.3f} "
-                    f"P@50={row['p_at_50']:.3f} ShopFPR={row['honest_shop_fpr']:.3f} "
-                    f"Seen={row['seen_ring_recall']:.3f} Unseen={row['unseen_ring_recall']:.3f} ({row['infer_ms']:.1f}ms)"
-                )
-            for row in agg["cluster_summary"]:
-                print(
-                    f"  [CLUSTER] {row['arm']:20s} PR-AUC={row['cluster_pr_auc']:.3f} P@10={row['cluster_p_at_10']:.3f} "
-                    f"F1={row['cluster_f1']:.3f} Unseen={row['unseen_ring_cluster_recall']:.3f} "
-                    f"BenFPR={row['benign_cluster_fpr']:.3f} Purity={row['mean_purity']:.3f} MaxSz={row['max_cluster_size']:.0f}"
-                )
 
     args.out.mkdir(parents=True, exist_ok=True)
     out_json = args.out / "results.json"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The GPU box (D2): the fine-tuned chat model (vLLM 0.34.0, Qwen/Qwen3-4B-Instruct-2507 bf16 + the LoRA adapter from
-# Hugging Face) and the PP-OCRv6 service, both on 127.0.0.1 only, reachable from the app box through a reverse ssh
-# tunnel this box opens. For a fresh Ubuntu CUDA container without systemd (a rented pod) or any Linux box with an
-# NVIDIA GPU (driver 580 or newer: torch is built for CUDA 13.0). Run it from a checkout of this repository:
+# The GPU box (EXPERIMENTS.md, D2): the fine-tuned chat model (vLLM 0.34.0, Qwen/Qwen3-4B-Instruct-2507 bf16 + the
+# LoRA adapter from Hugging Face) and the PP-OCRv6 service, both on 127.0.0.1 only, reachable from the app box through
+# a reverse ssh tunnel this box opens. For a fresh Ubuntu CUDA container without systemd (a rented pod) or any Linux
+# box with an NVIDIA GPU (driver 580 or newer: torch is built for CUDA 13.0). Run it from a checkout of this
+# repository:
 #
 #   bash deploy/gpu/start.sh       # settings: environment, else deploy/gpu/gpu.env (GPU_ENV); list in deploy/README.md
 #   bash deploy/gpu/stop.sh        # stops it and the three processes
@@ -14,6 +15,13 @@
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 BASE_MODEL=${BASE_MODEL:-Qwen/Qwen3-4B-Instruct-2507}
+# The base model's commit: by default the full form of the revision EXPERIMENTS.md, E12 names for this model
+# (cdbee75f17); set it empty for the repo's latest. Another BASE_MODEL gets no default revision.
+if [[ $BASE_MODEL == Qwen/Qwen3-4B-Instruct-2507 ]]; then
+  BASE_REVISION=${BASE_REVISION-cdbee75f17c01a7cc42f958dc650907174af0554}
+else
+  BASE_REVISION=${BASE_REVISION:-}
+fi
 SERVED_NAME=${SERVED_NAME:-qwen3-4b-e13c}  # the app's CHAT_MODELS entry is local:$SERVED_NAME
 VLLM_VERSION=${VLLM_VERSION:-0.34.0}
 GPU_UTIL=${GPU_UTIL:-0.70}                 # leaves about 7 GB of 24 GB (4.8 GB of 16 GB) for OCR
@@ -46,7 +54,7 @@ export HF_HOME=${HF_HOME:-$STATE_DIR/hf} PADDLE_PDX_CACHE_HOME=${PADDLE_PDX_CACH
 # VLLM_HTTP_TIMEOUT_KEEP_ALIVE: vLLM closes an idle connection after 5 s by default, the app's client drops one after
 # 5 s too; through the tunnel the client then reuses a connection the server has just closed ("Server disconnected",
 # a fallback and 60 s without the local model). The server must keep it longer than the client.
-export BASE_MODEL ADAPTER_REPO ADAPTER_REVISION=${ADAPTER_REVISION:-} HF_TOKEN
+export BASE_MODEL BASE_REVISION ADAPTER_REPO ADAPTER_REVISION=${ADAPTER_REVISION:-} HF_TOKEN
 say() { echo "$(date '+%F %T') $*"; }
 
 # ---------------------------------------------------------------- the GPU
@@ -103,11 +111,12 @@ im.save('$STATE_DIR/warmup.png')"
 fi
 
 # ---------------------------------------------------------------- weights: the base model and the adapter (checked)
-say "base model $BASE_MODEL and adapter $ADAPTER_REPO${ADAPTER_REVISION:+@$ADAPTER_REVISION} (cache $HF_HOME)"
+say "base model $BASE_MODEL${BASE_REVISION:+@$BASE_REVISION} and adapter" \
+  "$ADAPTER_REPO${ADAPTER_REVISION:+@$ADAPTER_REVISION} (cache $HF_HOME)"
 BASE_PATH=$("$VPY" -c "
 import os
 from huggingface_hub import snapshot_download
-print(snapshot_download(os.environ['BASE_MODEL'], token=False,
+print(snapshot_download(os.environ['BASE_MODEL'], revision=os.environ.get('BASE_REVISION') or None, token=False,
                         allow_patterns=['*.json', '*.safetensors', '*.txt', '*.jinja', 'tokenizer*']))")
 ADAPTER_PATH=$("$VPY" -c "
 import os
@@ -195,8 +204,35 @@ if [[ $OCR == on ]]; then
   done
   say "OCR ready on 127.0.0.1:$OCR_PORT"
 fi
+
 say "running; tunnel to $TUNNEL_HOST:$TUNNEL_PORT (log $LOGS/tunnel.log). Stop: bash deploy/gpu/stop.sh"
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader
+
+# Warm-up, right after `running`: one chat completion and one phone screenshot, so the first visitor does not pay for
+# first-request work. The OCR service's own --warmup read (a small generated image) is not enough: in the deployment
+# rehearsal (EXPERIMENTS.md, D2) the first real screenshot after it still missed the app's OCR cross-check deadline
+# (core/ocr_check.py, GRACE) and the next one did not. A failed warm-up is only logged.
+t0=$SECONDS
+chat='{"model": "'"$SERVED_NAME"'", "messages": [{"role": "user", "content": "Xin chào"}], "max_tokens": 16,
+  "temperature": 0, "chat_template_kwargs": {"enable_thinking": false}, "response_format": {"type": "json_schema",
+  "json_schema": {"name": "out", "schema": {"type": "object", "properties": {"cau_hoi": {"type": "string"}}}}}}'
+if curl -fsS -m 60 -o /dev/null -H 'Content-Type: application/json' -d "$chat" \
+  "http://127.0.0.1:$VLLM_PORT/v1/chat/completions"; then
+  say "warm-up: chat completion ok ($((SECONDS - t0)) s)"
+else
+  say "warm-up: chat completion failed (the service keeps running)"
+fi
+if [[ $OCR == on ]]; then
+  img=$(ls "$REPO"/web/samples/*.png 2>/dev/null | head -n 1 || true)
+  t0=$SECONDS
+  # The request core/ocr_check.py sends: POST /ocr, the image bytes as the body, no Content-Type
+  if [[ -n $img ]] && curl -fsS -m 60 -o /dev/null -H 'Content-Type:' --data-binary "@$img" \
+    "http://127.0.0.1:$OCR_PORT/ocr"; then
+    say "warm-up: OCR read $(basename "$img") ok ($((SECONDS - t0)) s)"
+  else
+    say "warm-up: OCR read failed or no web/samples/*.png (the service keeps running)"
+  fi
+fi
 
 fails=0
 while true; do

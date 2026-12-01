@@ -7,21 +7,25 @@ with their transfers, reports and staff-confirmed red labels.
                                   # "do not remind" mark and transfer (visitors' too), then loads the demo data again
 
 The staff page's "Khôi phục dữ liệu mẫu" (POST /staff/reset) is the same reset but keeps sessions and messages, so a
-chat open during the reset still finishes.
+chat open during the reset still finishes. A reset first copies the database to backups/reset-<time>.sqlite next to
+it (the newest RESET_BACKUPS_KEPT kept; the watcher's daily app-<date>.sqlite copies are separate), then deletes and
+loads in one transaction, so a failure leaves the old data. Id sequences are not restarted: a late Jev score for a
+deleted report (core/jev.py stores it by report id) cannot land on a new one.
 
-The reports (app/demo_reports.json, made by experiments/D2/make_demo_reports.py) are real sessions of the app with
-stories written for the demo, saved with the customer's button. Each sits on a demo account that already carries the
-label such a report gives, so seeding changes no label; two of them share a phone number, a group for the account
-graph. The world brings only red labels: its yellows come from the app's own rules, run here on its reports as after
-a customer's report (e7/service.py: yellow from two different customers, the account graph), so the starting state
-obeys what ships. A world report has no customer, so each counts as a different one. The world's last day ends at the
-moment it is loaded. The database is APP_DB (app/db.py).
+The reports (app/demo_reports.json) are real sessions of the app with stories written for the demo, saved with the
+customer's button; they were made during the deployment rehearsal (EXPERIMENTS.md, D2) by a script that is not in the
+tree. Each sits on a demo account that already carries the label such a report gives, so seeding changes no label; two
+of them share a phone number, a group for the account graph. The world brings only red labels: its yellows come from
+the app's own rules, run here on its reports as after a customer's report (e7/service.py: yellow from two different
+customers, the account graph), so the starting state obeys what ships. A world report has no customer, so each counts
+as a different one. The world's last day ends at the moment it is loaded. The database is APP_DB (app/db.py).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 
 from core.lookup import SEED_ACCOUNTS
@@ -34,6 +38,16 @@ DEMO_FILE = Path(__file__).with_name("demo_reports.json")
 DEMO_TABLES = ("reports", "graph_alerts", "account_labels", "skips", "no_remind", "transfers", "khach_tk")  # reset
 SESSION_TABLES = ("sessions", "messages")
 _FILE = object()  # seed(world=...) default: read app/demo_world.json
+RESET_BACKUPS_KEPT = 8
+
+
+def backup_before_reset(db: DB) -> Path:
+    """A copy of the database in backups/ next to it; older reset copies beyond RESET_BACKUPS_KEPT are deleted."""
+    folder = db.path.parent / "backups"
+    target = db.backup(folder / f"reset-{datetime.now():%Y-%m-%d-%H%M%S-%f}.sqlite")
+    for old in sorted(folder.glob("reset-*.sqlite"))[:-RESET_BACKUPS_KEPT]:
+        old.unlink()
+    return target
 
 
 def seed(db: DB, reset: bool = False, keep_sessions: bool = False, world=_FILE) -> int:
@@ -41,16 +55,21 @@ def seed(db: DB, reset: bool = False, keep_sessions: bool = False, world=_FILE) 
     SESSION_TABLES unless keep_sessions. world: the demo world (default: app/demo_world.json if present; None: none)."""
     world = W.read_world() if world is _FILE else world
     now = time.time()
-    with db.lock, db.conn:
+    with db.lock:  # nothing else writes between the copy and the reset
         if reset:
-            tables = DEMO_TABLES + (() if keep_sessions else SESSION_TABLES)
-            for t in tables:
-                db.conn.execute(f"DELETE FROM {t}")
-            db.conn.execute(f"DELETE FROM sqlite_sequence WHERE name IN ({','.join('?' * len(tables))})", tables)
-        db.conn.executemany("INSERT OR IGNORE INTO account_labels (so_tk, ngan_hang, chu_tk, loai, nhan, dat_boi, "
-                            "cap_nhat) VALUES (?,?,?,?,?, 'du_lieu_mau', ?)", [(*a, now) for a in SEED_ACCOUNTS])
-        loaded = db.conn.execute("SELECT EXISTS(SELECT 1 FROM transfers WHERE loai='the_gioi') OR "
-                                 "EXISTS(SELECT 1 FROM khach_tk)").fetchone()[0]
+            backup_before_reset(db)
+        with db.transaction():
+            return _seed(db, reset, keep_sessions, world, now)
+
+
+def _seed(db: DB, reset: bool, keep_sessions: bool, world, now: float) -> int:
+    if reset:
+        for t in DEMO_TABLES + (() if keep_sessions else SESSION_TABLES):
+            db.conn.execute(f"DELETE FROM {t}")
+    db.conn.executemany("INSERT OR IGNORE INTO account_labels (so_tk, ngan_hang, chu_tk, loai, nhan, dat_boi, "
+                        "cap_nhat) VALUES (?,?,?,?,?, 'du_lieu_mau', ?)", [(*a, now) for a in SEED_ACCOUNTS])
+    loaded = db.conn.execute("SELECT EXISTS(SELECT 1 FROM transfers WHERE loai='the_gioi') OR "
+                             "EXISTS(SELECT 1 FROM khach_tk)").fetchone()[0]
     have = {r["session_id"] for r in db.report_clues()}
     added = 0
     for r in json.loads(DEMO_FILE.read_text(encoding="utf-8")):

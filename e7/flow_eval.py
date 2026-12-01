@@ -1,19 +1,26 @@
-"""E7 Customer-Session Flow & Staff-Queue Replay Evaluator (`e7-synth-v2` README Section 5).
+"""E7 Customer-Session Flow & Staff-Queue Replay Evaluator (EXPERIMENTS.md, E7; offline, run by e7/eval.py).
 
 Evaluates the actual operational loop on Days 71-90 customer sessions:
 1. Customer-facing warning policies (strictly RED-only spread, `public_entities.json` filtered,
    `verified_normal` blocks spread, zero `gt_*` used to pick any threshold):
-   - `flow_no_m4`          : Labels from `label_events.jsonl` only (at account entry)
-   - `flow_onestep_cap60`  : 1-step red-only rule (`public_entities` + degree <= 60)
-   - `flow_onestep_cap25`  : 1-step red-only rule (`public_entities` + degree <= 25)
-   - `flow_ppr_strict`     : Hub-safe Fading-Ink PPR (red-only, proxy FPR <= 1.0% on D56-70)
-   - `flow_ppr_balanced`   : Hub-safe Fading-Ink PPR (red-only, proxy FPR <= 2.5% on D56-70)
+   - `flow_no_m4`          : Labels from `label_events.jsonl` only (red or yellow at account entry)
+   - `flow_no_m4_red_only` : Red at account entry only
+   - `flow_onestep_cap60`  : 1-step red-only rule, unweighted, no threshold (`public_entities` + degree <= 60)
+   - `flow_onestep_cap25`  : 1-step red-only rule, unweighted, no threshold (`public_entities` + degree <= 25)
+   - `flow_ppr_strict`     : Hub-safe Fading-Ink PPR (red-only), threshold = the (1 - 0.8%) quantile of D56-70
+                             proxy-negative scores (sessions whose account is neither red nor yellow at entry nor by
+                             day 70), floor 0.05
+   - `flow_ppr_balanced`   : the same with the (1 - 2.0%) quantile
 2. Staff-queue replay (Days 1-90 via `staff_calendar.jsonl`):
    - Runs default queue on Days 1-55; trains candidate models strictly on Days 1-55 staff labels.
    - Replays Days 56-90 ordering the waiting yellow queue via each method (`queue_default`,
-     `queue_g1b_ppr`, `queue_g3_tabular`, `queue_g3_hybrid_cs`, `queue_g4_louvain_wl`),
+     `queue_g1b_ppr`, `queue_g3_tabular`, `queue_g3_hybrid_cs`, `queue_g4_louvain_wl`,
+     `queue_hybrid_ring_first`), with the PPR thresholds fixed from part 1,
      using deterministic `staff_outcome` so each account meets the same staff error regardless
      of queue order, then scores Days 71-90 customer sessions.
+
+The shipped rule is not one of these policies: `e7/one_step.py` says how it relates to the red-only PPR here, and
+`e7/onestep_replay.py` replays it.
 """
 from __future__ import annotations
 

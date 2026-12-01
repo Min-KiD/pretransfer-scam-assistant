@@ -1,4 +1,5 @@
-# M4 offline evaluation only (e7/eval.py, e7/flow_eval.py, e7/models.py) and tests/test_e7.py; the app does not
-# import it, so the app's image (requirements.lock) does not carry it. Install on top of the app's packages:
+# Offline benchmark of the first graph design only (EXPERIMENTS.md, E7: e7/eval.py, e7/flow_eval.py, e7/models.py)
+# and tests/test_e7.py; the app does not import it, so the app's image (requirements.lock) does not carry it.
+# Install on top of the app's packages:
 #   .venv/bin/pip install -r requirements.lock -r requirements-eval.txt
 scikit-learn==1.9.1

@@ -1,5 +1,5 @@
-"""U3a: the money-flow facts and rule (e7/money.py) on small hand-made transfers, and the transfer generator
-(e7/gen_transfers.py) on a tiny hand-made world. Offline."""
+"""The money-flow experiment, rejected and not in the app (EXPERIMENTS.md, U3): the facts and rule (e7/money.py) on
+small hand-made transfers, and the transfer generator (e7/gen_transfers.py) on a tiny hand-made world. Offline."""
 from e7.gen_transfers import generate_transfers
 from e7.money import build_index, has_paid, money_score, money_warns, profile
 

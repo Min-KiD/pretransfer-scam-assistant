@@ -72,7 +72,8 @@ def new_state(nhan_tai_khoan: str, loai_tai_khoan: str | None = None, ten_khop_t
         t = set_value(t, "ten_khop_tu_xung", ten_khop_tu_xung, "tra_cuu", "so tên chủ tài khoản")
     return {"v": STATE_VERSION, "table": t, "asked": [], "guesses": [], "history": [], "done": False,
             "conclusion": None, "so_tien": so_tien, "pending": None, "confirm": None, "confirm_used": False, "calls": [],
-            "co_anh": False, "reading": None, "image_fields": {}, "image_conflicts": [], "image_compared": False,
+            "co_anh": False,  # a screenshot was read; kept in the stored state, no step of the flow branches on it
+            "reading": None, "image_fields": {}, "image_conflicts": [], "image_compared": False,
             "fill_log": [],  # per dien_bang call at the end: source, fields kept, fills dropped for a quote not in the message
             "floor": False,  # the verdict was raised to chua_du_can_cu because the receiver is a confirmed scam account
             "chat_saw": None,  # {"turns", "account"}: what the last chat call read (set in _next)
@@ -460,10 +461,6 @@ def answer(state: dict, scen: dict[str, Scenario], text: str, image: bytes | Non
     if image_info:
         turn["doc_anh"] = image_info
     return turn
-
-
-def field_label(name: str) -> str:
-    return FIELDS[name].label
 
 
 __all__ = ["new_state", "start", "answer", "stop", "fill_table", "MAX_QUESTIONS"]

@@ -11,13 +11,13 @@ A clue is a phone number or a link domain carried by saved reports. For an accou
 deg(c) is the number of accounts carrying c, A included. Public numbers and domains (and subdomains of public domains)
 never enter the index; a clue carried by more than `hub_cap` accounts, or by A alone, is skipped. Only red accounts add
 to the numerator: an unconfirmed, yellow or staff-cleared neighbour only adds weight to the denominator, so risk never
-passes through an account staff have not confirmed. This is the review's "weighted one-step rule" (e7/flow_eval.py's
-red-only PPR with the multi-hop term removed), without its constant 0.70 factor.
+passes through an account staff have not confirmed. It is e7/flow_eval.py's red-only PPR session score with the
+multi-hop term removed and without its constant 0.70 factor.
 
 Two uses, with the same score and threshold; in both, the account's other saved clues only dilute the score:
 - session warning: the clues of the current session raise it (screenshot strings, chat text); nothing is written;
-- persistent graph yellow: only clues of A carried by saved reports of at least `min_sessions` distinct sessions
-  raise it.
+- persistent graph yellow: only clues of A carried by saved reports of at least `min_sessions` distinct reporters
+  (customers; a report without one counts as its own) raise it.
 Pure functions, no database: the app (e7/service.py) and the offline replay (e7/onestep_replay.py) share them.
 """
 from __future__ import annotations

@@ -1,5 +1,6 @@
-"""The only place that talks to a model provider. Calls go through LangChain chat models; nothing else imports a
-provider SDK or LangChain.
+"""The only place the app calls an LLM provider; every such call goes through LangChain chat models, and no other app
+module imports a provider SDK or LangChain. Jev and the OCR service are plain HTTP calls in core/jev.py and
+core/ocr_check.py; the e1/ experiments keep their own Gemini client.
 
     generate(prompt, image=None, output=None, schema=None, system=None, model=None, retries=5, timeout=600) -> Result
 output: a Pydantic class. The reply is decoded under its JSON schema and validated into it: Result.parsed is the
@@ -221,7 +222,9 @@ def _new_chat_model(model: str, temperature: float | None, max_tokens: int | Non
     extra = {}
     if provider == "local":
         import httpx
-        # Thinking off (Qwen3.5 and Gemma 4 chat templates read enable_thinking)
+        # Thinking off for models whose chat template reads enable_thinking (Qwen3's hybrid models, e.g. Qwen/Qwen3-4B).
+        # The deployed base, Qwen/Qwen3-4B-Instruct-2507, has no thinking mode: its chat template (tokenizer_config.json
+        # on the Hugging Face Hub, read 2026-12-01) does not read the flag, so it changes nothing there.
         extra = {"temperature": temperature, "extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
         timeout = httpx.Timeout(timeout, connect=min(timeout, LOCAL_CONNECT_TIMEOUT))
     return ChatOpenAI(model=name, base_url=url, api_key=_api_key(provider), max_retries=0, timeout=timeout,

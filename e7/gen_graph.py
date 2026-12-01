@@ -15,7 +15,11 @@ Generates a reproducible mock account-entity-report graph containing realistic a
    - Held-out brand-new cold-start rings (25%) with zero prior confirmed seeds
    - Hijacked normal accounts turning scam mid-horizon
 5. Sparse human-confirmed scam seeds (`da_xac_nhan`) with realistic review delay, defaulting to
-   Positive-Unlabeled (PU) mode (`verified_normal_frac=0.0`) to match app/main.py today.
+   Positive-Unlabeled (PU) mode (`verified_normal_frac=0.0`: no staff-cleared accounts).
+
+This generator writes `e7-synth-v1` data. The replays of the shipped rule (`e7/onestep_replay.py`), the money-flow
+experiment (`e7/gen_transfers.py`, `e7/money_replay.py`) and `e7/eval.py` need `e7-synth-v2` data, which this file
+does not generate (`require_v2`).
 
 Usage:
     python -m e7.gen_graph --preset base --seed 20261127 --out data/E7/base
@@ -78,7 +82,7 @@ class GenPreset:
     val_end_day: int = 70                # Days 56..70 = validation / threshold tuning window
     heldout_ring_frac: float = 0.25      # 25% of scam rings are brand-new cold-start rings (> day 55)
     confirmed_scam_frac: float = 0.25    # Only ~25% of early scam accounts get human-confirmed seeds
-    verified_normal_frac: float = 0.0    # 0.0 = PU mode (matches current app/main.py)
+    verified_normal_frac: float = 0.0    # 0.0 = PU mode: no staff-cleared accounts
     n_popular_domains: int = 8           # All 8 popular domains (Shopee, Facebook, Zalo, ...)
     n_shared_hotlines: int = 8           # All 8 delivery / Shopee / bank hotlines
     hub_attach_prob_normal: float = 0.24
@@ -657,7 +661,8 @@ def generate_dataset(preset: GenPreset, seed: int = 20261127) -> dict[str, Any]:
                 "day": confirm_day,
             })
 
-    # Automatic weak flags (`dang_bi_bao_cao`) mirroring app/main.py line 128
+    # Automatic weak flags (`dang_bi_bao_cao`): the first giong_chieu_lua report about an account. The app now needs
+    # such reports from REPORT_CUSTOMERS different customers (e7/service.py); this file keeps its own older rule.
     seen_weak: set[str] = set()
     for r in reports:
         sid = r["so_tk"]
@@ -843,6 +848,13 @@ def load_dataset(data_dir: Path) -> dict[str, Any]:
     else:
         out["staff_calendar"] = []
     return out
+
+
+def require_v2(data: dict[str, Any], who: str) -> None:
+    """Fail with a clear message on data that is not `e7-synth-v2` (this file's own generator writes v1)."""
+    if data.get("schema_version") != "e7-synth-v2":
+        raise ValueError(f"{who} needs e7-synth-v2 data; got {data.get('schema_version')!r} "
+                         f"(preset {data.get('preset', {}).get('name', '?')})")
 
 
 def main() -> None:

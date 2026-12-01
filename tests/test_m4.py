@@ -1,6 +1,6 @@
-"""M4, the account graph in the app (docs/tasks/M4-release-fix.md): live clues warn only this session and write
-nothing; a graph yellow needs saved reports of 2 customers sharing a rare clue directly with a red account; never
-through an unconfirmed account; staff actions; what the customer sees; the staff view."""
+"""The account graph in the app (EXPERIMENTS.md, M4): live clues warn only this session and write nothing; a graph
+yellow needs saved reports of 2 customers sharing a rare clue directly with a red account; never through an
+unconfirmed account; staff actions; what the customer sees; the staff view."""
 import importlib
 import json
 import re
@@ -113,7 +113,8 @@ def test_screenshot_strings_warn_this_session_only(client, db, monkeypatch):
     monkeypatch.setattr(reader, "READERS", [lambda img, model=None, **k: rd])
     s = client.post("/sessions", json={"so_tk": "999000333444", "so_tien": 1000}).json()
     assert s["canh_bao_do_thi"] is False
-    t = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", b"x", "image/png")}).json()
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 8  # the app refuses uploads without an image signature
+    t = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", png, "image/png")}).json()
     assert t["canh_bao_do_thi"] is True
     assert db.account("999000333444") is None and db.graph_alerts() == []
 

@@ -1,4 +1,4 @@
-"""U2 (docs/tasks/U2-report-early-stop-light-yellow.md): the report is saved at the conclusion and the button only
+"""U2 (EXPERIMENTS.md, U2): the report is saved at the conclusion and the button only
 records the choice; the early-stop button; abandoned sessions in the staff view; a file made before U2 keeps its
 reports; light yellow (one customer) and yellow for everyone (two customers)."""
 import importlib

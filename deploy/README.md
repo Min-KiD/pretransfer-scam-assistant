@@ -32,7 +32,8 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
    curl -fsSL https://get.docker.com | sudo sh
    sudo usermod -aG docker $USER && newgrp docker
    ```
-3. The code: `git clone -b release <this repository> && cd pretransfer-scam-assistant`
+3. The code: `git clone -b release <this repository> && cd pretransfer-scam-assistant`, or unpack the submission
+   archive and `cd` into its folder
 4. The tunnel key (once, on any machine): `ssh-keygen -t ed25519 -N "" -C gpu-tunnel -f tunnel_key`. The public half
    (`tunnel_key.pub`) goes into the app box's `.env`; the private half goes to the GPU box only.
 5. `.env`: `cp .env.example .env`, then fill in at least
@@ -53,8 +54,8 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
 6. Start: `docker compose up -d --build` (the first build takes about 2 minutes). The app seeds the demo accounts,
    the five demo reports and the demo world (`app/demo_world.json`, about 300 synthetic accounts) on its first start.
 7. Read the tunnel's host key for the GPU box: `docker compose logs tunnel | grep "host key"`.
-8. Check: `curl https://$APP_DOMAIN/healthz` answers with the model chains; once the GPU box is up, `local.skipped`
-   is false and `ocr.ok` is true.
+8. Check: `curl https://$APP_DOMAIN/healthz` answers `local` and `ocr` (the model chains only to the staff login);
+   once the GPU box is up, `local.skipped` is false and `ocr.ok` is true.
 
 Caddy gets the certificate on the first request (Let's Encrypt; ZeroSSL if Let's Encrypt refuses, e.g. a rate limit on
 sslip.io). If the box cannot reach its own public IP (no hairpin NAT), set `PUBLIC_URL=http://app:8000` so the watcher
@@ -68,7 +69,8 @@ used: 14 GB of venvs, 3 GB of package cache, 8 GB of base model), outbound inter
 needed if `ssh`, `curl` and `gcc` are there (Triton compiles a small C stub when vLLM starts); as root on a bare image
 the script installs them.
 
-1. `git clone -b release <this repository> && cd pretransfer-scam-assistant`
+1. `git clone -b release <this repository> && cd pretransfer-scam-assistant`, or unpack the submission archive and
+   `cd` into its folder
 2. The private tunnel key: copy it to `STATE_DIR/tunnel_key` (default `/workspace/pretransfer-gpu/tunnel_key` when
    `/workspace` exists, else `.cache/gpu/tunnel_key` in the checkout) and `chmod 600` it.
 3. `deploy/gpu/gpu.env` (git-ignored; `KEY=VALUE` lines, read as text, so no quoting needed):
@@ -85,10 +87,13 @@ the script installs them.
 
 The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's own Python 3.12 (14 GB; about 70
 minutes on the rehearsal server, whose link gave about 4 MB/s: a pod's link is usually much faster, so expect less),
-downloads the base model (8 GB) and the adapter (64 MB, its sha256 checked; any other file stops the script), loads
-vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start reuses all of it: 54 s from
-start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run step 4 again: finished
-downloads stay in the package cache.
+downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (64 MB, its sha256 checked; any other file stops
+the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start reuses all
+of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run step 4
+again: finished downloads stay in the package cache.
+Right after `running` the script sends one chat completion to vLLM and one phone screenshot (the first
+`web/samples/*.png`, in the request format of `core/ocr_check.py`) to the OCR service, so the first visitor does not
+wait for first-request work; each logs one `warm-up:` line, and a failed one changes nothing else.
 The script stays in the foreground and restarts vLLM, the OCR service or the tunnel when one exits (2 s, doubling to
 60 s; measured: vLLM killed → answering again after about 70 s, OCR killed → back after 8 s); it stops only when
 `nvidia-smi` fails three times in a row. Logs: `STATE_DIR/logs/{vllm,ocr,tunnel}.log`, cut at 50 MB. Stop:
@@ -150,8 +155,9 @@ wrong passwords from one IP block that IP for 10 minutes (in memory: a restart f
 
 **Demo data and what visitors change.** The app's first start adds the demo accounts and five demo reports for the
 staff pages, and the demo world: about 300 synthetic accounts with their transfers, reports and staff-confirmed red
-labels (`app/demo_world.json`, made offline by `python -m app.build_world` from the E7 synthetic data; no real
-person or account). Its yellow accounts come from the app's own rules at seeding. The page's "Tài khoản thử" list
+labels (`app/demo_world.json`, made offline in a checkout by `python -m app.build_world` from the E7 synthetic data;
+the builder is not in the image; no real person or account). Its yellow accounts come from the app's own rules at
+seeding. The page's "Tài khoản thử" list
 (`GET /demo/accounts`) names one account per behaviour; `user1`-`user3` each own one world account. A receiver is
 "familiar" for a customer (no check offered) only if that customer paid it in the world, or paid it after their own
 check about it ended "giống bình thường"; a "Bỏ qua, chuyển" or a "Vẫn chuyển" after a warning never makes it
@@ -187,6 +193,7 @@ App box (`.env`; also see `.env.example`):
 | `TABLE_FILL` | `per_message` | `per_message` or `whole` |
 | `SESSIONS_PER_IP_HOUR` | 60 | new sessions one visitor IP may start per hour; 0 = no limit (kept in memory: a restart forgets it) |
 | `JEV` | off | `on`: Jev score per saved report for the staff queue (needs `TYPESAFE_API_KEY`) |
+| `LIGHT_YELLOW_OTHERS` | `nhac_nhe` | what other customers see while one customer's checks found an account scam-like: `nhac_nhe` a neutral reminder, `khong` nothing |
 | `OCR_URL` | `http://tunnel:8100` | empty: no OCR cross-check |
 | `APP_DOMAIN` | required | the HTTPS name |
 | `TUNNEL_PUBKEY` | required | the GPU box's public tunnel key |
@@ -214,9 +221,14 @@ GPU box (`deploy/gpu/gpu.env` or the environment, which wins):
 | `MAX_MODEL_LEN`, `MAX_NUM_SEQS` | 16384, 8 | vLLM context length and concurrent sequences |
 | `SERVED_NAME` | `qwen3-4b-e13c` | the adapter's model name (the app's `local:qwen3-4b-e13c`) |
 | `BASE_MODEL` | `Qwen/Qwen3-4B-Instruct-2507` | base model repo |
+| `BASE_REVISION` | `cdbee75f17c01a7cc42f958dc650907174af0554` for that repo, else empty | the base model's commit (`EXPERIMENTS.md`, E12 names it as `cdbee75f17`); empty = the repo's latest |
+| `VLLM_VERSION` | 0.34.0 | the vLLM release installed into its venv (a new value means a fresh venv) |
+| `VLLM_PORT`, `OCR_PORT` | 8000, 8100 | local ports of vLLM and the OCR service on 127.0.0.1; the tunnel still arrives at `tunnel:8000` and `tunnel:8100` |
 | `OCR` | on | `off`: no OCR service on this box |
 | `STATE_DIR` | `/workspace/pretransfer-gpu`, else `.cache/gpu` | venvs, weights, logs, the tunnel key |
 | `HF_HOME`, `PADDLE_PDX_CACHE_HOME` | inside `STATE_DIR` | model caches |
+| `GPU_ENV` | `deploy/gpu/gpu.env` | the settings file read when a setting is not in the environment |
+| `UV_HTTP_TIMEOUT` | 300 | uv's HTTP timeout in seconds for the installs |
 
 ## How the tunnel is fenced
 

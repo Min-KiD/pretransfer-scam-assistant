@@ -54,7 +54,7 @@ def load(db: DB, world: dict[str, Any], now: float | None = None) -> list[str]:
         return now + (float(t) - end) * DAY
 
     red = {k: t for k, t in world["do"]}
-    with db.lock, db.conn:
+    with db.transaction():  # joins the reset's transaction when app/seed.py calls it
         c = db.conn
         c.executemany(
             "INSERT OR IGNORE INTO account_labels (so_tk, ngan_hang, chu_tk, loai, nhan, dat_boi, cap_nhat, mo_luc) "

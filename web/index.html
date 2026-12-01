@@ -49,8 +49,8 @@
     <div id="warn" class="hidden"></div>
     <div id="log"></div>
     <form id="send">
-      <label class="file" title="Gửi ảnh">Ảnh<input id="img" type="file" accept="image/*"></label>
-      <input id="msg" autocomplete="off" placeholder="Nhập câu trả lời...">
+      <label class="file" title="Gửi ảnh">Ảnh<input id="img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <input id="msg" autocomplete="off" maxlength="2000" placeholder="Nhập câu trả lời...">
       <button class="primary" id="send_btn">Gửi</button>
     </form>
     <div id="attach" class="attach hidden"><img id="attach_img" alt=""><span id="attach_name"></span>
@@ -277,9 +277,7 @@ function techTurn(t, secs) {
       before ? ` (dự phòng sau ${before})` : ""} · ${c.giay.toFixed(1)} s`);
   }
   if (secs) rows.push(`Cả lượt: ${secs.toFixed(1)} s.`);
-  const dist = Object.entries(t.phan_phoi || {}).map(([k, p]) =>
-    `<tr><td>${esc(names[k] || k)}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("");
-  d.innerHTML = rows.map(r => `<div>${r}</div>`).join("") + (dist ? `<table>${dist}</table>` : "");
+  d.innerHTML = rows.map(r => `<div>${r}</div>`).join("");
   return d;
 }
 const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";

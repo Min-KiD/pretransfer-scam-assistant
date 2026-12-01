@@ -1,12 +1,14 @@
-# OCR service of core.ocr_check (e1/ocr_service.py, E14). Separate from requirements.txt: it needs a CUDA GPU.
-# Python 3.12; torch 2.11.0 built for CUDA 13.0 (NVIDIA driver 580 on the box it was measured on).
-#   uv venv -p 3.12 .venv-ocr && echo "PyYAML==6.0.3" > /tmp/ocr-override.txt
+# OCR service of core.ocr_check (e1/ocr_service.py; EXPERIMENTS.md, E14). Separate from requirements.txt: it needs a
+# CUDA GPU. Python 3.12; torch 2.11.0 built for CUDA 13.0 (NVIDIA driver 580 on the box it was measured on).
+# deploy/gpu/start.sh installs it this way (into STATE_DIR/venv-ocr):
+#   uv venv --python-preference only-managed -p 3.12 .venv-ocr && echo "PyYAML==6.0.3" > /tmp/ocr-override.txt
 #   uv pip install -p .venv-ocr -r requirements-ocr.txt --override /tmp/ocr-override.txt \
 #     --extra-index-url https://download.pytorch.org/whl/cu130 --index-strategy unsafe-best-match
 #   PADDLE_PDX_CACHE_HOME=<cache dir> .venv-ocr/bin/python -m e1.ocr_service --port 8100 --warmup <any image>
 # The override: paddlex 3.7.2 declares PyYAML==6.0.2, the measured environment runs 6.0.3 (installed without the
-# resolver). With it this list resolves for Python 3.12 / manylinux x86_64 (checked with uv pip compile on 30/11;
-# a fresh install was not run).
+# resolver). With it this list resolves for Python 3.12 / manylinux x86_64, and a fresh install from it into an empty
+# venv, followed by the service's start, ran in the deployment rehearsal (EXPERIMENTS.md, D2; times in
+# deploy/README.md, GPU box).
 # The first start downloads PP-OCRv6_medium_det and PP-OCRv6_medium_rec (safetensors) into PADDLE_PDX_CACHE_HOME;
 # later starts can set PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True.
 # List = every installed distribution with a module loaded in the measured service process after one read, pinned
