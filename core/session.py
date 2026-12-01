@@ -47,10 +47,14 @@ TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa �
 # opens with this sentence.
 FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là tài khoản lừa đảo."
 # The same floor when the account-graph warning (M4, decided by the caller: graph_floor) holds for the session: an
-# ordinary guess ends chua_du_can_cu and the conclusion opens with this sentence (no number, account or score).
+# ordinary guess ends chua_du_can_cu. The conclusion is then this sentence and GRAPH_FLOOR_CHECKS, both fixed (no
+# number, account or score), with no wording call: the model's chua_du_can_cu text ("not enough to tell, still
+# missing ...") and the generic checks contradict "your story looks ordinary" and miss the reason.
 GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này dùng chung số điện thoại "
                     "hoặc đường link với một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy kiểm tra thêm trước khi "
                     "chuyển.")
+GRAPH_FLOOR_CHECKS = ("Hỏi lại người nhận qua kênh bạn vẫn dùng, không qua số điện thoại hay đường link vừa được gửi",
+                      GENERIC_CHECKS[1])
 # Early stop (U2): the first press of "Dừng, tôi muốn chuyển" asks for one more answer (no model call, not in the
 # history the chat model reads); a second press, or one after that answer, concludes from the chat model's latest
 # guess. An ordinary guess is not trusted that early: it ends chua_du_can_cu. The conclusion opens with STOP_TEXT.
@@ -311,10 +315,10 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
     """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
     it (a failure there is logged and replaced, see the module docstring). Floors: an ordinary guess for a receiver
     staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT; so does an ordinary
-    guess while graph_floor(state) is true (the caller's account-graph warning for this session, asked only then),
-    with GRAPH_FLOOR_TEXT and san_do_thi in the conclusion. The conclusion keeps the chat model's guess (du_doan).
-    early: the customer stopped the questions (stop), so the verdict is early_verdict and the text opens with
-    STOP_TEXT."""
+    guess while graph_floor(state) is true (the caller's account-graph warning for this session, asked only then):
+    the text is GRAPH_FLOOR_TEXT and the checks GRAPH_FLOOR_CHECKS, with no wording call (the table is still filled,
+    for staff), and san_do_thi in the conclusion. The conclusion keeps the chat model's guess (du_doan). early: the
+    customer stopped the questions (stop), so the verdict is early_verdict and the text opens with STOP_TEXT."""
     if early:
         muc = early_verdict([du_doan], scen)
     elif du_doan == chat.CHUA_DU:
@@ -330,7 +334,7 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
     t = state["table"]
     base = conclude(t, scen)  # from the table: the distribution and the runner-up for the evidence
     if muc == chat.CHUA_DU:
-        top, signs, checks = base.top, [], list(GENERIC_CHECKS)
+        top, signs, checks = base.top, [], list(GRAPH_FLOOR_CHECKS if graph else GENERIC_CHECKS)
         _, gains = choose_field(t, [], scen, posterior(t, scen))
         missing = sorted(gains, key=gains.get, reverse=True)[:3]
     else:
@@ -340,14 +344,15 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
     c = Conclusion(muc, top, base.phan_phoi.get(top, 0.0), base.phan_phoi, signs, checks,
                    evidence(t, top, second, scen), missing)
     ten = scen[top].ten
-    try:
-        text = _call(state, "ket_luan", lambda m, **g: dialog.viet_ket_luan(c, ten, t, model=m, **g)).text
-    except llm.LLMError:
-        text = template_conclusion(c, ten)
+    if graph:  # fixed words only (see GRAPH_FLOOR_TEXT); never with early (an early stop is never ordinary)
+        text = GRAPH_FLOOR_TEXT
+    else:
+        try:
+            text = _call(state, "ket_luan", lambda m, **g: dialog.viet_ket_luan(c, ten, t, model=m, **g)).text
+        except llm.LLMError:
+            text = template_conclusion(c, ten)
     if state["floor"]:
         text = f"{FLOOR_TEXT} {text}"
-    if graph:
-        text = f"{GRAPH_FLOOR_TEXT} {text}"
     if early:
         text = f"{STOP_TEXT} {text}"
     state["done"], state["pending"] = True, None

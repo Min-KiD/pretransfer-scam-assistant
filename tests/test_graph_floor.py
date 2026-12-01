@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core import chat, dialog, llm, settings
-from core.session import GRAPH_FLOOR_TEXT
+from core.session import GRAPH_FLOOR_CHECKS, GRAPH_FLOOR_TEXT
 
 PASSWORD = "mat-khau-cua-bai-test"  # test values, never the real ones
 RED, REPORT_YELLOW = "000123450010", "000123450007"  # hand-made demo accounts (core.lookup)
@@ -81,16 +81,24 @@ def queued(client, sid):
     return next(r for r in client.get("/staff/queue").json() if r["id"] == rid)
 
 
+def kinds(t):
+    """The model calls of this turn ("Xem chi tiết kỹ thuật")."""
+    return [c["loai"] for c in t["ky_thuat"]]
+
+
 def assert_floored(client, sid, t):
-    assert t["ket_luan"]["muc"] == "chua_du_can_cu"
-    assert (t["ket_luan"]["san_do_thi"], t["ket_luan"]["du_doan"]) == (True, ORDINARY)  # "Xem chi tiết kỹ thuật"
-    assert t["text"].startswith(GRAPH_FLOOR_TEXT) and P1 not in t["text"] and RED not in t["text"]
+    k = t["ket_luan"]
+    assert k["muc"] == "chua_du_can_cu"
+    assert (k["san_do_thi"], k["du_doan"]) == (True, ORDINARY)  # "Xem chi tiết kỹ thuật"
+    # fixed words only: the sentence and the checks that fit the reason, no signs, no wording call
+    assert t["text"] == GRAPH_FLOOR_TEXT and (k["dau_hieu"], k["viec_can_kiem_tra"]) == ([], list(GRAPH_FLOOR_CHECKS))
+    assert "ket_luan" not in kinds(t) and "dien_bang" in kinds(t)  # the story table is still filled for staff
     q = queued(client, sid)
     assert (q["muc"], q["san_do_thi"], q["du_doan"]) == ("chua_du_can_cu", True, ORDINARY)
 
 
 def assert_not_floored(client, sid, t, muc="giong_binh_thuong"):
-    assert t["ket_luan"]["muc"] == muc and GRAPH_FLOOR_TEXT not in t["text"]
+    assert t["ket_luan"]["muc"] == muc and GRAPH_FLOOR_TEXT not in t["text"] and "ket_luan" in kinds(t)
     assert t["ket_luan"]["san_do_thi"] is False
     assert queued(client, sid)["san_do_thi"] is False
 

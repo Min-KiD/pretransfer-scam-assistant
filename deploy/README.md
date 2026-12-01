@@ -159,11 +159,12 @@ familiar. Visitors share one database: "giống chiêu lừa" sessions from two 
 "đang bị báo cáo" (yellow) for every later visitor; reports that share a phone number or link put the related
 accounts on the staff graph. While the session's phone numbers or links are shared with a staff-confirmed account, or
 the receiver is yellow from the account graph, a check never ends "giống bình thường": it ends "chưa đủ căn cứ" with
-a fixed sentence, and the staff queue marks the report (`san_do_thi`, the model's guess in `du_doan`). A "Bỏ qua,
-chuyển" is listed on the staff page under "Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài
-khoản này" holds per customer until the account looks worse. The staff page's "Khôi phục dữ liệu mẫu" puts back the
-labels, reports, graph alerts, skips, "do not remind" marks and transfers of the seed, the demo world loaded again
-(about 0.2 s); `python -m app.seed --reset` does the same and also deletes every session and message.
+a fixed sentence and two fixed checks (no wording model call), and the staff queue marks the report (`san_do_thi`,
+the model's guess in `du_doan`). A "Bỏ qua, chuyển" is listed on the staff page under "Chuyển không kiểm tra" and
+never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the account looks worse. The staff
+page's "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips, "do not remind" marks and transfers
+of the seed, the demo world loaded again (about 0.2 s); `python -m app.seed --reset` does the same and also deletes
+every session and message.
 
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and
