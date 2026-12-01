@@ -184,7 +184,7 @@ def test_world_file_has_no_ground_truth_and_no_local_path():
                 yield from keys(v)
 
     assert not [k for k in keys(json.loads(text)) if k.startswith("gt_")]
-    assert "gt_" not in text and "/home/" not in text
+    assert "gt_" not in text and str(Path.home()) not in text and str(ROOT) not in text
 
 
 def test_every_data_file_the_seed_reads_goes_into_the_image():
