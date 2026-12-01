@@ -1,9 +1,10 @@
 # scenarios/: the 25 situations the product recognises
 
 One YAML file per scenario: 15 scams (`nhom: lua_dao`) and 10 ordinary transfers (`nhom: binh_thuong`, ids starting
-with `bt_`). The team wrote them from public police and news warnings. The chat model reads every scenario's name and
-description (`ten`, `mo_ta`) in its prompt and answers with a scenario id; the conclusion shows the chosen
-scenario's signs and checks. Catalogue v1 had 15 of these; T4 added 10 (`EXPERIMENTS.md`, T4).
+with `bt_`). The team wrote the scam scenarios from public police and news warnings; the ordinary ones are the team's
+own. The chat model reads every scenario's name and description (`ten`, `mo_ta`) in its prompt and answers with a
+scenario id; the conclusion shows the chosen scenario's signs and checks. Catalogue v1 had 15 of these; T4 added 10
+(`EXPERIMENTS.md`, T4).
 
 ## Keys
 

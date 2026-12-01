@@ -12,7 +12,9 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 - **The untrained 4B model is far behind** (69.1% right, 32 of 225 scams called ordinary, E12). The gain comes from the
   teacher's dialogues (T5, E13).
 - **The paid models stay as fallback.** If the GPU box is down or slow (8 s timeout), the turn goes to
-  `gemini-3.5-flash-lite`, then `claude-haiku-5-5`; each failure was injected in a rehearsal (D2, R1).
+  `gemini-3.5-flash-lite`, then `claude-haiku-5-5`. Unit tests cover a local model that is down, hangs or is skipped,
+  and every model down (`tests/test_fallback.py`); the rehearsal injected five faults: no GPU box, vLLM killed, OCR
+  service killed, tunnel cut, frozen box (D2).
 - **Cost of the choice:** a rented GPU, and about 1.7 s per turn against 0.9 s for `gemini-3.5-flash-lite` (E13).
   The fine-tune was scored on test set v2 twice, and the decision to train Run C followed Run B's result (E13).
 
@@ -38,9 +40,9 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 
 ## Why at most three questions
 
-- The limit was set in the first design (catalogue v1), to keep the check short at the payment step (the page offers
-  "Kiểm tra nhanh 30 giây?"). It was not tuned. Every chat experiment scores "right scenario after 3 questions" (E2
-  onward).
+- The limit was set in the first design (catalogue v1), to keep the check short at the payment step. It was not
+  tuned, and the time a customer needs was not measured; one model turn takes about 1.7 s (E13). Every chat
+  experiment scores "right scenario after 3 questions" (E2 onward).
 - In practice the product asks fewer: 0.92 questions per session on average with the name match unknown; 3
   questions in 7 of 475 sessions under the E13 condition (E13, E17).
 - The customer can stop at any time ("Dừng, tôi muốn chuyển"); replayed, a stop after the first answer still flags 204
@@ -53,8 +55,9 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
   matches PPR (base preset: 93.6% of scam sessions warned at 2.00% of ordinary, PPR 94.7% at 2.27%) (E7).
 - **The classifier's score was not the graph's.** The account classifier's PR-AUC of 0.99 came from the averaged chat
   verdict; validation set the graph weight to 0 in 11 of 11 presets (E7).
-- **It can be explained to staff and to the customer:** "this account shares a phone with a confirmed scam account".
-  PPR still orders the staff view, where explanation matters less.
+- **It can be explained to staff and to the customer:** a phone number or link from the customer's story or
+  screenshot also appears in reports about a staff-confirmed account. PPR still orders the staff view, where
+  explanation matters less.
 - **Red comes only from staff.** The graph raises a session warning and, with reports from two sessions, a yellow
   that orders staff review (M4).
 
@@ -81,9 +84,12 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 
 ## Why Vietnamese identifiers and experiment-named packages were kept
 
-- The measured code and the shipped code are the same files. The simulator imports the product's chat prompt,
-  account line and scenario loader from `core/` (`sim/run.py`); the graph rule the app runs is `e7/one_step.py`, the
-  one the replay measured; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14 measured.
+- The measured prompts and the shipped prompts are the same bytes. The chat runs up to E17 were made while the prompt
+  lived in `sim/run.py`; it moved to `core/chat.py` on 29 Nov unchanged, and `tests/test_name_match.py` checks the
+  digest of all 1,900 prompts of test set v2 against the one taken on the tree the E17 runs used. The simulator
+  imports the product's chat prompt, account line and scenario loader from `core/`; the graph rule the app runs is
+  `e7/one_step.py`, the one the replay measured; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14
+  measured.
 - Renaming packages or fields after the measurements would break that link and every stored row (`results/` uses
   the same keys). Identifiers follow the scenario files, which are written in Vietnamese for Vietnamese users:
   `kich_ban` (scenario), `bang_that` (story table), `nhan` (account label). The README glossary translates them.

@@ -90,6 +90,8 @@ package beyond the rows above.
 
 ## Data
 
-- Scenarios (`scenarios/`) were written by the team from public police and news warnings; each file lists its sources.
-- The 56 real scam screenshots and 89 real case reports were published by police and news sites. They were used only
-  to score models and are not included in this repository.
+- Scenarios (`scenarios/`): the 15 scam scenarios were written by the team from public police and news warnings and
+  list their sources; the 10 ordinary scenarios are the team's own (`do_tin_cay: tu_viet`).
+- The 56 real scam screenshots and 89 real case reports were published by police, government and news sites. They
+  were used only to score models and are not included in this archive; each item's source page is listed in
+  [`docs/data-sources.md`](docs/data-sources.md).

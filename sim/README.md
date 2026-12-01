@@ -2,8 +2,9 @@
 
 An LLM plays the customer from a case file (true scenario, story table, persona, opening message); the assistant
 under test chats with it; code scores the final guess. Every chat number in `EXPERIMENTS.md` comes from here. The
-simulator imports the product's chat prompt, account line and scenario loader from `core/`, so what is measured is
-the code the product runs.
+simulator imports the product's chat prompt, account line and scenario loader from `core/`. The prompts the product
+sends are the same bytes as the prompts the E17 runs measured: `tests/test_name_match.py` checks the digest of all
+1,900 test-set prompts against the one taken on the tree those runs used.
 
 ## Case sets
 
@@ -16,6 +17,9 @@ the code the product runs.
 | `cases_v2/_dropped.json` | 1 ordinary case dropped by the re-read | `gpt-6.2-sol` re-read | as above | T6 | frozen |
 | `cases_v2/_viec.json` | purpose lines per scenario (25 keys) | `gpt-6.2-sol` | as above | T6 | frozen |
 | `cases_v2/_cost.json` | spend of the T6 writing calls (569 calls, 1.33 USD) | | | T6 | written by `sim.t6_cases` |
+
+Seeds are arbitrary integers written like dates; they are not run dates (test set v2, seed 20261128, was committed
+on 26 Nov).
 
 **`cases/` is known to be noisy.** Its account labels were drawn at random from five values for both groups, so 24 of
 its 80 ordinary cases carry a staff-confirmed scam label, and some story tables contradict themselves. False-alarm
@@ -61,5 +65,7 @@ are in `results/`.
 
 ## Other files
 
-- `viec_dang_lam.yaml`: 3-4 purpose lines per scenario for training stories (T4b).
-- `gia_tri_bang_loi.yaml`: story-table values in plain Vietnamese, shown to the story writer (T4b).
+- `viec_dang_lam.yaml`: 3-4 purpose lines per scenario for training stories (T4b), written on 2026-11-26 by the
+  team's AI coding assistant from each scenario's `mo_ta` and `cac_buoc`.
+- `gia_tri_bang_loi.yaml`: story-table values in plain Vietnamese, shown to the story writer and the simulated user
+  (T4b).

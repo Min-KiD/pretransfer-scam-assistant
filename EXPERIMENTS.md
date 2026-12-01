@@ -511,9 +511,11 @@ with a training opening 0. On Run B's `train_final.jsonl`: all 0 as well. Story 
 231 of 475 for Run C's file, 216 for Run B's (see "How to read the numbers" and E17). The step that joined
 `train_final.jsonl` and `train_extra.jsonl` into `train_final2.jsonl` is not in the archive.
 
-Run / report: `python -m e1.chat_lora train --rank 16 --epochs 3 --train data/T5/opus/train_final2.jsonl --val
-data/T5/opus/val_all.jsonl --out ...` (Run C); sessions with `python -m sim.e5 --models local:... --cases
-sim/cases_v2 --order-seed ...`; report `python -m e6.e13_report`; teacher forcing `python -m e1.chat_lora_tf`.
+Run / report: Run C was trained with `python -m e1.chat_lora train --base Qwen/Qwen3-4B-Instruct-2507 --train
+data/T5/opus/train_final2.jsonl --val data/T5/opus/val_all.jsonl --rank 16 --epochs 3 --out .cache/e13/lora/runC
+--max-len 4096 --gate-steps 0`, as the driver ran it (Run B: `train_final.jsonl`, `--epochs 1`; both lines in the
+`e1/chat_lora.py` docstring); sessions with `python -m sim.e5 --models local:... --cases sim/cases_v2 --order-seed
+...`; report `python -m e6.e13_report`; teacher forcing `python -m e1.chat_lora_tf`.
 Training ran on an RTX 4060 Ti 16 GB with torch 2.14.0, transformers 5.22.2, peft 0.22.0. Rows:
 [`results/E13/run_b/`](results/E13/run_b/) and [`results/E13/run_c/`](results/E13/run_c/), 475 sessions each;
 `python results/score.py results/E13/run_c/sessions.jsonl` prints the Run C column.

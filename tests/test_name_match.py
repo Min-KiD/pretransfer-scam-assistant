@@ -63,3 +63,44 @@ def test_default_prompt_unchanged_and_unknown_changes_only_the_line(monkeypatch,
     # The simulated user still knows the real value in both arms.
     assert [c["tai_khoan"]["ten_khop_tu_xung"] for c in user_default + user_unknown] == [value, value]
     assert case["tai_khoan"]["ten_khop_tu_xung"] == value  # the case itself is not modified
+
+
+# Digests of the 1,900 assistant prompts (475 cases of sim/cases_v2, turns with 0, 1, 2, 3 questions asked) and their
+# schemas, built with the scripted assistant and user below. Computed on 1 Dec 2026 on the tree the E17 runs used
+# (prompt still in sim/run.py) and on this tree (prompt in core/chat.py): equal on both, so the prompts the product
+# sends are the same bytes as the prompts E17 measured. The question and the answer must stay exactly as written,
+# or the digests change.
+DIGESTS = {"case": "c6e0c6371b9f81e0abe506f8139b5ac53b7256926e56bfce440cea74690b80e9",
+           "unknown": "305c9abb86d4eb4b2cf9523925fbb89e995d2daadee76cf58f45bfaa7367e169"}
+
+
+@pytest.mark.parametrize("mode", ["case", "unknown"])
+def test_prompts_are_the_bytes_e17_measured(monkeypatch, scen, mode):
+    import hashlib
+    from types import SimpleNamespace as NS
+
+    got = []
+
+    def fake(prompt, *_a, **k):
+        got.append((prompt, json.dumps(k.get("schema"), sort_keys=True, ensure_ascii=False)))
+        return NS(output={"du_doan": "chua_du_can_cu", "cau_hoi": "Người đó liên lạc với bạn qua đâu?"}, seconds=0.0,
+                  tokens_in=0, tokens_out=0, usd=0.0, retries=0, tokens_thought=0, model="x", text="")
+
+    def user(_case, _scen, _history):
+        return NS(text="Qua Zalo, mình chưa gặp trực tiếp.", seconds=0.0, usd=0.0)
+
+    monkeypatch.setattr(llm, "generate", fake)
+    kw = {} if mode == "case" else {"name_match": "unknown"}
+    h, prompts, unknown = hashlib.sha256(), 0, 0
+    for p in sorted(CASES.glob("*.json")):
+        if p.name.startswith("_"):
+            continue
+        got.clear()
+        run.run_tu_do(json.loads(p.read_text(encoding="utf-8")), scen, _Budget(), model="x", victim_fn=user, **kw)
+        for prompt, schema in got:
+            h.update(prompt.encode()); h.update(b"\x00"); h.update(schema.encode()); h.update(b"\x00")  # noqa: E702
+            unknown += "chưa rõ có khớp" in prompt
+        prompts += len(got)
+    assert prompts == 1900
+    assert unknown == (0 if mode == "case" else 1900)
+    assert h.hexdigest() == DIGESTS[mode]

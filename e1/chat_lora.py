@@ -4,12 +4,15 @@ teacher's files of the abandoned Run A; the kept runs pass the Opus teacher's fi
 Runs on the GPU server in a venv with the packages of requirements-train.txt (torch, transformers, peft);
 `check` needs only the tokenizer (CPU).
 
-The two kept runs, exactly (alpha always equals --rank, so both have alpha 16; each command is one line):
-  Run B: python -m e1.chat_lora train --train data/T5/opus/train_final.jsonl --val data/T5/opus/val_all.jsonl
-           --rank 16 --epochs 1 --max-len 4096 --out .cache/e13/lora/runB
-  Run C: python -m e1.chat_lora train --train data/T5/opus/train_final2.jsonl --val data/T5/opus/val_all.jsonl
-           --rank 16 --epochs 3 --lr 2e-4 --grad-accum 16 --seed 3407 --out .cache/e13/lora/runC
-Run B's --max-len 4096 is recorded in its meta.json (no row was longer). The shipped adapter is Run C epoch-2.
+The two kept runs, exactly as the driver ran them (`scripts/e13_run.sh`, not in this archive; each command is one
+line, the paths relative to the repo root):
+  Run B: python -m e1.chat_lora train --base Qwen/Qwen3-4B-Instruct-2507 --train data/T5/opus/train_final.jsonl
+           --val data/T5/opus/val_all.jsonl --rank 16 --epochs 1 --out .cache/e13/lora/runB --max-len 4096 --gate-steps 0
+  Run C: python -m e1.chat_lora train --base Qwen/Qwen3-4B-Instruct-2507 --train data/T5/opus/train_final2.jsonl
+           --val data/T5/opus/val_all.jsonl --rank 16 --epochs 3 --out .cache/e13/lora/runC --max-len 4096 --gate-steps 0
+Every other setting is the default, and each run's meta.json records it: alpha 16 (alpha always equals --rank),
+lr 2e-4, grad-accum 16, batch 1, seed 3407. The meta files also record max_len 4096 for both runs. The shipped
+adapter is Run C epoch-2.
 
   python -m e1.chat_lora check [--base Qwen/Qwen3-4B-Instruct-2507]
   python -m e1.chat_lora train --rank 16 --out /tmp/x --no-grad-ckpt --max-steps 2   # speed/memory test, no save
