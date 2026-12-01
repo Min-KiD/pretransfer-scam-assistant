@@ -7,7 +7,10 @@ included. Names inside the conversations belong to made-up characters of the tes
 ## Chat sessions on test set v2
 
 One JSON line per session: `case` (file in `sim/cases_v2/`), `kich_ban` (true scenario), `nhom` (`lua_dao` scam or
-`binh_thuong` ordinary), `preds` (the guess after each turn; the last one is the conclusion), `turns`, `n_asked`.
+`binh_thuong` ordinary), `preds` (the guess after each turn), `turns`, `n_asked`. The last guess is what the tables
+count; in the product the floors (`core/session.py::_conclude`) can turn an ordinary last guess into "chưa đủ căn
+cứ". `results/score.py` counts guesses only, so the stored files and every number it prints are unchanged by the
+floors.
 
 | File | Experiment | Chat model |
 |---|---|---|

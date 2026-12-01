@@ -22,12 +22,15 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 
 - The chat model returns a scenario guess. Code maps it to one of three levels (`core/session.py::_conclude`): a scam
   scenario gives `giong_chieu_lua`, an ordinary one `giong_binh_thuong`, anything else `chua_du_can_cu`.
-- Code then applies the floors: a staff-confirmed receiver, a graph warning or an early stop never ends "looks
-  ordinary". The writing model gets the level, the matched scenario and the evidence as input and only words the
-  explanation; the page shows the level from the code, not from the text. A graph warning uses fixed words, with no
-  model call.
+- Code then applies the floors: a staff-confirmed receiver, a graph warning (a clue of the session or a graph-yellow
+  receiver) or an early stop never ends "looks ordinary", and since 1 Dec neither does an ordinary guess of a
+  scenario whose file says it cannot be told apart from a scam (`kho_phan_biet_voi`; one scenario, E17). The writing
+  model gets the level, the matched scenario and the evidence as input and only words the explanation; the page shows
+  the level from the code, not from the text. A graph warning and the look-alike floor use fixed words, with no model
+  call.
 - So a model's wording cannot change the level, every rule is testable without a model (`tests/test_session.py`,
-  `tests/test_graph_floor.py`), and if the writing model fails a template text is shown instead.
+  `tests/test_graph_floor.py`, `tests/test_look_alike_floor.py`), and if the writing model fails a template text is
+  shown instead.
 
 ## Why warn and never block
 
@@ -54,8 +57,8 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
   but the baseline lacked the rarity weight and threshold PPR had. Given the same weight and threshold, one step
   matches PPR (base preset: 93.6% of scam sessions warned at 2.00% of ordinary, PPR 94.7% at 2.27%) (E7).
 - **The classifier's score was not the graph's.** The account classifier's PR-AUC of 0.99 came from the averaged chat
-  verdict; validation set the graph weight to 0 in 11 of 11 presets with the review's library versions and in 10 of
-  11 with the versions the archive pins (E7).
+  verdict; the PPR weight chosen on validation (`ppr_gamma`) is 0 in 11 of 11 presets with the review's library
+  versions and in 10 of 11 with the versions the archive pins (E7).
 - **It can be explained to staff and to the customer:** a phone number or link from the customer's story or
   screenshot also appears in reports about a staff-confirmed account. PPR still orders the staff view, where
   explanation matters less.

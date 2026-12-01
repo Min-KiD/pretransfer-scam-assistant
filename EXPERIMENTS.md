@@ -56,6 +56,11 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 - **Scam called ordinary:** a scam case whose final guess is an ordinary scenario. **Scam not flagged:** scam called
   ordinary plus scam cases that ended "not enough evidence". **Ordinary flagged:** an ordinary case whose final guess
   is a scam scenario. Tables from T6 on give all three.
+- **Guesses, not the product's verdict.** The chat runners (`sim/run.py::run_tu_do`, used by `sim.e5` for E12, E13,
+  E17 and T6) call the chat model directly and store its guesses in `preds`; they do not call `core/session.py`, so
+  none of the product's floors (red, graph, look-alike) applies. A rerun of those commands on this tree therefore
+  scores guesses as before; the stored field `conclusion` is the group of the last guess. Where a section states what
+  the floors change, it is a recount of stored sessions (E17).
 - **Intervals:** `[a, b]` is a Wilson 95% interval for a rate, or a paired bootstrap interval for a difference.
   Paired tests on the same cases are exact McNemar tests. Each configuration was run once unless a section says
   otherwise.
@@ -322,10 +327,11 @@ chat verdicts drawn from measured error rates). The design and its results are k
 - **A review found the comparison unequal:** the PPR flow had a rarity weight and a quantile threshold, the one-step
   rule had neither. With the same weight and threshold the one-step rule gives the same result: base 93.6 / 2.00
   (PPR 94.7 / 2.27), `s2_high_heterophily` 95.5 / 1.75 (94.5 / 1.92), `holdout_mixed` 91.4 / 1.49 (93.0 / 1.94),
-  scam % / ordinary % warned. Its other numbers reproduced exactly with the review's library versions (see "Run /
-  report" for the pinned ones). The three one-step figures are field
-  `review_variant.m4` of [`results/M4/replay.jsonl`](results/M4/replay.jsonl): base 424 of 453 scam and 45 of 2,249
-  ordinary sessions, `s2_high_heterophily` 401 of 420 and 40 of 2,288, `holdout_mixed` 433 of 474 and 33 of 2,218.
+  scam % / ordinary % warned. With the review's library versions the first design's tables come out again in 252 of
+  the 253 cells of `result.md`, and the other differs by 0.001 (see "Run / report", which also gives the pinned
+  versions). The three one-step figures are field `review_variant.m4` of
+  [`results/M4/replay.jsonl`](results/M4/replay.jsonl): base 424 of 453 scam and 45 of 2,249 ordinary sessions,
+  `s2_high_heterophily` 401 of 420 and 40 of 2,288, `holdout_mixed` 433 of 474 and 33 of 2,218.
 - **Other review points:** the account classifier's PR-AUC 0.99 is the chat verdict averaged over sessions (the PPR
   weight chosen on validation, `ppr_gamma`, is 0 in 11 of 11 presets with the review's library versions and in 10 of
   11 with the pinned ones; the correct-and-smooth step is on in 2 of 11 in both); the cluster PR-AUC rests on 6
@@ -667,8 +673,10 @@ in every arm. E13 Run C by label: called ordinary 0/150, 0/51, 1/24; right 133/1
 
 **Guess and verdict.** These tables count the chat model's guess. In the product the red floor turns an ordinary
 guess on a staff-confirmed account into "chưa đủ căn cứ" (`core/session.py::_conclude`). One of Q-unknown's 3 scams
-called ordinary (`dat_coc_gia_re__13`) has that label, so 2 of 225 would end "looks ordinary" in the product; the same
-case is E13 Run C's only miss, so Run C would end none that way.
+called ordinary (`dat_coc_gia_re__13`) has that label, so with the red floor alone 2 of 225 would end "looks
+ordinary" in the product; the same case is E13 Run C's only miss, so Run C would end none that way. With the
+look-alike floor as well (below; added after these results were read), a recount of the same sessions gives 0 of 225
+for Q-unknown. The measured figure stays 3 of 225.
 
 **Split by shared story table** (231 cases share a table with a training story: 40 scam, 191 ordinary; 244 do not:
 185 scam, 59 ordinary). Cells: right scenario, scams called ordinary, ordinary flagged.
@@ -706,7 +714,28 @@ flags 4 of 59 ordinary cases against 1; these counts are too small to tell the t
   chat; 3 of 225, so it does not.
 - **The look-alike scenario** `bt_mua_online_nguoi_ban_moi` (buying online from a new seller):
 
-<!-- LOOK-ALIKE RULE: planner -->
+  Its file says the expected conclusion is "chưa đủ căn cứ", because from the story alone it cannot be told apart
+  from `dat_coc_gia_re`; that sentence and the simulator's expected verdict (`sim/perfect.py`) have been in the
+  repository since the first commit, four days before test set v2 was written. Until 1 Dec nothing enforced it: the
+  chat model names the scenario and the product said "looks ordinary". All 3 scams Run C calls ordinary were taken
+  for this scenario (2 `dat_coc_gia_re`, 1 `ctv_online`).
+
+  **The product now applies the file's rule** (`core/session.py::_conclude`, third floor, after the red and graph
+  floors; `tests/test_look_alike_floor.py`): an ordinary guess of this scenario ends "chưa đủ căn cứ" with a fixed
+  sentence and the scenario's own two checks, with no wording call. The floor was added on 1 Dec, after these results
+  were read. The tables above count guesses and are unchanged: 3 of 225 is the measured figure. Recount on the same
+  stored sessions with the floor, added after the results were read (no new run):
+
+  | Arm | Scams ending "looks ordinary" (of 225) | Ordinary ending "not enough evidence" (of 250) |
+  |---|---|---|
+  | Q-unknown (the product's condition) | 3, recount 0 | 8, recount 32 (24 moved by the floor) |
+  | F-unknown (`gemini-3.5-flash-lite`) | 15, recount 8 | 0, recount 25 |
+  | Q-known | 3, recount 1 | 3, recount 25 (22 moved by the floor) |
+
+  The cost: in Q-unknown, 24 of this scenario's 25 honest test cases now end "not enough evidence", and because a
+  receiver becomes familiar only after "looks ordinary" (`app/world.py`), the same shop is offered a check again at
+  the next purchase. The floor was not tested on any other data, and it applies only when the chat model names this
+  scenario.
 
 **Part 3, Jev as a second opinion at the conclusion** (rule set in advance: the chat model says ordinary and Jev picks
 a scam with probability at least 0.7, then "not enough evidence"). It saves none of Run C's 3 misses and moves 7 of

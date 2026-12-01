@@ -3,8 +3,8 @@
 One YAML file per scenario: 15 scams (`nhom: lua_dao`) and 10 ordinary transfers (`nhom: binh_thuong`, ids starting
 with `bt_`). The team wrote the scam scenarios from public police and news warnings; the ordinary ones are the team's
 own. The chat model reads every scenario's name and description (`ten`, `mo_ta`) in its prompt and answers with a
-scenario id; the conclusion shows the chosen scenario's signs and checks. Catalogue v1 had 15 of these; T4 added 10
-(`EXPERIMENTS.md`, T4).
+scenario id; the conclusion shows checks, and the chosen scenario's signs only when it looks like a scam. Catalogue
+v1 had 15 of these; T4 added 10 (`EXPERIMENTS.md`, T4).
 
 ## Keys
 
@@ -19,7 +19,7 @@ scenario id; the conclusion shows the chosen scenario's signs and checks. Catalo
 | `viec_can_kiem_tra` | things to check before paying | the conclusion |
 | `cau_noi_mau` | sample lines a scammer or seller says | readers only |
 | `doi_chieu_voi` (ordinary) | the scam an ordinary scenario looks like | the T5 informed note (`teacher/run.py`) |
-| `kho_phan_biet_voi` | a scenario this one is easily confused with | the loader's check; E2's report (`sim/run.py`) |
+| `kho_phan_biet_voi` | a scenario this one is easily confused with | the loader's check; E2's report (`sim/run.py`); the look-alike floor (`core/session.py::_conclude`) |
 
 ## Sources and how sure they are
 
@@ -47,4 +47,6 @@ the expected conclusion for this situation is "chưa đủ căn cứ", since fro
 from `dat_coc_gia_re` (a cheap deposit scam). The description is part of every chat prompt, so the chat model and
 the teacher both read that sentence.
 
-<!-- LOOK-ALIKE RULE: planner -->
+The product enforces that sentence in code since 1 Dec (`core/session.py::_conclude`): an ordinary guess of this
+scenario ends "chưa đủ căn cứ" with a fixed sentence and the scenario's two checks. See E17 in `EXPERIMENTS.md` for
+what that changes on the test set.

@@ -8,8 +8,9 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
   reported, or confirmed as a scam.
 - It asks what the transfer is for, in a short chat (at most 3 questions), and can read a screenshot of the
   conversation that led to it.
-- It says which of 25 known situations the story resembles (15 scams, 10 ordinary transfers), the signs that match,
-  and the things to check that the scenario lists. It never blocks: the customer decides.
+- It says which of 25 known situations the story resembles (15 scams, 10 ordinary transfers), the usual signs of
+  that kind of situation (only when it looks like a scam), and the things to check. It never blocks: the customer
+  decides.
 - Every conclusion becomes a structured report for fraud staff. Staff confirm or clear the account; a confirmed
   account warns the next sender. A later session whose story or screenshot contains a phone number or link that also
   appears in reports about a confirmed account gets a warning.
@@ -70,8 +71,10 @@ flowchart TD
 ```
 
 - **The graph:** a phone number or link in the customer's story or screenshot that also appears in reports about a
-  staff-confirmed account warns that session. With that warning, a confirmed receiver, or an early stop, the
-  conclusion is never "looks ordinary".
+  staff-confirmed account warns that session. With that warning, a graph-yellow or confirmed receiver, or an early
+  stop, the conclusion is never "looks ordinary".
+- **Look-alike floor:** an ordinary guess of buying from a new online seller, which the scenario file says cannot be
+  told apart from a deposit scam by the story alone, ends "chưa đủ căn cứ" with a fixed sentence and two checks.
 - **Light yellow:** after one customer's scam conclusion about an account, that customer sees their own reminder
   next time; every other customer gets a neutral notice with the check opened. The yellow banner for everyone needs
   two different customers. Red comes only from staff.
@@ -120,7 +123,7 @@ What the team considers its strongest parts:
   ([E13](EXPERIMENTS.md#e13-lora-fine-tune-of-qwen3-4b-as-the-chat-model-runs-a-b-c),
   [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends)).
 - The verdict is fixed by code, not by the model's wording; the floors are tested without a model
-  (`core/session.py::_conclude`, `tests/test_graph_floor.py`).
+  (`core/session.py::_conclude`, `tests/test_graph_floor.py`, `tests/test_look_alike_floor.py`).
 - Every model call has a fallback and a session always ends: unit tests cover a local model that is down, hangs or
   is skipped, and every model down (`tests/test_fallback.py`); the rehearsal injected a missing GPU box, a killed
   vLLM, a killed OCR service, a cut tunnel and a frozen box ([D2](EXPERIMENTS.md#d2-deployment-rehearsal)).
@@ -210,6 +213,8 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 - Reports are trusted per login: two logins can turn an honest account yellow by typing a confirmed account's phone
   number into checks about it, and one login can lower a scam-linked account's graph score by saving reports that
   carry widely shared numbers. A yellow never becomes red without staff (M4).
+- The look-alike floor (added after E17 was read) ends 24 of the 25 honest test cases of buying from a new online
+  seller "not enough evidence", and the same shop is offered a check again at the next purchase (E17).
 
 ## Glossary
 
@@ -233,6 +238,7 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 | U3a, U3b | The money-flow rule (rejected) and the demo world, in U3 |
 | Part A2, B2, C, D | Parts of T6: rewrite of 45 cases, simulated-user fix, baseline, image-model trial |
 | Session warning | The graph warning for one session; writes nothing |
-| Graph floor | With a session warning, an ordinary guess ends "chưa đủ căn cứ" |
+| Graph floor | With a session warning or a graph-yellow receiver, an ordinary guess ends "chưa đủ căn cứ" |
+| Look-alike floor | An ordinary guess of a scenario with `kho_phan_biet_voi` (only `bt_mua_online_nguoi_ban_moi`) ends "chưa đủ căn cứ" with a fixed sentence and the scenario's own checks |
 | Jev | TypeSafe's typed-decision API; in the product only an optional staff-queue score |
 | GPU box | The rented machine that serves the fine-tuned model and the OCR service |
