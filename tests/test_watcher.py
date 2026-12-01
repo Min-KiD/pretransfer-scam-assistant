@@ -90,6 +90,17 @@ def test_usd_today_counts_only_today(tmp_path):
     assert watcher.usd_today(tmp_path / "none.jsonl", "2026-11-30") == 0.0
 
 
+def test_usd_today_skips_bad_lines(tmp_path):
+    """A half-written line, a non-object line or a bad usd value is skipped; the other lines still count."""
+    log = tmp_path / "usage.jsonl"
+    good = json.dumps({"time": "2026-11-30T12:00:00+07:00", "usd": 0.5})
+    log.write_text("\n".join([good, '{"time": "2026-11-30T12:01', "[1, 2]", "null",
+                              json.dumps({"time": "2026-11-30T12:02:00+07:00", "usd": "x"}), good]) + "\n")
+    assert watcher.usd_today(log, "2026-11-30") == 1.0
+    log.write_bytes(good.encode() + b"\n\xff\xfe\n" + good.encode() + b"\n")  # not UTF-8
+    assert watcher.usd_today(log, "2026-11-30") == 1.0
+
+
 def test_daily_copy_of_the_database_keeps_the_newest_eight(box, tmp_path):
     cfg = cfg_for(box, tmp_path)
     con = sqlite3.connect(cfg.app_db)

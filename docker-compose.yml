@@ -1,4 +1,5 @@
-# The app box (D2): the app, an HTTPS proxy, the watcher, and the tunnel end the GPU box dials. See deploy/README.md.
+# The app box (EXPERIMENTS.md, D2): the app, an HTTPS proxy, the watcher, and the tunnel end the GPU box dials. See
+# deploy/README.md.
 #
 #   docker compose up -d --build        # settings from .env (APP_ENV_FILE to use another file)
 #
@@ -36,8 +37,19 @@ services:
   watcher:
     image: pretransfer-app
     command: python deploy/watcher.py
-    env_file: ${APP_ENV_FILE:-.env}
-    environment: *app-env
+    # Only what deploy/watcher.py reads (Config.from_env, plus TZ for its local time), no env_file: the watcher holds
+    # no model key or password. Empty = the watcher's default.
+    environment:
+      <<: *app-env
+      CHAT_MODELS: ${CHAT_MODELS:-}  # its first local: model is the one the gpu check asks
+      APP_DOMAIN: ${APP_DOMAIN:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      HC_APP_URL: ${HC_APP_URL:-}
+      HC_GPU_URL: ${HC_GPU_URL:-}
+      HC_OCR_URL: ${HC_OCR_URL:-}
+      DISK_MIN_GB: ${DISK_MIN_GB:-}
+      WATCH_SECONDS: ${WATCH_SECONDS:-}
+      BACKUP_HOUR: ${BACKUP_HOUR:-}
     volumes: [appdata:/data]
     depends_on: [app]
     restart: always

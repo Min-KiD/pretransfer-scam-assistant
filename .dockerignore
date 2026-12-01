@@ -1,12 +1,17 @@
-# Allow-list: the app image gets only these (Dockerfile). Never .env, data/, .cache/, experiments/, docs/, test images
-# or weights.
+# Allow-list: the app image gets only these (Dockerfile). Never .env, data/, .cache/, experiments/, docs/, test images,
+# weights, the offline world builder (app/build_world.py) or the graph experiment modules of e7/: the app imports
+# e7.service, which imports e7.one_step and e7.graph_engine, and nothing else from e7/.
 *
 !requirements.lock
 !app/*.py
+app/build_world.py
 !app/demo_reports.json
 !app/demo_world.json
 !core/*.py
-!e7/*.py
+!e7/__init__.py
+!e7/service.py
+!e7/one_step.py
+!e7/graph_engine.py
 !scenarios/*.yaml
 !web/*.html
 !web/*.css

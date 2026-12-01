@@ -1,4 +1,4 @@
-# App, core and simulator (T1). Install: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# App, core and simulator. Install: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 # Exact versions of every package of a tested install (Python 3.12): requirements.lock, made with
 #   uv pip compile requirements.txt -o requirements.lock --python-version 3.12 --no-header
 # A deploy installs the lock: .venv/bin/pip install -r requirements.lock
@@ -14,10 +14,11 @@ langchain-core==1.8.5
 langchain-google-genai==4.5.3
 langchain-openai==1.8.5
 langchain-anthropic==1.7.13
-# account graph (M4, e7/): the app's clue index and the staff view's ranking and grouping
+# account graph (EXPERIMENTS.md, M4; e7/): the app's clue index and the staff view's ranking and grouping
 networkx==3.7
 numpy==2.5.5
 scipy==1.18.1
-# tests
+# tests (the app image installs the lock, so it carries pytest too)
 pytest==9.2.0
+# HTTP client: the app (OCR cross-check, Jev, /healthz), the watcher, and the tests' FastAPI TestClient
 httpx==0.28.1
