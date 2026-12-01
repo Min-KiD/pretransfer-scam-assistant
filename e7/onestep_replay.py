@@ -33,8 +33,11 @@ from e7.one_step import ClueIndex, OneStepRule, PublicFilter, one_step_score, pe
 RED, YELLOW, CLEARED = "da_xac_nhan", "dang_bi_bao_cao", "verified_normal"
 
 
-def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str = "shipped",
+def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str = "shipped", two_customers: bool = False,
            train_end: int = 55, val_end: int = 70, target_fpr: float = 0.02) -> dict[str, Any]:
+    """two_customers (U2): the yellow of users' reports needs giong_chieu_lua reports of 2 different customers (in
+    this data every session is a different customer) and a staff-cleared account is never raised again; otherwise
+    the report yellows of `label_events` (the first giong_chieu_lua report) apply as recorded."""
     rule = OneStepRule(threshold=tau if tau is not None else 1.0)
     public = PublicFilter(data["public_entities"])
     acc_by_id = {a["so_tk"]: a for a in data["accounts"]}
@@ -50,6 +53,7 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
     label: dict[str, str] = {}
     graph_yellow: dict[str, int] = {}  # account -> day it turned yellow (graph only, persisted)
     ever_graph_yellow: set[str] = set()
+    scam_sessions: dict[str, set[str]] = {}  # account -> sessions whose report said giong_chieu_lua
     idx = ClueIndex()
     val_scores: list[float] = []
     test: list[dict] = []
@@ -77,6 +81,8 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
                     lost_red |= label.get(e["so_tk"]) == RED and e["label"] != RED
                     label[e["so_tk"]] = e["label"]
                     graph_yellow.pop(e["so_tk"], None)  # staff acted on it
+                    if e["label"] == CLEARED:
+                        scam_sessions.pop(e["so_tk"], None)  # a staff clear resets the count (U2)
                 prev_day += 1
             if persist:
                 red = reds()
@@ -103,11 +109,17 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
                 acc = acc_by_id.get(sid, {})
                 test.append({"scam": int(r.get("gt_is_scam", acc.get("gt_is_scam", 0))),
                              "entry": lbl in (RED, YELLOW), "graph_entry": sid in graph_yellow, "score": score,
-                             "cleared": lbl == CLEARED})
+                             "cleared": lbl == CLEARED,
+                             "light": lbl not in (RED, YELLOW) and bool(scam_sessions.get(sid))})
 
         idx.add(sid, str(r.get("session_id") or r["id"]), clues, d)
-        ye = yellow_by_rid.get(int(r["id"]))
-        if ye and label.get(sid) != RED:
+        if two_customers:
+            if r.get("muc") == "giong_chieu_lua":
+                scam_sessions.setdefault(sid, set()).add(str(r.get("session_id") or r["id"]))
+            raise_it = len(scam_sessions.get(sid, ())) >= 2 and label.get(sid) not in (RED, CLEARED, YELLOW)
+        else:
+            raise_it = int(r["id"]) in yellow_by_rid and label.get(sid) != RED
+        if raise_it:
             label[sid] = YELLOW
             graph_yellow.pop(sid, None)  # now a yellow from users' reports
         if persist and d > 0:
@@ -124,15 +136,25 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
 
     no_m4 = [t["entry"] and not t["graph_entry"] for t in test]
     warned = [t["entry"] or (not t["cleared"] and t["score"] >= tau) for t in test]
+    # if light yellow were shown to every customer (a neutral reminder): at least light yellow at the transfer
+    no_m4_light = [n or t["light"] for n, t in zip(no_m4, test)]
+    m4_light = [w or t["light"] for w, t in zip(warned, test)]
     gt = {a["so_tk"]: int(a.get("gt_is_scam", 0)) for a in data["accounts"]}
+    rep_yellow = [s for s, l in label.items() if l == YELLOW and s not in graph_yellow]
+    # light yellow (two_customers): giong_chieu_lua reports since the last staff clear, neither red nor yellow
+    light = [s for s, v in scam_sessions.items() if v and label.get(s) not in (RED, YELLOW)]
     return {
         "tau": round(tau, 4), "n_val": len(val_scores),
         "no_m4": {"scam": rate(no_m4, 1), "ord": rate(no_m4, 0)},
         "m4": {"scam": rate(warned, 1), "ord": rate(warned, 0)},
+        "no_m4_light": {"scam": rate(no_m4_light, 1), "ord": rate(no_m4_light, 0)},
+        "m4_light": {"scam": rate(m4_light, 1), "ord": rate(m4_light, 0)},
         "graph_yellow_end": len(graph_yellow), "graph_yellow_end_ordinary": sum(1 - gt.get(s, 0) for s in graph_yellow),
         "graph_yellow_ever": len(ever_graph_yellow),
         "graph_yellow_ever_ordinary": sum(1 - gt.get(s, 0) for s in ever_graph_yellow),
         "test_sessions_graph_yellow_at_entry": sum(t["graph_entry"] for t in test),
+        "report_yellow_end": len(rep_yellow), "report_yellow_end_ordinary": sum(1 - gt.get(s, 0) for s in rep_yellow),
+        "light_yellow_end": len(light), "light_yellow_end_ordinary": sum(1 - gt.get(s, 0) for s in light),
     }
 
 
@@ -142,8 +164,9 @@ def run(data_dir: Path, app_tau: float) -> dict[str, Any]:
     own = replay(data, tau=None, persist=False)  # the shipped rule's own threshold, days 56-70
     shipped_own = replay(data, tau=own["tau"], persist=True)
     shipped_app = replay(data, tau=app_tau, persist=True)
+    two = replay(data, tau=app_tau, persist=True, two_customers=True)  # U2: yellow for all after 2 customers
     return {"preset": data_dir.name, "review_variant": review, "shipped_own_tau": shipped_own,
-            "shipped_app_tau": shipped_app}
+            "shipped_app_tau": shipped_app, "two_customers_app_tau": two}
 
 
 if __name__ == "__main__":

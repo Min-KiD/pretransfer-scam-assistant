@@ -20,6 +20,7 @@ button { padding: 6px 10px; margin: 2px; cursor: pointer; }
 .warn { padding: 8px; border-radius: 6px; font-weight: bold; }
 .warn.do { background: #fdd; color: #900; }
 .warn.vang { background: #fff4c2; color: #7a5b00; }
+.warn.vang_nhat { background: #fffbe6; color: #7a5b00; }
 .invite { background: #eef6ff; padding: 8px; border-radius: 6px; }
 table { border-collapse: collapse; margin: 6px 0; }
 td, th { border: 1px solid #ddd; padding: 3px 8px; font-size: 0.9em; }

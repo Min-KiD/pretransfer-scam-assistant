@@ -1,5 +1,5 @@
 """M4, the account graph in the app (docs/tasks/M4-release-fix.md): live clues warn only this session and write
-nothing; a graph yellow needs saved reports of 2 sessions sharing a rare clue directly with a red account; never
+nothing; a graph yellow needs saved reports of 2 customers sharing a rare clue directly with a red account; never
 through an unconfirmed account; staff actions; what the customer sees; the staff view."""
 import importlib
 import json
@@ -66,6 +66,13 @@ def label(client, so_tk, act):
     return client.post(f"/staff/accounts/{so_tk}/label", json={"hanh_dong": act}).json()
 
 
+def as_user(client, ten):
+    """Another logged-in client of the same app (U1 login)."""
+    c = TestClient(client.app)
+    assert c.post("/login", json={"ten": ten, "mat_khau": "mat-khau-cua-bai-test"}).status_code == 200
+    return c
+
+
 def session(client, so_tk, text):
     """A whole session through the API that ends in chua_du_can_cu, every answer `text`; all customer JSON."""
     out = [client.post("/transfer/check", json={"so_tk": so_tk, "so_tien": 30000}).json()]
@@ -111,13 +118,15 @@ def test_screenshot_strings_warn_this_session_only(client, db, monkeypatch):
     assert db.account("999000333444") is None and db.graph_alerts() == []
 
 
-def test_persistent_yellow_needs_saved_reports_of_two_sessions(client, db):
+def test_persistent_yellow_needs_saved_reports_of_two_customers(client, db):
     report(db, "r1", RED, [P1], "giong_chieu_lua")
     x = "999000555222"
     first = session(client, x, f"không biết, nó gọi số {P1}")
     assert any(o.get("canh_bao_do_thi") for o in first)
     assert db.account(x) is None and db.graph_alerts() == []  # one session: not enough
-    session(client, x, f"nó gọi từ số {P1.replace('0987', '0987 ')}")
+    session(client, x, f"vẫn số {P1}")
+    assert db.account(x) is None and db.graph_alerts() == []  # the same customer again: still one (U2)
+    session(as_user(client, "user1"), x, f"nó gọi từ số {P1.replace('0987', '0987 ')}")
     acc = db.account(x)
     assert (acc["nhan"], acc["dat_boi"]) == ("dang_bi_bao_cao", "do_thi_tu_dong")
     c = client.post("/transfer/check", json={"so_tk": x, "so_tien": 1}).json()
@@ -190,7 +199,7 @@ def test_customer_json_has_no_other_number_and_no_internal_word(client, db):
     report(db, "r1", RED, [P1], "giong_chieu_lua")
     x = "999000900001"
     outs = session(client, x, f"nó gọi số {P1}, gửi link https://crypto-vip.site/a") + \
-        session(client, x, f"số {P1}")
+        session(as_user(client, "user1"), x, f"số {P1}")
     assert db.account(x)["dat_boi"] == "do_thi_tu_dong"  # the second check below is a graph yellow
     outs.append(client.post("/transfer/check", json={"so_tk": x, "so_tien": 1}).json())
     assert any(o.get("canh_bao_do_thi") for o in outs) and outs[-1]["do_thi"] is True

@@ -18,6 +18,12 @@
     <div id="queue"></div>
   </section>
   <section class="card">
+    <h2>Phiên bỏ dở</h2>
+    <p class="muted">Khách đã nhắn ít nhất một câu, chưa có kết luận và không hoạt động 10 phút. Chỉ để xem, không đổi
+      nhãn tài khoản.</p>
+    <div id="abandoned"></div>
+  </section>
+  <section class="card">
     <h2>Chuyển không kiểm tra</h2>
     <p class="muted">Khách bấm "Bỏ qua, chuyển" (hoặc chuyển khi đã chọn không nhắc lại). Lượt bỏ qua không đổi nhãn tài
       khoản. Tài khoản có lượt chuyển khi đã bị xác nhận lừa đảo đứng đầu: khách đó có thể là nạn nhân.</p>
@@ -30,8 +36,13 @@
     <p id="hubs_note" class="muted"></p>
     <h3>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</h3>
     <p class="muted">Dùng chung trực tiếp một số điện thoại hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất
-      2 phiên. Nằm ở đây đến khi nhân viên duyệt hoặc gỡ.</p>
+      2 khách khác nhau. Nằm ở đây đến khi nhân viên duyệt hoặc gỡ.</p>
     <div id="graph_alerts"></div>
+    <h3>Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")</h3>
+    <p class="muted">Khách đó thấy câu nhắc riêng; khách khác thấy một lời nhắc nhẹ, không có băng vàng (tắt bằng
+      LIGHT_YELLOW_OTHERS=khong). Khách thứ hai thì tài khoản chuyển vàng cho mọi người. Gỡ thì xoá số đếm, xoá lời
+      nhắc và không tự gắn vàng lại.</p>
+    <div id="light_yellow"></div>
     <h3>Cụm vụ việc từ báo cáo</h3>
     <div id="clusters"></div>
     <h3>Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")</h3>
@@ -54,15 +65,26 @@ async function call(path, body) {  // GET, or POST with a JSON body; logged out 
 async function load() {
   const r = await call("/staff/clusters");
   const q = await call("/staff/queue");
+  const left = await call("/staff/abandoned");
   $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
-    <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${b.muc}</td><td>${esc(b.kich_ban)}</td>
-    <td>${b.so_tk}</td><td>${b.nut}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
+    <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${b.muc}${b.dung_som ? " (dừng sớm)" : ""}</td>
+    <td>${esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${b.nut ?? "chưa chọn"}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
     <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
     : "<p class='muted'>Chưa có báo cáo.</p>";
+  $("abandoned").innerHTML = left.length ? `<table><tr><th>Tài khoản</th><th>Lần cuối</th><th>Khách đã viết</th></tr>${
+    left.map(s => `<tr><td>${s.so_tk}</td><td>${new Date(1000 * s.cuoi).toLocaleString("vi-VN")}</td>
+    <td>${s.tin_khach.map(esc).join("<br>")}</td></tr>`).join("")}</table>` : "<p class='muted'>Không có.</p>";
   $("hubs_note").textContent = r.hub_da_loc && r.hub_da_loc.length
     ? `Đã lọc ${r.hub_da_loc.length} đầu mối công cộng/siêu nút: ${r.hub_da_loc.slice(0, 6).map(h => h.value_masked).join(", ")}${r.hub_da_loc.length > 6 ? "..." : ""}`
     : "";
+  $("light_yellow").innerHTML = r.cho_duyet_vang_nhat.length ? r.cho_duyet_vang_nhat.map(a => `
+    <div class="cluster">
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
+        <span class="muted">${esc(a.ly_do)}${a.khach.length ? ` Khách: ${a.khach.map(esc).join(", ")}.` : ""}</span>
+        <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
+        <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button></p>
+    </div>`).join("") : "<p class='muted'>Không có tài khoản nào.</p>";
   $("graph_alerts").innerHTML = r.cho_duyet_tu_do_thi.length ? r.cho_duyet_tu_do_thi.map(a => `
     <div class="cluster">
       <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
@@ -99,7 +121,7 @@ async function openReport(id) {
   $("detail").classList.remove("hidden");
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
-    <p>Kết luận: <b>${k.muc}</b>; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${r.nut}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
+    <p>Kết luận: <b>${k.muc}</b>${r.dung_som ? " (khách dừng sớm)" : ""}; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${r.nut ?? "chưa chọn"}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
     <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3><table>${rows}</table>
     ${t.khong_chac.length ? `<p>Không chắc: ${t.khong_chac.join(", ")}</p>` : ""}

@@ -9,8 +9,9 @@ Rules (docs/tasks/M4-release-fix.md):
 - Clues of the current session (screenshot strings, chat text) give a warning for this session only: returned in the
   payload, nothing written.
 - A graph yellow is written only from saved reports: the clue shared with a red account must be carried by saved
-  reports of at least 2 distinct sessions about this account. Staff-cleared (`nhan_vien_go`) and `quen` accounts are
-  never touched. When staff remove a red label, every graph yellow that no longer qualifies is recalled.
+  reports of at least 2 different customers about this account (a report without a customer counts as its own; U2).
+  Staff-cleared (`nhan_vien_go`) and `quen` accounts are never touched. When staff remove a red label, every graph
+  yellow that no longer qualifies is recalled.
 - The multi-hop PPR score and the Louvain groups only order and group the staff view.
 - The customer gets a boolean and one fixed sentence (GRAPH_WARNING); clue values, scores and evidence go to staff only.
 """
@@ -94,6 +95,86 @@ GRAPH_WARNING = ("Tài khoản này dùng chung số điện thoại hoặc đư
 RED, YELLOW, BY_GRAPH, CLEARED_BY = "da_xac_nhan", "dang_bi_bao_cao", "do_thi_tu_dong", "nhan_vien_go"
 DAY = 86400.0
 
+# Users' reports (U2). A session that ends giong_chieu_lua is a report against the receiving account. While the
+# reports since the last staff clear come from one customer, the account is "vàng nhạt" (light yellow): that customer
+# is warned again, staff see it in their pending list, other customers see nothing. From REPORT_CUSTOMERS different
+# customers it is yellow for everyone (BY_REPORTS). A report without a customer (before login) counts as its own
+# customer. Staff "không phải lừa đảo" (CLEARED_BY) resets the count and the account is never raised again by reports.
+REPORT_CUSTOMERS = 2
+BY_REPORTS = "bao_cao_tu_dong"
+
+
+def _reporter(r: dict[str, Any]) -> str:
+    return f"khach:{r['khach']}" if r.get("khach") else f"phien:{r.get('session_id') or r.get('id')}"
+
+
+def _cleared_at(acc: dict[str, Any] | None) -> float:
+    return float(acc["cap_nhat"]) if acc and acc.get("dat_boi") == CLEARED_BY else 0.0
+
+
+def _scam_reporters(rows: list[dict[str, Any]], so_tk: str, since: float = 0.0) -> set[str]:
+    """Customers whose session about so_tk ended giong_chieu_lua after `since` (the last staff clear)."""
+    return {_reporter(r) for r in rows
+            if r["so_tk"] == so_tk and r["muc"] == "giong_chieu_lua" and float(r["tao_luc"] or 0.0) > since}
+
+
+def _publicly_flagged(acc: dict[str, Any] | None) -> bool:
+    """Red, or yellow of any kind (reports, graph, demo data): light yellow has nothing to add."""
+    return bool(acc) and acc["nhan"] in (RED, YELLOW)
+
+
+def apply_report_label(db: Any, so_tk: str) -> bool:
+    """After a saved report: yellow for everyone once giong_chieu_lua reports about so_tk come from REPORT_CUSTOMERS
+    different customers. A graph yellow becomes a report yellow; red, report yellow and staff-cleared accounts are
+    left alone. Returns whether the label changed."""
+    acc = db.account(so_tk)
+    if acc and (acc["nhan"] == RED or acc.get("dat_boi") == CLEARED_BY or (acc["nhan"] == YELLOW
+                                                                         and not is_graph_yellow(acc))):
+        return False
+    if len(_scam_reporters(db.report_clues(), so_tk)) < REPORT_CUSTOMERS:
+        return False
+    db.set_label(so_tk, YELLOW, BY_REPORTS)
+    return True
+
+
+def light_yellow_reporters(db: Any, so_tk: str) -> set[str]:
+    """The customers for whom so_tk is light yellow (as `khach:<name>` / `phien:<id>`): those with a giong_chieu_lua
+    session about it since the last staff clear, while it is neither red nor yellow. Empty: not light yellow."""
+    acc = db.account(so_tk)
+    if _publicly_flagged(acc):
+        return set()
+    return _scam_reporters(db.report_clues(), so_tk, _cleared_at(acc))
+
+
+def is_light_yellow_for(db: Any, so_tk: str, khach: str | None) -> bool:
+    """Whether so_tk is light yellow for this logged-in customer (U1's "không nhắc lại" uses it)."""
+    return bool(khach) and f"khach:{khach}" in light_yellow_reporters(db, normalise_account(so_tk))
+
+
+def light_yellow_pending(db: Any) -> list[dict[str, Any]]:
+    """Staff pending list: every light-yellow account, with the reason in plain words."""
+    rows = db.report_clues()
+    acc_by_id = {a["so_tk"]: a for a in db.accounts()}
+    out = []
+    for so_tk in sorted({r["so_tk"] for r in rows if r["muc"] == "giong_chieu_lua"}):
+        acc = acc_by_id.get(so_tk)
+        if _publicly_flagged(acc):
+            continue
+        who = _scam_reporters(rows, so_tk, _cleared_at(acc))
+        if not who:
+            continue
+        if acc and acc.get("dat_boi") == CLEARED_BY:
+            ly_do = (f"Nhân viên đã gỡ; sau đó {len(who)} khách có phiên kết luận \"giống chiêu lừa\". "
+                     "Không tự gắn vàng lại.")
+        else:
+            ly_do = (f"{len(who)} khách có phiên kết luận \"giống chiêu lừa\"; khách đó được nhắc lại, chưa gắn vàng "
+                     f"cho mọi người (cần {REPORT_CUSTOMERS} khách khác nhau).")
+        out.append({"so_tk": so_tk, "chu_tk": (acc or {}).get("chu_tk"), "nhan": (acc or {}).get("nhan", "moi"),
+                    "dat_boi": (acc or {}).get("dat_boi"), "so_khach": len(who),
+                    "khach": sorted(w.removeprefix("khach:") for w in who if w.startswith("khach:")), "ly_do": ly_do})
+    return out
+
+
 # Vietnamese phone numbers and link domains in plain chat text (not money amounts, not account numbers)
 _PHONE_RE = re.compile(
     r"(?<!\d)(?:(?:\+?84|0)(?:[35789](?:[\s.\-]?\d){8}|2\d(?:[\s.\-]?\d){8})|1[89]00(?:[\s.\-]?\d){4,6})(?!\d)"
@@ -160,13 +241,13 @@ def session_warning(db: Any, so_tk: str, phones: list[str], domains: list[str]) 
 
 
 def _evidence(idx: ClueIndex, so_tk: str, shared: list[dict[str, Any]]) -> list[str]:
-    """Staff-only lines: which clue, which red account, how many accounts carry it, how many sessions about so_tk."""
+    """Staff-only lines: which clue, which red account, how many accounts carry it, how many customers reported it."""
     out = []
     for s in shared:
         n = len(idx.sessions.get(so_tk, {}).get((s["loai"], s["gia_tri"]), ()))
         what = "SĐT" if s["loai"] == "phone" else "Link"
         out.append(f"{what} {mask_entity(s['loai'], s['gia_tri'])}: dùng chung với TK đã xác nhận "
-                   f"{', '.join(s['tk_do'])} ({s['so_tk_dung_chung']} TK dùng chung; {n} phiên báo cáo về TK này)")
+                   f"{', '.join(s['tk_do'])} ({s['so_tk_dung_chung']} TK dùng chung; {n} khách báo cáo về TK này)")
     return out
 
 
@@ -195,7 +276,7 @@ def promote_related_accounts(db: Any) -> list[str]:
 
 def reconcile_auto_yellow_accounts(db: Any) -> list[str]:
     """After staff remove a red label: every graph yellow that no longer meets the rule is recalled, back to `moi`
-    (`do_thi_go_tu_dong`), or to the yellow of users' reports if a saved report about it said `giong_chieu_lua`.
+    (`do_thi_go_tu_dong`), or to the yellow of users' reports if REPORT_CUSTOMERS different customers reported it.
     Returns the accounts recalled."""
     accounts = db.accounts()
     autos = [a["so_tk"] for a in accounts if is_graph_yellow(a)]
@@ -204,14 +285,14 @@ def reconcile_auto_yellow_accounts(db: Any) -> list[str]:
     red = _red(accounts)
     rows = db.report_clues()
     idx, now = build_clue_index(rows, PUBLIC, day_seconds=DAY), time.time() / DAY
-    scam_reported = {r["so_tk"] for r in rows if r["muc"] == "giong_chieu_lua"}
+    acc_by_id = {a["so_tk"]: a for a in accounts}
     recalled = []
     for so_tk in autos:
         if red and qualifies(persistent_score(idx, so_tk, red, now, ONE_STEP), ONE_STEP):
             continue
         db.delete_graph_alert(so_tk)
-        if so_tk in scam_reported:
-            db.set_label(so_tk, YELLOW, "bao_cao_tu_dong")
+        if len(_scam_reporters(rows, so_tk, _cleared_at(acc_by_id.get(so_tk)))) >= REPORT_CUSTOMERS:
+            db.set_label(so_tk, YELLOW, BY_REPORTS)
         else:
             db.set_label(so_tk, "moi", "do_thi_go_tu_dong")
         recalled.append(so_tk)
@@ -226,7 +307,8 @@ def _extract_seeds(accounts: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
 
 
 def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRiskConfig = STAFF_GRAPH_CONFIG) -> dict:
-    """`/staff/clusters`: every graph-yellow account pending review (`cho_duyet_tu_do_thi`), Louvain groups of
+    """`/staff/clusters`: every graph-yellow account pending review (`cho_duyet_tu_do_thi`), every light-yellow
+    account (`cho_duyet_vang_nhat`, U2), Louvain groups of
     reports ordered by the multi-hop red-only PPR score (ordering only, it labels nothing), the reports that ended
     in `chua_du_can_cu` (possible new tricks), and the filtered hubs."""
     accounts = db.accounts()
@@ -245,7 +327,8 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
 
     reps = db.report_clues()
     if not reps:
-        return {"cum": [], "co_the_la_chieu_moi": [], "cho_duyet_tu_do_thi": pending, "hub_da_loc": []}
+        return {"cum": [], "co_the_la_chieu_moi": [], "cho_duyet_tu_do_thi": pending, "cho_duyet_vang_nhat": [],
+                "hub_da_loc": []}
 
     red, cleared = _extract_seeds(accounts)
     graph = build_bipartite_graph(accounts, reps, config=config, public_entities=DEFAULT_PUBLIC_ENTITIES)
@@ -276,4 +359,5 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
     visible = [g for g in out if g["giong_chieu_lua"] or g["diem_do_thi"] >= config.flag_threshold
                or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])]
     new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
-    return {"cum": visible, "co_the_la_chieu_moi": new, "cho_duyet_tu_do_thi": pending, "hub_da_loc": risk.filtered_hubs}
+    return {"cum": visible, "co_the_la_chieu_moi": new, "cho_duyet_tu_do_thi": pending,
+            "cho_duyet_vang_nhat": light_yellow_pending(db), "hub_da_loc": risk.filtered_hubs}

@@ -26,9 +26,11 @@ from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
 from e7.service import (
     GRAPH_WARNING,
+    apply_report_label,
     build_staff_clusters,
     extract_clues_from_text,
     is_graph_yellow,
+    light_yellow_reporters,
     promote_related_accounts,
     reconcile_auto_yellow_accounts,
     session_warning,
@@ -66,17 +68,43 @@ class TransferIn(BaseModel):
     so_tien: int
 
 
-def _receiver(so_tk_raw: str) -> dict:
-    """What the customer is shown about a receiver before paying; a skip records the same label and warning."""
+# Light yellow (U2, e7/service.py): giong_chieu_lua sessions about the account from one customer so far. That customer
+# gets their own sentence; others get a neutral reminder with the chat open (settings.LIGHT_YELLOW_OTHERS = nhac_nhe,
+# the default) or nothing (khong). Never the yellow band nor "đang bị báo cáo": that needs 2 different customers.
+LIGHT_YELLOW_TEXT = "Lần trước bạn kiểm tra, giao dịch tới tài khoản này có dấu hiệu giống chiêu lừa."
+LIGHT_YELLOW_OTHERS_TEXT = ("Tài khoản này vừa có một lượt kiểm tra đáng chú ý. Mình hỏi nhanh vài câu trước khi bạn "
+                            "chuyển nhé.")
+
+
+def light_yellow_view(own: bool) -> dict:
+    """The one place deciding what the receiver view adds for a light-yellow account. own: this customer made one of
+    its reports (khach_da_bao, which picks the sentence). vang_nhat true is level 1 for "Không nhắc lại" (muc_of):
+    canh_bao "vang_nhat" (a light band) for the reporter, none for others, never "vang"."""
+    if own:
+        return {"vang_nhat": True, "khach_da_bao": True, "canh_bao": "vang_nhat", "tro_chuyen": "bat_luon",
+                "loi_vang_nhat": LIGHT_YELLOW_TEXT}
+    if settings.LIGHT_YELLOW_OTHERS == "nhac_nhe":
+        return {"vang_nhat": True, "khach_da_bao": False, "canh_bao": None, "tro_chuyen": "bat_luon",
+                "loi_vang_nhat": LIGHT_YELLOW_OTHERS_TEXT}
+    return {}
+
+
+def _receiver(so_tk_raw: str, khach: str) -> dict:
+    """What the customer `khach` is shown about a receiver before paying; a skip records the same label and warning."""
     so_tk = normalise_account(so_tk_raw)
     if not so_tk:
         raise HTTPException(400, "số tài khoản trống")
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
     graph = is_graph_yellow(acc)  # yellow from the account graph (M4): its own sentence, not "being reported"
-    return {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
-            "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
-            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
-            "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None}
+    out = {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
+           "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
+           "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
+           "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None, "vang_nhat": False,
+           "khach_da_bao": False}
+    reporters = light_yellow_reporters(db, so_tk)
+    if reporters:
+        out |= light_yellow_view(f"khach:{khach}" in reporters)
+    return out
 
 
 def muc_of(view: dict) -> int:
@@ -87,7 +115,7 @@ def muc_of(view: dict) -> int:
 
 @app.post("/transfer/check")
 def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
-    view = _receiver(body.so_tk)
+    view = _receiver(body.so_tk, user["ten"])
     # "Không nhắc lại với tài khoản này" (U1), per customer: offered for new and yellow receivers, never red; while it
     # holds the page shows one quiet line; it ends by itself once the receiver looks worse than when it was ticked.
     view["co_the_khong_nhac"] = view["tro_chuyen"] != "khong" and view["canh_bao"] != "do"
@@ -109,7 +137,7 @@ class SkipIn(BaseModel):
 def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     """The customer transfers without the check (the transfer itself is a mock): recorded for staff with the
     receiver's label at that moment. A skip never changes a label."""
-    view = _receiver(body.so_tk)
+    view = _receiver(body.so_tk, user["ten"])
     if view["tro_chuyen"] == "khong":
         raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
     db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
@@ -207,6 +235,7 @@ def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.
         db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state, khach=user["ten"])
+    _save_report(sid, so_tk, body.so_tien, state)
     return _with_graph_warning(_turn_out(sid, turn, state), so_tk, state, [body.tin_mo_dau or ""])
 
 
@@ -243,8 +272,47 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
+    _save_report(sid, row["so_tk"], row["so_tien"], state)
     texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
     return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+
+
+@app.post("/sessions/{sid}/stop", dependencies=[Depends(own_session)])
+def stop(sid: str):
+    """"Dừng, tôi muốn chuyển" (U2): the first press asks for one more answer; the next concludes from the chat
+    model's latest guess (no chat call; an ordinary guess ends chưa đủ căn cứ)."""
+    row = _session(sid)
+    state = row["state"]
+    if state["done"]:
+        raise HTTPException(409, "phiên đã kết luận")
+    turn = S.stop(state, SCEN)
+    db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
+    db.save_session(sid, row["so_tk"], row["so_tien"], state)
+    _save_report(sid, row["so_tk"], row["so_tien"], state)
+    texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
+    return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+
+
+def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
+    """Once the session has its conclusion (U2): the staff report (no button yet), the label it brings, the account
+    graph, and the Jev score in the background. Once per session: a second call returns the saved report's id."""
+    if not state["done"]:
+        return None
+    rid = db.report_id(sid)
+    if rid is not None:
+        return rid
+    c = state["conclusion"]
+    content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
+               "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": so_tien}
+    said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
+    phones, domains = _session_clues(so_tk, state, said)  # the report carries typed clues too (M4)
+    rid = db.add_report(sid, so_tk, c["muc"], c["top"], None, phones, domains, content, c.get("dung_som", False))
+    if c["muc"] == "giong_chieu_lua":
+        apply_report_label(db, so_tk)  # yellow for everyone from 2 different customers; 1: light yellow (U2)
+    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 customers (e7/service.py)
+    if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
+        jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
+    return rid
 
 
 class DecisionIn(BaseModel):
@@ -253,22 +321,16 @@ class DecisionIn(BaseModel):
 
 @app.post("/sessions/{sid}/decision", dependencies=[Depends(own_session)])
 def decision(sid: str, body: DecisionIn):
+    """The customer's button: recorded on the report saved at the conclusion (pressing again changes the choice)."""
     row = _session(sid)
     state = row["state"]
     if not state["done"]:
         raise HTTPException(409, "phiên chưa kết luận")
-    c = state["conclusion"]
-    content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
-               "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": row["so_tien"]}
-    said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
-    phones, domains = _session_clues(row["so_tk"], state, said)  # the report carries typed clues too (M4)
-    rid = db.add_report(sid, row["so_tk"], c["muc"], c["top"], body.nut, phones, domains, content)
-    acc = db.account(row["so_tk"])
-    if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
-        db.set_label(row["so_tk"], "dang_bi_bao_cao", "bao_cao_tu_dong")
-    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 sessions (e7/service.py)
-    if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
-        jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
+    if "dung_som" in state["conclusion"]:  # concluded under U2: its report was saved then (gone after a staff reset)
+        rid = db.report_id(sid)
+    else:  # concluded before U2: no report yet
+        rid = _save_report(sid, row["so_tk"], row["so_tien"], state)
+    db.set_choice(sid, body.nut)
     return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
 
@@ -300,8 +362,20 @@ def queue():
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
-                    "jev_khac": khac})
+                    "jev_khac": khac, "dung_som": bool(r["dung_som"])})
     return out
+
+
+IDLE_SECONDS = 600  # a session with a customer message, no conclusion and no message for this long is "bỏ dở"
+clock = time.time  # tests inject their own
+
+
+@app.get("/staff/abandoned", dependencies=[Depends(auth.staff_user)])
+def abandoned():
+    """Sessions the customer left (U2): at least one customer message, no conclusion, no activity for 10 minutes.
+    Worked out when staff read the page; nothing is written and no label changes."""
+    return [{"session_id": r["id"], "so_tk": r["so_tk"], "khach": r["khach"], "bat_dau": r["tao_luc"],
+             "cuoi": r["cuoi"], "tin_khach": r["tin_khach"]} for r in db.abandoned(clock() - IDLE_SECONDS)]
 
 
 @app.get("/staff/reports/{rid}", dependencies=[Depends(auth.staff_user)])

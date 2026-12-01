@@ -39,6 +39,11 @@ JEV_TIMEOUT = 5.0
 JEV_RETRIES = 1
 # New sessions one visitor (client IP; behind the proxy, the X-Forwarded-For it sets) may start per hour; 0 = no limit.
 SESSIONS_PER_IP_HOUR = int(_number("SESSIONS_PER_IP_HOUR", 60))
+# Light yellow (U2): what customers other than the one who reported see. nhac_nhe (default) = a neutral reminder and
+# the chat open, never "đang bị báo cáo" nor the yellow band; khong = nothing (the label's own view).
+LIGHT_YELLOW_OTHERS = (env_value("LIGHT_YELLOW_OTHERS") or "nhac_nhe").strip().lower()
+if LIGHT_YELLOW_OTHERS not in ("nhac_nhe", "khong"):
+    raise ValueError(f"LIGHT_YELLOW_OTHERS={LIGHT_YELLOW_OTHERS}: nhac_nhe or khong")
 
 
 def _chain(name: str, single: str) -> list[str]:

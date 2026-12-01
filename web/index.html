@@ -18,7 +18,9 @@
     <button id="btn_check">Tiếp tục</button>
     <div class="muted">Tài khoản thử (dữ liệu tự dựng), bấm để điền:
       <ul id="mau_list"></ul>
-      Một phiên kết luận "giống chiêu lừa" sẽ đổi tài khoản đó sang "đang bị báo cáo" cho cả những người thử sau.
+      Khi một người kiểm tra và được kết luận "giống chiêu lừa", người đó được nhắc lại ở lần sau, người khác được hỏi
+      nhanh vài câu. Khi hai người khác nhau cùng được kết luận như vậy, tài khoản chuyển sang "đang bị báo cáo" cho
+      mọi người.
     </div>
     <div id="check_result"></div>
   </section>
@@ -34,6 +36,7 @@
       <button>Gửi</button>
     </form>
     <p id="goi_y_anh" class="muted">Bạn có thể gửi ảnh chụp đoạn chat với người nhận: chụp phần có lời đề nghị chuyển tiền, số tài khoản, số điện thoại hoặc đường link.</p>
+    <button id="stop" type="button">Dừng, tôi muốn chuyển</button>
     <div id="end" class="hidden">
       <button data-nut="dung_lai">Dừng lại</button>
       <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
@@ -122,6 +125,7 @@ function showTurn(t) {
   if (DEBUG) showInternals(t);
   if (t.done) {
     $("send").classList.add("hidden");
+    $("stop").classList.add("hidden");
     $("end").classList.remove("hidden");
   }
 }
@@ -150,12 +154,14 @@ function showInternals(t) {
 const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";
 function warnText(c) {  // the receiver's label in one sentence
   return c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
+    : c.vang_nhat ? c.loi_vang_nhat  // light yellow (U2): the reporter's own sentence, or the neutral reminder
     : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.") : "";
 }
 $("btn_check").onclick = async () => {
   $("chat").classList.add("hidden");
   $("end").classList.add("hidden");
   $("send").classList.remove("hidden");
+  $("stop").classList.remove("hidden");
   $("done_note").textContent = "";
   let c;
   try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
@@ -217,6 +223,10 @@ $("send").onsubmit = async (ev) => {
   say("user", text + (file ? ` [ảnh: ${file.name}]` : ""));
   $("msg").value = ""; $("img").value = "";
   try { showTurn(await api(`/sessions/${sid}/messages`, null, f)); }
+  catch (e) { say("assistant", e.message); }
+};
+$("stop").onclick = async () => {  // the first press asks for one more answer; the next one concludes
+  try { showTurn(await api(`/sessions/${sid}/stop`, {})); }
   catch (e) { say("assistant", e.message); }
 };
 document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {

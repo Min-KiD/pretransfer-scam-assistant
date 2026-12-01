@@ -82,10 +82,18 @@ def test_report_turns_label_and_staff_confirms_and_removes(client):
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()
     assert t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua" and t["ket_luan"]["top"] == "gia_shipper"
     d = client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "kiem_tra_them"}).json()
-    assert d["nhan_tai_khoan"] == "dang_bi_bao_cao"
+    assert d["nhan_tai_khoan"] == "moi"  # one customer: light yellow, for that customer only (U2)
+    c = client.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()
+    assert (c["canh_bao"], c["vang_nhat"], c["tro_chuyen"]) == ("vang_nhat", True, "bat_luon")
+    other = logged_in(client.app, "user1")
+    c = other.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()  # the neutral reminder, no band
+    assert (c["vang_nhat"], c["khach_da_bao"], c["canh_bao"]) == (True, False, None)
+    shipper_report(other)  # a second customer: yellow for everyone
     assert client.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()["canh_bao"] == "vang"
+    assert logged_in(client.app, "user2").post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()["nhan"] \
+        == "dang_bi_bao_cao"
     cl = client.get("/staff/clusters").json()
-    assert cl["cum"][0]["tai_khoan"][0]["so_tk"] == acc and cl["cum"][0]["giong_chieu_lua"] == 1
+    assert cl["cum"][0]["tai_khoan"][0]["so_tk"] == acc and cl["cum"][0]["giong_chieu_lua"] == 2
     rep = client.get(f"/staff/reports/{d['report_id']}").json()
     assert rep["nut"] == "kiem_tra_them" and rep["noi_dung"]["bang_cau_chuyen"]["ten_khop_tu_xung"] == "khong"
     assert client.post(f"/staff/accounts/{acc}/label", json={"hanh_dong": "duyet"}).json()["nhan"] == "da_xac_nhan"
@@ -297,7 +305,7 @@ def test_jev_down_or_slow_leaves_the_customer_and_the_report_alone(client, jev_o
     else:
         jev_on["hang"] = 2.0
     t, d, seconds = shipper_report(client)
-    assert seconds < 0.4 and set(d) == {"report_id", "nhan_tai_khoan"} and d["nhan_tai_khoan"] == "dang_bi_bao_cao"
+    assert seconds < 0.4 and set(d) == {"report_id", "nhan_tai_khoan"} and d["nhan_tai_khoan"] == "moi"
     jev._pool.shutdown(wait=True)
     rep = client.get(f"/staff/reports/{d['report_id']}").json()
     assert rep["jev_diem"] is None and rep["jev_chon"] is None and rep["muc"] == t["ket_luan"]["muc"]
@@ -387,7 +395,8 @@ def test_demo_seed_fills_the_staff_pages_once_and_reset_undoes_visitors(client):
     assert len(q) == n and all(client.get(f"/staff/reports/{x['id']}").status_code == 200 for x in q)
     assert client.get("/staff/clusters").json()["cum"]
     labels = {a["so_tk"]: a["nhan"] for a in db.accounts()}
-    _, d, _ = shipper_report(client)  # a visitor's scam report turns a demo account yellow for everyone
+    shipper_report(client)  # scam reports of two visitors turn a demo account yellow for everyone
+    shipper_report(logged_in(client.app, "user1"))
     assert db.account("000123450004")["nhan"] == "dang_bi_bao_cao"
     assert seed.seed(db, reset=True) == n
     assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels and len(db.reports()) == n
@@ -592,8 +601,8 @@ def test_do_not_remind_is_per_customer_never_for_red_and_ends_when_the_label_wor
     skip(u1, RED, khong_nhac=True)  # not offered for red: no mark
     assert check(u1, NEW)["khong_nhac"] and check(u1, YELLOW)["khong_nhac"] and not check(u1, RED)["khong_nhac"]
     assert not check(u2, NEW)["khong_nhac"]  # per customer
-    shipper_report(u2)  # NEW: new -> yellow, worse than when user1 ticked
-    assert check(u1, NEW)["canh_bao"] == "vang" and not check(u1, NEW)["khong_nhac"]
+    shipper_report(u2)  # NEW: new -> light yellow (one customer, U2), worse than when user1 ticked
+    assert check(u1, NEW)["vang_nhat"] and not check(u1, NEW)["khong_nhac"]
     client.post(f"/staff/accounts/{NEW}/label", json={"hanh_dong": "go"})  # back to new: the mark stays ended
     assert not check(u1, NEW)["khong_nhac"]
     client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "duyet"})  # yellow -> red
