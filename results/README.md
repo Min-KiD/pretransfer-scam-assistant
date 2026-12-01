@@ -14,18 +14,26 @@ One JSON line per session: `case` (file in `sim/cases_v2/`), `kich_ban` (true sc
 | `E17/q_unknown/sessions.jsonl` | E17 Q-unknown (the product's condition) | Run C epoch 2, name match not known |
 | `E17/q_known/sessions.jsonl` | E17 Q-known (control) | Run C epoch 2, name match as in the case |
 | `E17/f_unknown/sessions.jsonl` | E17 F-unknown | `gemini-3.5-flash-lite`, name match not known |
-| `E13/sessions.jsonl` | E13 Run B | Run B epoch 1 |
+| `E13/run_c/sessions.jsonl` | E13 Run C | Run C epoch 2, name match as in the case |
+| `E13/run_b/sessions.jsonl` | E13 Run B | Run B epoch 1, name match as in the case |
 | `E12/sessions.jsonl` | E12 | untrained Qwen3-4B |
 | `T6/sessions.jsonl` | T6 Part C baseline | `gemini-3.5-flash-lite` |
 
 Every chat number in those sections (right scenario on 475 and on the 430, scams called ordinary, "not enough
-evidence", ordinary flagged, questions per session, the split by account label) is printed by:
+evidence", ordinary flagged, questions per session, the split by account label, the split by shared story table) is
+printed by:
 
 ```bash
-python results/score.py results/E17/q_unknown/sessions.jsonl   # or any file above
+python results/score.py results/E17/q_unknown/sessions.jsonl   # or any file above; no argument prints the usage
+python results/score.py --pair results/E17/q_unknown/sessions.jsonl results/E17/f_unknown/sessions.jsonl
 ```
 
-The E13 Run C test-set rows are not in the archive. E17 Q-known repeats that condition.
+`--pair` prints, on all cases and on each half of the split, the scams only one of the two runs calls ordinary and
+the cases only one gets right.
+
+`shared_tables.txt` lists the 231 test cases whose (scenario, story table) equals that of a story in the Run C
+training file, written by `python -m teacher.check_train_file --shared-out results/shared_tables.txt` (needs the
+training data, not in the archive).
 
 ## Account-graph replays
 

@@ -28,9 +28,9 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 | E10 | Larger open chat models, thinking, Claude Haiku, merged or split image flow | Done | `sim/e5.py`, `sim/e10_d.py` | `python -m sim.e10_d` | not in archive |
 | E11 | `gemini-3.8-flash` at high thinking | Stopped by the cost rule | `sim/e5.py`, `sim/e11.py` | `python -m sim.e11` | not in archive |
 | E12 | Untrained Qwen3-4B as the chat model on test set v2 | Done | `sim/e5.py`, `e6/e12_report.py` | `python -m e6.e12_report` | [`results/E12/`](results/E12/) |
-| E13 | LoRA fine-tune of Qwen3-4B as the chat model (Runs A, B, C) | Done; Run C epoch 2 is in the product | `e1/chat_lora.py`, `e1/chat_lora_tf.py`, `e6/e13_report.py` | `python -m e6.e13_report` | Run B: [`results/E13/`](results/E13/); Run C: not in archive |
-| E14 | OCR cross-check of numbers read from a screenshot | Done; in the product | `core/ocr_check.py`, `e1/ocr_service.py` | runner not in archive | not in archive |
-| E15 | The product's screenshot reader on real screenshots | Done | `core/reader.py`, `e1/score.py` | runner not in archive | not in archive |
+| E13 | LoRA fine-tune of Qwen3-4B as the chat model (Runs A, B, C) | Done; Run C epoch 2 is in the product | `e1/chat_lora.py`, `e1/chat_lora_tf.py`, `e6/e13_report.py`, `teacher/check_train_file.py` | `python -m e6.e13_report` | [`results/E13/run_b/`](results/E13/run_b/), [`results/E13/run_c/`](results/E13/run_c/) |
+| E14 | OCR cross-check of numbers read from a screenshot | Done; in the product | `core/ocr_check.py`, `e1/ocr_service.py`, `e1/e14_ocr_check.py` (does not import on this tree) | `python -m e1.e14_ocr_check report` (needs the cached reads) | not in archive |
+| E15 | The product's screenshot reader on real screenshots | Done | `core/reader.py`, `e1/score.py` | runner not found | not in archive |
 | E16 | Jev as the decision step, opening message only | Done | `sim/e16_jev.py` | `python -m sim.e16_jev` | not in archive |
 | E17 | Chat models with the account line the product sends | Done; the numbers to quote for the product | `sim/e5.py`, `sim/run.py`, `sim/e17_jev.py` | `python -m sim.e5 ... --name-match unknown` | [`results/E17/`](results/E17/) |
 | T1 | Fill the story table in one call? (T1, T1b) | Rejected | `core/dialog.py` | not in archive | not in archive |
@@ -67,8 +67,12 @@ Reports up to E6 were written in Vietnamese, later ones in English.
   the catalogue than a real person's would. Every chat accuracy in this file is an upper bound for real users.
 - **Train and test share a generator.** Test cases and training stories are both drawn by `sim.cases.make_case`
   with the same label prior. 231 of the 475 test cases have a story table identical to a training story of the same
-  scenario (count over the 2,587 training sessions of E13 Run C). Purpose lines and wording were written by other
-  models and checked apart (T5, T6). There is no out-of-distribution test.
+  scenario (count over the 2,587 training sessions of E13 Run C; `python -m teacher.check_train_file`, list in
+  `results/shared_tables.txt`). Purpose lines and wording were written by other models and checked apart (T5, T6).
+  There is no out-of-distribution test.
+- **Split by shared table.** The 231 shared cases are 40 scam and 191 ordinary; the other 244 are 185 scam and 59
+  ordinary. `python results/score.py FILE` prints every measure on both halves; E17 gives the table. The fine-tuned
+  model's lead on scams called ordinary comes entirely from the cases whose table is not shared.
 - **Account label:** the generator draws the receiving account's label by group (ordinary: new 90%, reported 10%;
   scam: new 60%, reported 25%, confirmed 15%), and the chat model sees it. A confirmed label points at a scam. Tables
   from T6 on give the split by label.
@@ -470,22 +474,24 @@ claim to be, as every test case does):
 | | Run C (epoch 2) | Run B | Untrained Qwen (E12) | `gemini-3.5-flash-lite` (T6) | Opus 5.5 teacher (T5) |
 |---|---|---|---|---|---|
 | Right scenario, 475 | 88.4% (420) [85.2, 91.0] | 86.5% (411) [83-89] | 69.1% (328) | 88.2% (419) | 92.4% (439) |
-| Same, 430 not rewritten | not computed (rows not in the archive) | 85.3% (367) | 70.7% (304) | 87.0% (374) | 91.6% (394) |
+| Same, 430 not rewritten | 87.2% (375) | 85.3% (367) | 70.7% (304) | 87.0% (374) | 91.6% (394) |
 | Scam called ordinary | 1/225 | 12/225 | 32/225 | 18/225 | 0/225 |
 | Scam not flagged | 2/225 | 13/225 | 34/225 | 18/225 | 1/225 |
 | Ordinary flagged | 5/250 | 5/250 | 6/250 | 2/250 | 6/250 |
 | `chua_du_can_cu`, scam / ordinary | 1 / 2 | 1 / 0 | 2 / 0 | 0 / 0 | 1 / 16 |
-| Scam called ordinary by label: new / reported / confirmed | not computed | 4/150, 4/51, 4/24 | 17/150, 10/51, 5/24 | 9/150, 5/51, 4/24 | not computed |
+| Scam called ordinary by label: new / reported / confirmed | 0/150, 0/51, 1/24 | 4/150, 4/51, 4/24 | 17/150, 10/51, 5/24 | 9/150, 5/51, 4/24 | not computed |
+| Right on scams by label: new / reported / confirmed | 133/150, 39/51, 19/24 | 129/150, 36/51, 15/24 | 93/150, 26/51, 11/24 | not computed here | not computed |
 | Questions per session | 0.61 | 0.35 | 1.70 | 0.36 | 0.95 |
 | Seconds per turn, mean | 1.66 | 1.45 | 1.74 | 0.86 | not measured |
 
 - **The declared rule is met by both runs.** Run B: 86.5% against at least 83.2%, 12 against at most 18, 5 against
-  at most 14. Run C: 88.4%, 1, 5.
+  at most 14. Run C: 88.4%, 1, 5. Run C's one scam called ordinary (`dat_coc_gia_re__13`) sits on a staff-confirmed
+  account, where the product's red floor ends the session "chưa đủ căn cứ" (`core/session.py::_conclude`).
 - **Paired:** scams missed, Run C 0 against Run B 11 (p = 0.001) and against `gemini-3.5-flash-lite` 17 (p = 2e-5).
   Right scenario: Run C against Run B 25 vs 16 (p = 0.21), against `gemini-3.5-flash-lite` 33 vs 32, against the
   teacher 24 vs 43 (p = 0.03). Run B against `gemini-3.5-flash-lite`: -1.7 points [-5.1, +1.7], p = 0.40.
 - **Questions:** 0 / 1 / 2 / 3 questions in 243 / 182 / 43 / 7 sessions for Run C (Run B 311 / 163 / 0 / 1).
-- **The account line nearly gives the answer away** in this test set (225 of 225 scams "no match", 211 of 251
+- **The account line nearly gives the answer away** in this test set (225 of 225 scams "no match", 210 of 250
   ordinary "match"), while the product does not know the match when the chat starts. E17 re-measured Run C with the
   line as the product sends it; the E17 numbers are the ones to quote for the product.
 - **Adapter:** 66.1 MB, base revision `cdbee75f17c01a7cc42f958dc650907174af0554`. How the deployed GPU box obtains
@@ -497,17 +503,20 @@ scenario and 0 "not enough evidence"; `bt_mua_online_nguoi_ban_moi` 93 own scena
 the other ordinary scenarios 911 own scenario and 67 "not enough evidence". So 84 ordinary sessions that the teacher
 ended "not enough evidence" are in the training file. How the file was assembled and checked: T5.
 
-**What the team checked about leaks, and how.** No duplicate (story, turn), no story in both train and validation,
-no test-set opening or purpose line in training, and no stored prompt carrying the informed note of T5. These checks
-were run by hand at the time; the script that assembled `train_final2.jsonl` and ran them is not in the archive.
-Story tables are shared with the test set (231 of 475, see "How to read the numbers").
+**Leak checks of the training file.** `python -m teacher.check_train_file` (written after the runs to replace checks
+done by hand; run on 1 Dec 2026 on `train_final2.jsonl`): 4,651 rows, 2,587 stories, 420 validation rows. Duplicate
+(story, turn) 0; story in both train and validation 0; test-set opening inside a training prompt 0; test-set
+purpose line in training 0; stored prompt carrying the informed note of T5 0; test openings above 0.6 word overlap
+with a training opening 0. On Run B's `train_final.jsonl`: all 0 as well. Story tables are shared with the test set:
+231 of 475 for Run C's file, 216 for Run B's (see "How to read the numbers" and E17). The step that joined
+`train_final.jsonl` and `train_extra.jsonl` into `train_final2.jsonl` is not in the archive.
 
 Run / report: `python -m e1.chat_lora train --rank 16 --epochs 3 --train data/T5/opus/train_final2.jsonl --val
 data/T5/opus/val_all.jsonl --out ...` (Run C); sessions with `python -m sim.e5 --models local:... --cases
 sim/cases_v2 --order-seed ...`; report `python -m e6.e13_report`; teacher forcing `python -m e1.chat_lora_tf`.
-Training ran on an RTX 4060 Ti 16 GB with torch 2.14.0, transformers 5.22.2, peft 0.22.0. Rows: Run B in
-[`results/E13/`](results/E13/); the Run C test-set rows are not in the archive (E17 holds a repeat of the same
-condition).
+Training ran on an RTX 4060 Ti 16 GB with torch 2.14.0, transformers 5.22.2, peft 0.22.0. Rows:
+[`results/E13/run_b/`](results/E13/run_b/) and [`results/E13/run_c/`](results/E13/run_c/), 475 sessions each;
+`python results/score.py results/E13/run_c/sessions.jsonl` prints the Run C column.
 
 What this does not show: one run per adapter; real users; a test set from another generator. Two adapters were
 scored on the test set and the decision to train Run C followed Run B's test result, so the test set has informed
@@ -544,9 +553,10 @@ all four hold.
   the labels skip.
 - **Latency:** OCR inside the service p50 0.275 s, p90 0.561 s; cold start 5.88 s.
 
-Run / report: the decision code is `core/ocr_check.py` and the service `e1/ocr_service.py`. The runner script was
-written against an earlier reader module that the product no longer has, so it is not in the archive; neither are
-the cached reads.
+Run / report: the decision code is `core/ocr_check.py` and the service `e1/ocr_service.py`. The runner is
+`e1/e14_ocr_check.py`. It was written against the reader module of 30 Nov (`core/vision.py`), which the product no
+longer has, so it does not import on this tree; it is kept as the record of how E14 ran. The cached reads are not
+in the archive.
 
 What this does not show: 32 labelled numbers on real screenshots, all read error by error while the post-hoc rules
 were chosen; from here on the 56 real screenshots are a development set, and no fresh set has confirmed the rules.
@@ -610,11 +620,35 @@ simulated user is unchanged.
 | Q-known (control) | Run C epoch 2 | as in the case | 87.8% (417) | 372 | 3/225 | 5/225 | 4/250 | 0.65 |
 | Q-unknown | Run C epoch 2 | "chưa rõ có khớp" | **87.8% (417)** | 372 | **3/225** | 6/225 | **4/250** | 0.92 |
 | F-unknown | `gemini-3.5-flash-lite` | "chưa rõ có khớp" | 88.4% (420) | 375 | 15/225 | 15/225 | 2/250 | 0.41 |
-| E13 Run C (reference) | Run C epoch 2 | as in the case | 88.4% (420) | not computed | 1/225 | 2/225 | 5/250 | 0.61 |
+| E13 Run C (reference) | Run C epoch 2 | as in the case | 88.4% (420) | 375 | 1/225 | 2/225 | 5/250 | 0.61 |
 
 Scam called ordinary by account label (new / reported / confirmed): Q-known 1/150, 1/51, 1/24; Q-unknown 1/150,
 1/51, 1/24; F-unknown 5/150, 6/51, 4/24. Right on scams by label: Q-unknown 132/150, 39/51, 20/24. 0 failed sessions
-in every arm.
+in every arm. E13 Run C by label: called ordinary 0/150, 0/51, 1/24; right 133/150, 39/51, 19/24.
+
+**Guess and verdict.** These tables count the chat model's guess. In the product the red floor turns an ordinary
+guess on a staff-confirmed account into "chưa đủ căn cứ" (`core/session.py::_conclude`). One of Q-unknown's 3 scams
+called ordinary (`dat_coc_gia_re__13`) has that label, so 2 of 225 would end "looks ordinary" in the product; the same
+case is E13 Run C's only miss, so Run C would end none that way.
+
+**Split by shared story table** (231 cases share a table with a training story: 40 scam, 191 ordinary; 244 do not:
+185 scam, 59 ordinary). Cells: right scenario, scams called ordinary, ordinary flagged.
+
+| Run | Shared table (231) | Other cases (244) |
+|---|---|---|
+| Q-unknown | 216, 0/40, 0/191 | 201, 3/185, 4/59 |
+| Q-known | 215, 0/40, 1/191 | 202, 3/185, 3/59 |
+| F-unknown (`gemini-3.5-flash-lite`) | 213, 1/40, 1/191 | 207, 14/185, 1/59 |
+| E13 Run C | 214, 0/40, 3/191 | 206, 1/185, 2/59 |
+| E13 Run B | 214, 0/40, 2/191 | 197, 12/185, 3/59 |
+| E12 untrained Qwen | 184, 4/40, 4/191 | 144, 28/185, 2/59 |
+
+Paired scams called ordinary by only one of two models, shared half then other half: Q-unknown 0 and 0 against
+F-unknown 1 and 11; Run C 0 and 0 against Run B 0 and 11; Run C 0 and 0 against T6 `gemini-3.5-flash-lite` 1 and 16.
+So the fine-tuned model's lead on scams called ordinary comes entirely from the cases whose table it never saw. The
+shared half is mostly ordinary and easier for every model, the untrained one included (184 of 231 right against
+144 of 244), so a high score there cannot be read as a sign of memorised tables, nor ruled out as one.
+`python results/score.py --pair A B` prints the paired counts.
 
 - **Q-known and the E13 row are the same condition run twice.** The difference (417 against 420 right, 3 against 1
   scams called ordinary) is run-to-run variation: paired -0.6 points [-2.1, +0.8], p = 0.50 on scams called
@@ -750,7 +784,8 @@ student's targets.
   sends.
 
 Run / report: `teacher/helper.py` builds the stories and prompts; `teacher/run.py` ran inside the coding assistant's
-session. The step that joined the files into `train_final2.jsonl` is not in the archive. Data is not in the archive.
+session. The step that joined the files into `train_final2.jsonl` is not in the archive; its leak checks are now a
+script, `python -m teacher.check_train_file` (counts of 1 Dec 2026 in E13). Data is not in the archive.
 
 What this does not show: that the student learned anything beyond the teacher's style on these stories; the extra
 stories share 3-4 purpose lines per scenario with the rest.

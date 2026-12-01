@@ -8,10 +8,11 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
   reported, or confirmed as a scam.
 - It asks what the transfer is for, in a short chat (at most 3 questions), and can read a screenshot of the
   conversation that led to it.
-- It says which of 25 known situations the story resembles (15 scams, 10 ordinary transfers), why, and one thing to
-  check. It never blocks: the customer decides.
+- It says which of 25 known situations the story resembles (15 scams, 10 ordinary transfers), the signs that match,
+  and the things to check that the scenario lists. It never blocks: the customer decides.
 - Every conclusion becomes a structured report for fraud staff. Staff confirm or clear the account; a confirmed
-  account warns the next sender, and accounts linked to it by shared phones or links are flagged.
+  account warns the next sender. A later session whose story or screenshot contains a phone number or link that also
+  appears in reports about a confirmed account gets a warning.
 - For whom: the wallet's customers at the moment of payment, and the fraud staff who review what they report.
 
 ## How to try it
@@ -24,8 +25,9 @@ page, "Gợi ý dùng thử" lists five try-outs, each with the account to type 
 2. Người quen nhắn mượn tiền gấp: a cousin asks on Messenger for urgent money. Expect "giống chiêu lừa".
 3. Trả tiền cho quán quen: a coffee shop the customer knows. Expect "giống giao dịch bình thường".
 4. Kể quá ít để kết luận: "Chuyển cho chị Tâm." and little else. Expect "chưa đủ căn cứ".
-5. Số điện thoại trùng với tài khoản lừa đảo đã xác nhận: a camera bought from a Facebook group; the seller's phone
-   belongs to a confirmed scam account. Expect the graph warning, and never "giống giao dịch bình thường".
+5. Số điện thoại trùng với tài khoản lừa đảo đã xác nhận: a camera bought from a Facebook group; the phone number in
+   the story also appears in reports about a staff-confirmed scam account. Expect the graph warning, and never
+   "giống giao dịch bình thường".
 
 Then log in as `admin` to see the report, confirm or clear the account, and watch the warning change for the next
 sender. Each try-out was run three times through the live chain ([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
@@ -34,12 +36,13 @@ sender. Each try-out was run three times through the live chain ([U4](EXPERIMENT
 
 | Real | Simulated |
 |---|---|
-| The chat, the screenshot reader, the OCR cross-check, the conclusion and its wording: real model calls | Money movement: no transfer leaves the demo |
+| The chat, the screenshot reader, the OCR cross-check, the conclusion and its wording: real model calls | Money movement: no money moves |
 | The fine-tuned chat model on a rented GPU, with paid models as fallback | The account world: 300 made-up accounts with transfers, reports and labels (`app/demo_world.json`) |
 | Reports, staff decisions, label changes and the account graph, stored in SQLite | The wallet itself: the pages imitate a transfer flow and are not MoMo's app |
 | Test cases and experiment numbers in this repository | Every user in every experiment: an LLM plays the customer |
 
-No real customer data is used anywhere. Account numbers, phones and names are made up.
+No wallet customer data is used. The only real-world material is the public scam screenshots and case reports listed
+under Declarations. Account numbers, phones and names in the product and the test sets are made up.
 
 ## How a check runs
 
@@ -47,9 +50,12 @@ No real customer data is used anywhere. Account numbers, phones and names are ma
 flowchart TD
     A[Customer enters account and amount] --> B{Account label}
     B -- familiar --> Z[Transfer as usual]
-    B -- new --> C[Offer a 30-second check]
-    B -- reported or confirmed --> D[Warning and the check]
-    C --> D
+    B -- new --> C[Offer a short check]
+    B -- reported or confirmed --> W[Warning card]
+    C -- accepted --> D[The check]
+    W --> D
+    C -- skipped --> K[Skip, recorded for staff]
+    W -- skipped; a confirmed account asks once more --> K
     D --> S[Optional screenshot]
     S --> R["Reader: gemini-3.5-flash-lite, then claude-haiku-5-5"]
     R --> O["OCR cross-check of account and phone numbers: PP-OCRv6 (skipped when down)"]
@@ -63,27 +69,30 @@ flowchart TD
     P --> Q[Staff confirm or clear; account graph updates]
 ```
 
-- **The graph:** an account that shares a phone or link with a confirmed account warns the session. With that
-  warning, a confirmed receiver, or an early stop, the conclusion is never "looks ordinary".
-- **Light yellow:** after one customer's scam conclusion, only that customer is warned again. The yellow banner for
-  everyone needs two different customers. Red comes only from staff.
+- **The graph:** a phone number or link in the customer's story or screenshot that also appears in reports about a
+  staff-confirmed account warns that session. With that warning, a confirmed receiver, or an early stop, the
+  conclusion is never "looks ordinary".
+- **Light yellow:** after one customer's scam conclusion about an account, that customer sees their own reminder
+  next time; every other customer gets a neutral notice with the check opened. The yellow banner for everyone needs
+  two different customers. Red comes only from staff.
 - **Failures:** a chat turn that fails on every model concludes "chưa đủ căn cứ", so a session always ends.
 - **Jev score (optional, off by default):** orders the staff queue inside each verdict group. It never changes what
   the customer sees.
 
 ## Headline numbers
 
-All from simulated users on 475 test cases (225 scam, 250 ordinary), one run each. Real users would do worse; see
-[How to read the numbers](EXPERIMENTS.md#how-to-read-the-numbers).
+Rows 1-3: simulated users on 475 test cases (225 scam, 250 ordinary), one run each; real users would do worse (see
+[How to read the numbers](EXPERIMENTS.md#how-to-read-the-numbers)). Row 4: a replay on a synthetic account world.
+Rows 5-6: real and synthetic screenshots, one or two runs.
 
 | What | Number | Section |
 |---|---|---|
 | Fine-tuned chat model, with the account line the product sends: right scenario | 87.8% (417 of 475) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: scams called ordinary | 3 of 225 (`gemini-3.5-flash-lite`: 15 of 225) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: ordinary transfers called a scam | 4 of 250 | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
-| Account graph, synthetic world: scam sessions warned, no graph / with it (ordinary warned) | 65.3% / 93.2% (1.51%) | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
+| Account graph, synthetic world (preset `base`, days 71-90): sessions whose receiver was warned when the customer pressed transfer, scam / ordinary, without the graph and with it | 65.3% / 0.27% without; 93.2% / 1.51% with | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
 | Screenshot reader on 56 real screenshots: strings found | 88.0% (103 of 117) | [E15](EXPERIMENTS.md#e15-the-products-screenshot-reader-on-real-screenshots) |
-| OCR cross-check: right numbers wrongly flagged or repaired | 0 of 302 | [E14](EXPERIMENTS.md#e14-ocr-cross-check-of-numbers-read-from-a-screenshot) |
+| OCR cross-check, 56 real screenshots, two reader runs: wrong numbers caught (flagged or repaired) with the shipped rules, chosen after the data; with the rules set before. Right numbers wrongly flagged or repaired, all sets | 7 of 11 and 3 of 8; 5 of 11 and 2 of 8. 0 of 302 | [E14](EXPERIMENTS.md#e14-ocr-cross-check-of-numbers-read-from-a-screenshot) |
 
 ## Repository map
 
@@ -95,14 +104,14 @@ Reading order for a first look: this file, then [`EXPERIMENTS.md`](EXPERIMENTS.m
 | `app/` | FastAPI app: routes, SQLite store, logins, demo world. Not used by the experiments |
 | `core/` | The product's logic: session, chat prompt, reader, OCR check, account lookup, model chain |
 | `web/` | The transfer page, the staff page, the try-outs, fonts |
-| `scenarios/` | The 25 scenarios, written from public police and news warnings ([`scenarios/README.md`](scenarios/README.md)) |
+| `scenarios/` | The 25 scenarios: the 15 scams written from published police and news warnings, the 10 ordinary ones written by the team ([`scenarios/README.md`](scenarios/README.md)) |
 | `e7/` | The account graph (`one_step.py`, `service.py`) and its replays |
 | `sim/` | Simulated users, test set v2 (`sim/cases_v2/`), chat experiment runners ([`sim/README.md`](sim/README.md)) |
 | `e1/`, `e6/`, `teacher/` | Image experiments and the fine-tune; classifier experiments and reports; teacher dialogues |
 | `deploy/` | Deployment: compose file, HTTPS proxy, watcher, GPU-box scripts ([`deploy/README.md`](deploy/README.md)) |
 | `tests/` | Unit and API tests, no model calls |
 | `results/` | Rows behind the headline numbers, with the command that prints each ([`results/README.md`](results/README.md)) |
-| `docs/` | Rules declared before each experiment, design decisions, the first graph design |
+| `docs/` | Rules declared before each experiment, design decisions, sources of the real-world data, the first graph design |
 
 What the team considers its strongest parts:
 
@@ -110,12 +119,24 @@ What the team considers its strongest parts:
 - A 4B open model fine-tuned on a teacher's dialogues misses fewer scams than the paid model it replaces
   ([E13](EXPERIMENTS.md#e13-lora-fine-tune-of-qwen3-4b-as-the-chat-model-runs-a-b-c),
   [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends)).
-- Every failure path ends in a finished session; each one was injected in a rehearsal
-  ([D2](EXPERIMENTS.md#d2-deployment-rehearsal)).
+- The verdict is fixed by code, not by the model's wording; the floors are tested without a model
+  (`core/session.py::_conclude`, `tests/test_graph_floor.py`).
+- Every model call has a fallback and a session always ends: unit tests cover a local model that is down, hangs or
+  is skipped, and every model down
+  (`tests/test_fallback.py`); the rehearsal injected a missing GPU box, a killed vLLM, a killed OCR service, a cut
+  tunnel and a frozen box ([D2](EXPERIMENTS.md#d2-deployment-rehearsal)).
+- Every route except the health check is tested to need a login, every staff route to refuse a customer, and a
+  forged cookie to fail (`tests/test_api.py`).
+- The product and the graph replay run the same rule file (`e7/one_step.py`); the simulator runs the product's chat
+  prompt from `core/`.
+- A table field is filled only with a quote copied from the customer's message (`core/dialog.py::quote_in`).
+- The GPU box opens no public port: it dials the app box through a restricted SSH tunnel (`deploy/tunnel/`).
 
 ## How to run
 
-Local, with a Gemini key in `.env` (copy `.env.example`):
+Local: copy `.env.example` to `.env` and set `GEMINI_API_KEY`, `DEMO_PASSWORD` and `SESSION_SECRET` (with an empty
+secret no login is valid). The logins `user1`, `user2`, `user3` (customers) and `admin` (staff) then work with
+`DEMO_PASSWORD`. The tests need none of these values.
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.lock
@@ -146,12 +167,12 @@ repository; each section of `EXPERIMENTS.md` gives its command.
 
 | Item | Content |
 |---|---|
-| Pre-existing assets | None. The first commit is dated 22 Nov 2026 |
+| Pre-existing assets | Of the team's own: none (no code, data or weights from before the contest). Third-party assets are the rows below and [`NOTICE.md`](NOTICE.md) |
 | Fonts | MoMo Trust Sans and MoMo Trust Display, SIL Open Font License (`web/fonts/`) |
 | Open models | `Qwen/Qwen3-4B-Instruct-2507` (Apache-2.0), fine-tuned by the team; PP-OCRv6. Tried in experiments only: Qwen3-VL 2B and 4B, Qwen3.5 4B, Qwen3 8B and 14B, Gemma 4 E4B, GLM-OCR, MinerU 2.5 Pro, PaddleOCR-VL 1.6, PhoBERT-base-v2, multilingual-e5 |
 | Closed models and APIs | In the product: `gemini-3.5-flash-lite`, `claude-haiku-5-5`, Jev (optional). In experiments: other Gemini, OpenAI and Claude models as references and to write synthetic stories and test cases; a Claude model as the teacher for the fine-tune; `gemini-nano-banana-2.1` for synthetic screenshots |
-| Data | Synthetic, written by the team's scripts and by the models above. 56 real scam screenshots and 89 real case reports published by police and news sites, used only for scoring, not redistributed |
-| Hardware | A GPU server lent by a member's employer (RTX 4060 Ti 16 GB) for most experiments and the fine-tune; rented GPUs for one LoRA run and a speed test |
+| Data | Synthetic, written by the team's scripts and by the models above. Real-world: 56 scam screenshots and 89 case reports published as warnings by police, government and news sites, each with its source page ([`docs/data-sources.md`](docs/data-sources.md)); used only for scoring, not included in this archive |
+| Hardware | Experiments and the fine-tune: a GPU server lent by a member's employer (RTX 4060 Ti 16 GB); rented GPUs for one LoRA run and a speed test. The product: a small cloud VM for the app and a rented GPU for the chat model and the OCR service ([`deploy/README.md`](deploy/README.md)) |
 
 <!-- TEAM AND AI WORKFLOW: planner -->
 
@@ -164,16 +185,17 @@ repository; each section of `EXPERIMENTS.md` gives its command.
 - The graph is measured on a synthetic world written by the same team as the rule.
 - A customer coached by the scammer was never simulated (E8).
 - Most configurations were run once.
+- Resistance to instructions hidden in a message or a screenshot was not measured.
 
 ## Glossary
 
 | Term | Meaning |
 |---|---|
 | Scenario (`kich_ban`) | One of the 25 situations in `scenarios/`: 15 scam, 10 ordinary |
-| Look-alike | An ordinary scenario that resembles a scam, named in its `doi_chieu_voi` key |
+| Look-alike | An ordinary scenario that resembles a scam: six name that scam in `doi_chieu_voi`; `bt_mua_online_nguoi_ban_moi` names `dat_coc_gia_re` in `kho_phan_biet_voi`, because from the story alone the two cannot be told apart |
 | `giong_chieu_lua`, `giong_binh_thuong`, `chua_du_can_cu` | The three conclusions: looks like a scam, looks ordinary, not enough evidence |
 | Account label (`nhan`) | `moi` new, `dang_bi_bao_cao` reported (yellow), `da_xac_nhan` confirmed by staff (red), `quen` familiar |
-| Light yellow (`vàng nhạt`) | An account one customer concluded was a scam; only that customer is warned again |
+| Light yellow (`vàng nhạt`) | An account one customer concluded was a scam: that customer sees their own reminder, others a neutral notice with the check opened; no yellow banner until a second customer reports |
 | Story table (`bang_that`) | The case's true facts; the product fills its own copy from the chat for the staff report |
 | Account line | The line the chat model gets about the receiving account: label, type, name match |
 | Test set v2 | `sim/cases_v2/`, 475 cases, from T6 on |
