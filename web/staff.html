@@ -55,7 +55,7 @@
     <div id="d_body"></div>
   </section>
 </main>
-<footer class="demo">Bản demo dự thi MoMo Tech Contest 2026, không phải ứng dụng MoMo.</footer>
+<footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -73,10 +73,13 @@ let NAMES = {};
 // The account-graph floor lowered an ordinary guess to "chưa đủ căn cứ": say so, with the chat model's own guess.
 const floor = (on, g) => on ? `<br><span class="tag floor">Hạ do cảnh báo đồ thị</span> <small class="muted">Lời đoán gốc: ${
   esc(NAMES[g] || g || "không có")}</small>` : "";
-// Where a report's scenario comes from: the chat model's pick, or, for "chưa đủ căn cứ" (the model picked none), the
-// top of the story table's distribution, a reference only, shown next to the model's own last guess.
+// The look-alike floor lowered the model's ordinary pick to "chưa đủ căn cứ": say so, with the scam it looks like.
+const similar = (name) => name ? `<br><span class="tag floor">Hạ do khó phân biệt</span> <small class="muted">Chỉ qua lời kể không phân biệt được với: ${
+  esc(name)}</small>` : "";
+// Where a report's scenario comes from: the chat model's pick, or (fromTable) for "chưa đủ căn cứ" when the model picked
+// none, the top of the story table's distribution, a reference only, shown next to the model's own last guess.
 const guess = (g, names) => g === "chua_du_can_cu" ? "chưa đủ căn cứ" : esc(names[g] || g || "không có");
-const scenario = (muc, ten, g, names) => muc === "chua_du_can_cu"
+const scenario = (fromTable, ten, g, names) => fromTable
   ? `gần nhất theo bảng câu chuyện (tham khảo): ${esc(ten)}; mô hình đoán: ${guess(g, names)}`
   : `do mô hình chọn: ${esc(ten)}`;
 async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
@@ -101,8 +104,8 @@ async function load() {
   $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
     <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
-      floor(b.san_do_thi, b.du_doan)}</td>
-    <td>${b.kich_ban_tu === "bang_cau_chuyen" ? scenario(b.muc, b.kich_ban, b.du_doan, NAMES) : esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
+      floor(b.san_do_thi, b.du_doan)}${similar(b.san_kho_phan_biet)}</td>
+    <td>${b.kich_ban_tu === "bang_cau_chuyen" ? scenario(true, b.kich_ban, b.du_doan, NAMES) : esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
     <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
     : "<p class='muted'>Chưa có báo cáo.</p>";
   $("abandoned").innerHTML = left.length ? `<table><tr><th>Tài khoản</th><th>Lần cuối</th><th>Khách đã viết</th></tr>${
@@ -158,7 +161,9 @@ async function openReport(id) {
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
     <p>Tài khoản: ${esc(r.ho_so.cau.join(" "))}</p>
-    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}; tình huống ${scenario(k.muc, names[k.top] || k.top, k.du_doan, names)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
+    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}${
+      similar(k.san_kho_phan_biet && (names[k.san_kho_phan_biet] || k.san_kho_phan_biet))}; tình huống ${
+      scenario(k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet, names[k.top] || k.top, k.du_doan, names)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
     <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3>${rows ? `<table><tr><th>Trường</th><th>Giá trị</th><th>Nguồn</th></tr>${rows}</table>`
       : "<p class='muted'>Báo cáo mẫu, không có hội thoại.</p>"}

@@ -38,6 +38,7 @@ from core.scenarios import load
 from core.schema import labelled
 from e7.service import (
     GRAPH_WARNING,
+    SESSION_GRAPH_WARNING,
     apply_report_label,
     build_staff_clusters,
     extract_clues_from_text,
@@ -97,10 +98,11 @@ class TransferIn(BaseModel):
 MAX_TEXT_CHARS = 2000
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_ACCOUNT_DIGITS = 30
-TEXT_TOO_LONG = "Tin nhắn dài quá. Bạn viết ngắn lại, dưới 2.000 ký tự, giúp mình nhé."
+TEXT_TOO_LONG = "Tin nhắn dài quá. Bạn viết ngắn lại, tối đa 2.000 ký tự, giúp mình nhé."
 IMAGE_TYPE_TEXT = "Mình chỉ đọc được ảnh PNG, JPEG hoặc WebP. Bạn gửi lại ảnh chụp màn hình giúp mình nhé."
 ACCOUNT_TOO_LONG = "Số tài khoản dài quá, bạn kiểm tra lại giúp mình nhé."
 AMOUNT_TEXT = "Số tiền chuyển cần lớn hơn 0 đồng."
+AMOUNT_TOO_BIG = "Số tiền chuyển lớn quá, bạn kiểm tra lại giúp mình nhé."
 MAX_AMOUNT = 10**15  # đồng; far above any transfer, and inside SQLite's 64-bit integer
 
 
@@ -116,8 +118,10 @@ def _account_number(so_tk_raw: str) -> str:
 
 
 def _check_amount(so_tien: int):
-    if not 0 < so_tien <= MAX_AMOUNT:
+    if so_tien <= 0:
         raise HTTPException(400, AMOUNT_TEXT)
+    if so_tien > MAX_AMOUNT:
+        raise HTTPException(400, AMOUNT_TOO_BIG)
 
 
 def _check_text(text: str | None):
@@ -129,8 +133,12 @@ def _check_text(text: str | None):
 # gets their own sentence; others get a neutral reminder with the chat open (settings.LIGHT_YELLOW_OTHERS = nhac_nhe,
 # the default) or nothing (khong). Never the yellow band nor "đang bị báo cáo": that needs 2 different customers.
 LIGHT_YELLOW_TEXT = "Lần trước bạn kiểm tra, giao dịch tới tài khoản này có dấu hiệu giống chiêu lừa."
-LIGHT_YELLOW_OTHERS_TEXT = ("Tài khoản này vừa có một lượt kiểm tra đáng chú ý. Mình hỏi nhanh vài câu trước khi bạn "
+LIGHT_YELLOW_OTHERS_TEXT = ("Tài khoản này có một lượt kiểm tra đáng chú ý. Mình hỏi nhanh vài câu trước khi bạn "
                             "chuyển nhé.")
+# The invitation to check a new receiver: "the first time" only when this customer never paid it (a skipped check
+# records a transfer, and the receiver's facts then say "Bạn đã chuyển cho tài khoản này N lần.").
+INVITE_FIRST = "Lần đầu chuyển cho người này. Kiểm tra nhanh vài câu?"
+INVITE = "Kiểm tra nhanh vài câu?"
 
 
 def light_yellow_view(own: bool) -> dict:
@@ -153,7 +161,7 @@ def _receiver(so_tk_raw: str, khach: str) -> dict:
     graph = is_graph_yellow(acc)  # yellow from the account graph (M4): its own sentence, not "being reported"
     out = {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
            "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
-           "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
+           "loi_moi": None,
            "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None, "vang_nhat": False,
            "khach_da_bao": False}
     reporters = light_yellow_reporters(db, so_tk)
@@ -163,6 +171,8 @@ def _receiver(so_tk_raw: str, khach: str) -> dict:
     # (app/world.py familiar(): paid in the world's history or after the customer's own clean check), unless light
     # yellow.
     out["ho_so"] = W.profile(db, so_tk, khach)
+    if acc["nhan"] == "moi":
+        out["loi_moi"] = INVITE if out["ho_so"]["ban_da_chuyen"] else INVITE_FIRST
     out["quen_voi_khach"] = acc["nhan"] == "moi" and not out["vang_nhat"] and W.familiar(db, so_tk, khach)
     if out["quen_voi_khach"]:
         out |= {"tro_chuyen": "khong", "loi_moi": None}
@@ -272,7 +282,8 @@ def _turn_out(sid: str, turn: dict, state: dict, since: int) -> dict:
         c = state["conclusion"]
         out["ket_luan"] = {k: c[k] for k in ("muc", "top", "ten", "nhom", "top_p", "dau_hieu", "viec_can_kiem_tra",
                                              "can_cu", "thieu")}
-        out["ket_luan"] |= {"du_doan": c.get("du_doan"), "san_do_thi": bool(c.get("san_do_thi"))}  # for ky_thuat
+        out["ket_luan"] |= {"du_doan": c.get("du_doan"), "san_do_thi": bool(c.get("san_do_thi")),  # for ky_thuat
+                            "san_kho_phan_biet": c.get("san_kho_phan_biet")}
     if "doc_anh" in turn:
         out["doc_anh"] = turn["doc_anh"]
     return out
@@ -300,19 +311,21 @@ def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:
 def _with_graph_warning(out: dict, warn: bool) -> dict:
     """The customer gets a boolean and one fixed sentence, never the clue, the other account or a score."""
     out["canh_bao_do_thi"] = warn
-    out["loi_do_thi"] = GRAPH_WARNING if warn else None
+    out["loi_do_thi"] = SESSION_GRAPH_WARNING if warn else None
     return out
 
 
 def _graph_floor(so_tk: str):
     """For core.session's conclusion (asked only on an ordinary guess): the account-graph warning holds for this
-    session if it was shown at an earlier turn, holds now with every clue of the session (the last message and
-    screenshot included), or the receiver is yellow from the account graph. Yellow from customers' reports and light
-    yellow do not count. The verdict then ends chua_du_can_cu (core.session.GRAPH_FLOOR_TEXT)."""
-    def holds(state: dict) -> bool:
+    session if the receiver is yellow from the account graph (S.GRAPH_FLOOR_ACCOUNT), or if it was shown at an earlier
+    turn or holds now with every clue of the session, the last message and screenshot included ("phien"). Yellow from
+    customers' reports and light yellow do not count. The verdict then ends chua_du_can_cu with the sentence for that
+    reason (core.session.GRAPH_YELLOW_FLOOR_TEXT, GRAPH_FLOOR_TEXT); None: it does not hold."""
+    def holds(state: dict) -> str | None:
+        if is_graph_yellow(db.account(so_tk)):
+            return S.GRAPH_FLOOR_ACCOUNT
         texts = [m["text"] for m in state["history"] if m["role"] == "user"]
-        return (bool(state.get("do_thi_da_canh_bao")) or is_graph_yellow(db.account(so_tk))
-                or _graph_warning(so_tk, state, texts))
+        return "phien" if state.get("do_thi_da_canh_bao") or _graph_warning(so_tk, state, texts) else None
     return holds
 
 
@@ -498,7 +511,7 @@ def decision(sid: str, body: DecisionIn):
 def clusters():
     """The account graph for staff (M4): every graph-yellow account waiting for a decision, groups of reports that
     share rare phone numbers or links (hubs and public numbers cut), ordered by a red-only multi-hop score that only
-    orders, and the reports that ended in 'chưa đủ căn cứ' (possible new tricks)."""
+    orders, and the reports that ended in 'chưa đủ căn cứ' (possible new tricks) except the look-alike floor's."""
     out = build_staff_clusters(db, SCEN)
     for a in out["cho_duyet_tu_do_thi"] + [a for c in out["cum"] for a in c["tai_khoan"]]:
         a["ho_so"] = W.profile(db, a["so_tk"])  # facts next to each account (U3b), shown only
@@ -515,7 +528,8 @@ def queue():
     giống bình thường), inside each by the Jev score, highest first, then the reports without a score, oldest first.
     jev_khac: Jev's pick is a scenario of the other definite group than the verdict (None when there is no pick or
     the verdict is chưa đủ căn cứ, which no pick can match). san_do_thi: the account-graph floor lowered an ordinary
-    guess to chưa đủ căn cứ (the queue sorts by the lowered verdict); du_doan: the chat model's own last guess."""
+    guess to chưa đủ căn cứ (the queue sorts by the lowered verdict); san_kho_phan_biet: the look-alike floor did (the
+    scam scenario's name); du_doan: the chat model's own last guess."""
     def key(r):
         return (QUEUE_GROUPS.index(r["muc"]), r["jev_diem"] is None, -(r["jev_diem"] or 0.0), r["tao_luc"])
 
@@ -524,14 +538,17 @@ def queue():
         pick = SCEN.get(r["jev_chon"]) if r["jev_chon"] else None
         khac = JEV_GROUP[pick.nhom] != r["muc"] if pick and r["muc"] in JEV_GROUP.values() else None
         c = r["noi_dung"].get("ket_luan") or {}
-        # kich_ban_tu: where the scenario comes from. mo_hinh: the chat model's guess. bang_cau_chuyen: a chưa đủ căn
-        # cứ verdict has no scenario of the model's, so the report keeps the top of the story table's distribution
-        # (core.session._conclude), a reference only; du_doan is then the model's own last guess.
+        # kich_ban_tu: where the scenario comes from. mo_hinh: the chat model's guess (also under the look-alike floor,
+        # which keeps it). bang_cau_chuyen: any other chưa đủ căn cứ verdict has no scenario of the model's, so the
+        # report keeps the top of the story table's distribution (core.session._conclude), a reference only; du_doan
+        # is then the model's own last guess.
+        similar = c.get("san_kho_phan_biet")
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
-                    "kich_ban_tu": "bang_cau_chuyen" if r["muc"] == "chua_du_can_cu" else "mo_hinh",
+                    "kich_ban_tu": "bang_cau_chuyen" if r["muc"] == "chua_du_can_cu" and not similar else "mo_hinh",
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
                     "jev_khac": khac, "dung_som": bool(r["dung_som"]), "san_do_thi": bool(c.get("san_do_thi")),
+                    "san_kho_phan_biet": SCEN[similar].ten if similar in SCEN else similar,
                     "du_doan": c.get("du_doan")})
     return out
 

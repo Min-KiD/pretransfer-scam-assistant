@@ -65,7 +65,7 @@
     <p id="done_note" class="muted"></p>
   </section>
 </main>
-<footer class="demo">Bản demo dự thi MoMo Tech Contest 2026, không phải ứng dụng MoMo.</footer>
+<footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
 
 <div id="sheet" class="sheet-bg hidden">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet_title">
@@ -231,8 +231,10 @@ function showTurn(t, secs) {
     const k = t.ket_luan;
     const d = document.createElement("div");
     d.className = "result " + k.muc;
-    d.innerHTML = `<span class="verdict">${esc(VERDICT[k.muc] || "")}</span><p>${esc(t.text)}</p>${
-      list("Dấu hiệu của tình huống này", k.dau_hieu)}${list("Trước khi chuyển, bạn nên", k.viec_can_kiem_tra)}`;
+    // the usual signs of the kind of situation; not under "looks ordinary", where they would read as found in the story
+    const signs = k.muc === "giong_binh_thuong" ? "" : list("Dấu hiệu thường gặp của kiểu tình huống này", k.dau_hieu);
+    d.innerHTML = `<span class="verdict">${esc(VERDICT[k.muc] || "")}</span><p>${esc(t.text)}</p>${signs}${
+      list("Trước khi chuyển, bạn nên", k.viec_can_kiem_tra)}`;
     add(d);
   } else {
     say("assistant", t.text);
@@ -256,11 +258,21 @@ function techTurn(t, secs) {
   else if (t.vi_sao) rows.push(`Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${esc(t.vi_sao.ten)}</b>.`);
   else if (t.ket_luan) {
     const k = t.ket_luan;
-    rows.push(`Kết luận <b>${esc(VERDICT[k.muc] || k.muc)}</b>; tình huống mô hình chọn: ${esc(names[k.top] || k.top)}.
+    // where the scenario comes from, as on the staff page: for "chưa đủ căn cứ" the model chose none (except under the
+    // look-alike floor, which keeps its pick), so the name is the story table's nearest, a reference only
+    const guess = k.du_doan === "chua_du_can_cu" ? "chưa đủ căn cứ" : esc(names[k.du_doan] || k.du_doan || "không có");
+    const from = k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet
+      ? `gần nhất theo bảng câu chuyện (tham khảo): ${esc(names[k.top] || k.top)}; mô hình đoán: ${guess}`
+      : `do mô hình chọn: ${esc(names[k.top] || k.top)}`;
+    rows.push(`Kết luận <b>${esc(VERDICT[k.muc] || k.muc)}</b>; tình huống ${from}.
       Căn cứ trong bảng câu chuyện: ${esc(k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`)
       .join("; ") || "chưa có")}.`);
     if (k.san_do_thi) rows.push(`Hạ do cảnh báo đồ thị: lời đoán gốc của mô hình là <b>${
       esc(names[k.du_doan] || k.du_doan)}</b> (${esc(VERDICT.giong_binh_thuong)}), kết luận hạ xuống ${
+      esc(VERDICT[k.muc] || k.muc)}.`);
+    if (k.san_kho_phan_biet) rows.push(`Hạ do khó phân biệt: lời đoán gốc của mô hình là <b>${
+      esc(names[k.du_doan] || k.du_doan)}</b> (${esc(VERDICT.giong_binh_thuong)}), nhưng chỉ qua lời kể không phân biệt
+      được với <b>${esc(names[k.san_kho_phan_biet] || k.san_kho_phan_biet)}</b>; kết luận hạ xuống ${
       esc(VERDICT[k.muc] || k.muc)}.`);
   }
   if (t.doc_anh) {
@@ -284,7 +296,10 @@ const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạ
 function warnText(c) {  // the receiver's label in one sentence
   return c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
     : c.vang_nhat ? c.loi_vang_nhat  // light yellow (U2): the reporter's own sentence, or the neutral reminder
-    : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.") : "";
+    // yellow not from the account graph: the demo seed's hand-made yellows (some with no report behind them, so no
+    // staff list holds them) or two customers' checks; staff never set yellow. Only what holds for all of them.
+    : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị nghi ngờ lừa đảo, chưa được xác nhận.")
+    : "";
 }
 function stateOf(c) {  // the warning card: a word and an icon per state, the sentence is warnText's
   const text = warnText(c);
@@ -423,8 +438,9 @@ document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
   try { r = await api(`/sessions/${sid}/decision`, {nut: b.dataset.nut}); }
   catch (e) { $("done_note").textContent = e.message; return; }
   $("end").classList.add("hidden");
-  $("done_note").textContent = `Đã ghi lựa chọn của bạn (báo cáo #${r.report_id}). Tài khoản nhận hiện là ${
-    NHAN[r.nhan_tai_khoan] || "người nhận mới"}.`;
+  $("done_note").textContent = `${r.report_id == null ? "Đã ghi lựa chọn của bạn. Dữ liệu mẫu vừa được khôi phục nên "
+    + "báo cáo của phiên này không còn trong danh sách của nhân viên." : `Đã ghi lựa chọn của bạn (báo cáo #${
+    r.report_id}).`} Tài khoản nhận hiện là ${NHAN[r.nhan_tai_khoan] || "người nhận mới"}.`;
   if (b.dataset.nut === "van_chuyen") doneTransfer(rcv);
 });
 </script>

@@ -85,11 +85,11 @@ def session(client, so_tk, text):
 
 
 def test_live_clue_warns_this_session_only_and_writes_nothing(client, db):
-    from e7.service import GRAPH_WARNING
+    from e7.service import SESSION_GRAPH_WARNING
     report(db, "r1", RED, [P1], "giong_chieu_lua")
     for so_tk in ("999000111222", "000123450005"):  # a new account; the delivery company's seed account
         s = client.post("/sessions", json={"so_tk": so_tk, "so_tien": 1000, "tin_mo_dau": f"nó gọi số {P1}"}).json()
-        assert s["canh_bao_do_thi"] is True and s["loi_do_thi"] == GRAPH_WARNING
+        assert s["canh_bao_do_thi"] is True and s["loi_do_thi"] == SESSION_GRAPH_WARNING
         t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "không biết"}).json()
         assert t["canh_bao_do_thi"] is True  # earlier messages of the session still count
         c = client.post("/transfer/check", json={"so_tk": so_tk, "so_tien": 1000}).json()  # a second user

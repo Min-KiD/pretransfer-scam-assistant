@@ -58,9 +58,10 @@ def test_account_and_amount_are_checked_on_every_start(client):
                               ("1" * (app.main.MAX_ACCOUNT_DIGITS + 1), app.main.ACCOUNT_TOO_LONG)):
             r = client.post(path, json={"so_tk": so_tk, "so_tien": 30000})
             assert (r.status_code, r.json()["detail"]) == (400, detail), (path, so_tk)
-        for so_tien in (0, -5, app.main.MAX_AMOUNT + 1):
+        for so_tien, detail in ((0, app.main.AMOUNT_TEXT), (-5, app.main.AMOUNT_TEXT),
+                                (app.main.MAX_AMOUNT + 1, app.main.AMOUNT_TOO_BIG)):
             r = client.post(path, json={"so_tk": "000123450004", "so_tien": so_tien})
-            assert (r.status_code, r.json()["detail"]) == (400, app.main.AMOUNT_TEXT), (path, so_tien)
+            assert (r.status_code, r.json()["detail"]) == (400, detail), (path, so_tien)
     assert client.get("/staff/queue").json() == [] and not app.main.db.skips()
 
 

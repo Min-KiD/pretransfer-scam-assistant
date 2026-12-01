@@ -47,12 +47,28 @@ TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa �
 # opens with this sentence.
 FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là tài khoản lừa đảo."
 # The same floor when the account-graph warning (M4, decided by the caller: graph_floor) holds for the session: an
-# ordinary guess ends chua_du_can_cu. The conclusion is then this sentence and GRAPH_FLOOR_CHECKS, both fixed (no
-# number, account or score), with no wording call: the model's chua_du_can_cu text ("not enough to tell, still
-# missing ...") and the generic checks contradict "your story looks ordinary" and miss the reason.
-GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này dùng chung số điện thoại "
-                    "hoặc đường link với một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy kiểm tra thêm trước khi "
-                    "chuyển.")
+# ordinary guess ends chua_du_can_cu. The conclusion is then a fixed sentence and GRAPH_FLOOR_CHECKS (no number,
+# account or score), with no wording call: the model's chua_du_can_cu text ("not enough to tell, still missing ...")
+# and the generic checks contradict "your story looks ordinary" and miss the reason. graph_floor returns the reason:
+# GRAPH_FLOOR_ACCOUNT when the receiver is yellow from the account graph (its own saved reports share a clue with a
+# red account's), which GRAPH_YELLOW_FLOOR_TEXT states; any other true value means a phone number or link of this
+# session appears in a red account's reports, which says nothing about whose it is: GRAPH_FLOOR_TEXT.
+GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng số điện thoại hoặc đường link trong câu "
+                    "chuyện của bạn từng xuất hiện trong báo cáo về một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy "
+                    "kiểm tra thêm trước khi chuyển.")
+GRAPH_YELLOW_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này dùng chung số điện "
+                           "thoại hoặc đường link với một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy kiểm tra thêm "
+                           "trước khi chuyển.")
+GRAPH_FLOOR_ACCOUNT = "tai_khoan"
+# The look-alike floor: an ordinary guess of a scenario with kho_phan_biet_voi (its file: from the story alone it
+# cannot be told apart from that scam scenario, and the expected conclusion is chưa đủ căn cứ) ends chua_du_can_cu
+# with its own fixed sentence and the scenario's own checks, no wording call. Applied after the two floors above.
+# One sentence per such scenario (tests/test_look_alike_floor.py fails when one is missing).
+LOOK_ALIKE_TEXT = {
+    "bt_mua_online_nguoi_ban_moi": ("Câu chuyện của bạn giống mua hàng của một người bán mới. Phần lớn giao dịch như "
+                                    "vậy là thật, nhưng chỉ qua lời kể mình không phân biệt được với chiêu lừa đặt "
+                                    "cọc, nên bạn hãy kiểm tra thêm trước khi chuyển."),
+}
 GRAPH_FLOOR_CHECKS = ("Hỏi lại người nhận qua kênh bạn vẫn dùng, không qua số điện thoại hay đường link vừa được gửi",
                       GENERIC_CHECKS[1])
 # Early stop (U2): the first press of "Dừng, tôi muốn chuyển" asks for one more answer (no model call, not in the
@@ -284,10 +300,11 @@ def _fill_whole(state: dict):
 
 
 def template_conclusion(c: Conclusion, ten: str) -> str:
-    """The conclusion text without a model: TEMPLATE for the level, the scenario's signs, two things to check."""
+    """The conclusion text without a model: TEMPLATE for the level, the usual signs of the kind of situation (not for
+    giong_binh_thuong, where they would read as found in this story), two things to check."""
     parts = [TEMPLATE[c.muc].format(ten=ten)]
-    if c.dau_hieu:
-        parts.append("Dấu hiệu của tình huống này: " + "; ".join(c.dau_hieu) + ".")
+    if c.dau_hieu and c.muc != "giong_binh_thuong":
+        parts.append("Dấu hiệu thường gặp của kiểu tình huống này: " + "; ".join(c.dau_hieu) + ".")
     if c.viec_can_kiem_tra:
         parts.append("Trước khi chuyển, bạn nên: " + "; ".join(c.viec_can_kiem_tra[:2]) + ".")
     return " ".join(parts)
@@ -312,14 +329,23 @@ def stop(state: dict, scen: dict[str, Scenario], graph_floor=None) -> dict:
     return _conclude(state, scen, guesses[-1] if guesses else chat.CHUA_DU, early=True, graph_floor=graph_floor)
 
 
+def look_alike(muc: str, du_doan: str, scen: dict[str, Scenario]) -> str | None:
+    """The look-alike floor's scam scenario (kho_phan_biet_voi) when it applies to this verdict, else None: an
+    ordinary verdict from the chat model's guess of a scenario that carries the key."""
+    return scen[du_doan].kho_phan_biet_voi if muc == "giong_binh_thuong" and du_doan in scen else None
+
+
 def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool = False, graph_floor=None) -> dict:
     """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
-    it (a failure there is logged and replaced, see the module docstring). Floors: an ordinary guess for a receiver
-    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT; so does an ordinary
-    guess while graph_floor(state) is true (the caller's account-graph warning for this session, asked only then):
-    the text is GRAPH_FLOOR_TEXT and the checks GRAPH_FLOOR_CHECKS, with no wording call (the table is still filled,
-    for staff), and san_do_thi in the conclusion. The conclusion keeps the chat model's guess (du_doan). early: the
-    customer stopped the questions (stop), so the verdict is early_verdict and the text opens with STOP_TEXT."""
+    it (a failure there is logged and replaced, see the module docstring). Floors, in this order, each on a verdict
+    still giong_binh_thuong: an ordinary guess for a receiver staff confirmed as a scam account ends chua_du_can_cu,
+    and the text opens with FLOOR_TEXT; so does an ordinary guess while graph_floor(state) is true (the caller's
+    account-graph warning for this session, asked only then): the text is GRAPH_FLOOR_TEXT or GRAPH_YELLOW_FLOOR_TEXT
+    and the checks GRAPH_FLOOR_CHECKS, with no wording call (the table is still filled, for staff), and san_do_thi in
+    the conclusion; then the look-alike floor (look_alike): LOOK_ALIKE_TEXT and the guessed scenario's own checks, no
+    wording call, and san_kho_phan_biet (the scam scenario's id) in the conclusion, whose scenario stays the model's
+    guess. The conclusion keeps the chat model's guess (du_doan). early: the customer stopped the questions (stop), so
+    the verdict is early_verdict (never giong_binh_thuong, so no floor applies) and the text opens with STOP_TEXT."""
     if early:
         muc = early_verdict([du_doan], scen)
     elif du_doan == chat.CHUA_DU:
@@ -328,13 +354,18 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
         muc = "giong_chieu_lua" if scen[du_doan].nhom == "lua_dao" else "giong_binh_thuong"
     if muc == "giong_binh_thuong" and state["table"]["nhan_tai_khoan"] == "da_xac_nhan":
         muc, state["floor"] = chat.CHUA_DU, True
-    graph = muc == "giong_binh_thuong" and graph_floor is not None and bool(graph_floor(state))
+    graph = graph_floor(state) if muc == "giong_binh_thuong" and graph_floor is not None else None
     if graph:
+        muc = chat.CHUA_DU
+    similar = look_alike(muc, du_doan, scen)
+    if similar:
         muc = chat.CHUA_DU
     fill_table(state)
     t = state["table"]
     base = conclude(t, scen)  # from the table: the distribution and the runner-up for the evidence
-    if muc == chat.CHUA_DU:
+    if similar:  # the model's own scenario stays; its signs describe an ordinary shop, so none are listed
+        top, signs, checks, missing = du_doan, [], list(scen[du_doan].viec_can_kiem_tra), []
+    elif muc == chat.CHUA_DU:
         top, signs, checks = base.top, [], list(GRAPH_FLOOR_CHECKS if graph else GENERIC_CHECKS)
         _, gains = choose_field(t, [], scen, posterior(t, scen))
         missing = sorted(gains, key=gains.get, reverse=True)[:3]
@@ -346,7 +377,9 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
                    evidence(t, top, second, scen), missing)
     ten = scen[top].ten
     if graph:  # fixed words only (see GRAPH_FLOOR_TEXT); never with early (an early stop is never ordinary)
-        text = GRAPH_FLOOR_TEXT
+        text = GRAPH_YELLOW_FLOOR_TEXT if graph == GRAPH_FLOOR_ACCOUNT else GRAPH_FLOOR_TEXT
+    elif similar:
+        text = LOOK_ALIKE_TEXT[du_doan]
     else:
         try:
             text = _call(state, "ket_luan", lambda m, **g: dialog.viet_ket_luan(c, ten, t, model=m, **g)).text
@@ -360,7 +393,8 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
     # model calls that failed (the OCR cross-check is optional: without it the reading stands as the model read it)
     failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"] and x["kind"] != "ocr"))
     state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed,
-                           "dung_som": early, "du_doan": du_doan, "san_do_thi": graph}
+                           "dung_som": early, "du_doan": du_doan, "san_do_thi": bool(graph),
+                           "san_kho_phan_biet": similar}
     return _say(state, {"kind": "ket_luan", "text": text, "conclusion": state["conclusion"]})
 
 
