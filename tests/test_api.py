@@ -403,6 +403,44 @@ def test_demo_seed_fills_the_staff_pages_once_and_reset_undoes_visitors(client):
     assert db.q("SELECT COUNT(*) AS k FROM sessions")[0]["k"] == 0
 
 
+def test_staff_report_story_table_has_words_next_to_the_ids(client, monkeypatch):
+    """Every cell of a report's story table comes with words for staff: field name, value, source; the ids stay as
+    stored, and a value read from the screenshot keeps its own source."""
+    import app.main
+    from app import seed
+    from core import reader
+    from core.schema import FIELDS, SOURCE_LABELS, field_name, value_label
+    # every field and value of the catalogue has words, so any table a session can build does
+    every = [field_name(n) for n in FIELDS] + [value_label(n, v) for n, f in FIELDS.items() for v in f.values]
+    assert all(w and "_" not in w for w in every + list(SOURCE_LABELS.values()))
+    rd = reader.Reading("vlm", {"kenh": "zalo"}, result=fake())
+    monkeypatch.setattr(reader, "READERS", [lambda img, model=None, **k: rd])
+    s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
+    t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"},
+                    files={"image": ("a.png", b"x", "image/png")}).json()
+    assert t["done"]
+    rid = client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "dung_lai"}).json()["report_id"]
+    seed.seed(app.main.db)  # the hand-made demo reports (the world's carry no table)
+    ids = [r["id"] for r in app.main.db.reports() if not r["noi_dung"].get("the_gioi")]
+    assert rid in ids and len(ids) >= 5
+
+    def words(x):
+        return [x] if isinstance(x, str) else x
+    for i in ids:
+        rep = client.get(f"/staff/reports/{i}").json()
+        table, lab = rep["noi_dung"]["bang_cau_chuyen"], rep["bang_cau_chuyen_nhan"]
+        assert [r["truong"] for r in lab["dong"]] == [n for n in FIELDS if table.get(n) not in (None, [])]
+        assert all(r["gia_tri"] == table[r["truong"]] for r in lab["dong"])
+        cells = [w for r in lab["dong"] for w in (r["ten_truong"], *words(r["nhan_gia_tri"]), *r["nhan_nguon"])]
+        cells += [w for e in lab["bang_chung"] for w in (e["ten_truong"], *words(e["nhan_gia_tri"]), e["nhan_nguon"])]
+        cells += [k["ten_truong"] for k in lab["khong_chac"]] + [c["ten"] for c in lab["chuoi_trich"]]
+        assert cells and all(isinstance(w, str) and w and "_" not in w for w in cells), i
+    rows = {r["truong"]: r for r in client.get(f"/staff/reports/{rid}").json()["bang_cau_chuyen_nhan"]["dong"]}
+    assert (rows["kenh"]["nhan_gia_tri"], rows["kenh"]["nhan_nguon"]) == ("Zalo", ["đọc từ ảnh"])
+    assert (rows["tu_xung"]["ten_truong"], rows["tu_xung"]["nhan_gia_tri"], rows["tu_xung"]["nhan_nguon"]) == \
+        ("Người kia tự xưng là ai", "shipper, nhân viên giao hàng", ["khách kể ở tin đầu"])
+
+
 # ---------------------------------------------------------------- login (U1)
 OPEN = {"/healthz", "/login", "/logout", "/"}  # every other route needs the login cookie
 

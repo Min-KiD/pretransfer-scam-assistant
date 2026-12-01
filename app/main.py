@@ -24,6 +24,7 @@ from core import jev, ocr_check, settings
 from core import session as S
 from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
+from core.schema import labelled
 from e7.service import (
     GRAPH_WARNING,
     apply_report_label,
@@ -440,12 +441,15 @@ def abandoned():
 
 @app.get("/staff/reports/{rid}", dependencies=[Depends(auth.staff_user)])
 def report(rid: int):
+    """One report for staff. bang_cau_chuyen_nhan: the story table (noi_dung.bang_cau_chuyen, kept as it is) with
+    Vietnamese names for fields, values and sources (core.schema.labelled)."""
     r = next((x for x in db.reports() if x["id"] == rid), None)
     if not r:
         raise HTTPException(404, "không có báo cáo này")
     r["tai_khoan"] = db.account(r["so_tk"])
     r["ho_so"] = W.profile(db, r["so_tk"])
     r["ten_kich_ban"] = scen_names()
+    r["bang_cau_chuyen_nhan"] = labelled(r["noi_dung"].get("bang_cau_chuyen") or {})
     return r
 
 
