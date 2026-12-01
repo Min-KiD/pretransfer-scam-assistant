@@ -3,7 +3,8 @@ app/build_world.py reads the transfers file it writes.
 
 Mock transfer history for the synthetic account world (e7-synth-v2 data).
 
-    python -m e7.gen_transfers [--src DIR] [--out DIR] [preset ...]   (defaults: DEFAULT_SRC, DEFAULT_OUT)
+    python -m e7.gen_transfers [--src DIR] [--out DIR] [preset ...]
+    (defaults: data/E7 in, data/E7T out, presets base s2_high_heterophily holdout_mixed)
 
 Writes `<out>/<preset>/transfers.jsonl`, one row per transfer:
     {"id", "day", "t", "from", "to", "amount", "gt_kind"}
@@ -42,7 +43,7 @@ from typing import Any
 from e7.gen_graph import ROOT, load_dataset, require_v2
 
 PRESETS = ("base", "s2_high_heterophily", "holdout_mixed")
-DEFAULT_SRC = ROOT.parent / "e7-data-v2" / "data" / "E7"
+DEFAULT_SRC = ROOT / "data" / "E7"
 DEFAULT_OUT = ROOT / "data" / "E7T"
 HORIZON = 90
 

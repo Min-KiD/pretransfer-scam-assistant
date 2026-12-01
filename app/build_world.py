@@ -1,7 +1,9 @@
 """Build the demo world (U3b): app/demo_world.json, about 300 synthetic accounts with their transfers, reports and
 staff-confirmed red labels, cut from preset `base` of the E7 synthetic world as it stood at the end of day 70.
 
-    python -m app.build_world --src ../e7-data-v2/data/E7/base --transfers ../u3-wt/data/E7T/base/transfers.jsonl
+    python -m app.build_world [--src data/E7/base] [--transfers data/E7T/base/transfers.jsonl] [--out FILE]
+
+The inputs are written by `python -m e7.gen_graph` and `python -m e7.gen_transfers` (e7/README.md).
 
 Offline tool, not run in the image; the seed (app/seed.py) loads the file it writes. What is kept:
 - six scam rings in different states (small rings only): the ring of an account the account graph warns about at
@@ -328,8 +330,8 @@ def summary(world: dict[str, Any], pick: dict[str, Any], data: dict[str, Any]) -
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--src", type=Path, default=ROOT.parent / "e7-data-v2/data/E7/base")
-    ap.add_argument("--transfers", type=Path, default=ROOT.parent / "u3-wt/data/E7T/base/transfers.jsonl")
+    ap.add_argument("--src", type=Path, default=ROOT / "data/E7/base")
+    ap.add_argument("--transfers", type=Path, default=ROOT / "data/E7T/base/transfers.jsonl")
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--size", type=int, default=SIZE)
     a = ap.parse_args(argv)

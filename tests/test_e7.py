@@ -108,18 +108,11 @@ def test_solvers_and_wl_subtrees_and_end_to_end(tmp_path):
     m2 = save_dataset(generate_dataset(small, seed=99), tmp_path / "r2")
     assert json.loads(m1.read_text())["sha256"] == json.loads(m2.read_text())["sha256"]
 
-    data = generate_dataset(small, seed=99)  # e7-synth-v1: no staff confirmation in days 56-70
+    data = generate_dataset(small, seed=99)
+    no_staff = {**data, "label_events": [e for e in data["label_events"]
+                                         if not (e["by"] == "nhan_vien" and 56 <= e["day"] <= 70)]}
     with pytest.raises(ValueError, match="never on gt_\\* fields"):
-        run_dataset(data, label="tiny")  # never falls back to tuning on gt_*
-    # stand-in for staff reviews: every scam account first reported on days 56-69 is confirmed the next day
-    first: dict[str, int] = {}
-    for r in data["reports"]:
-        first[r["so_tk"]] = min(first.get(r["so_tk"], 99), int(r["day"]))
-    scam = {a["so_tk"] for a in data["accounts"] if a.get("gt_is_scam")}
-    data["label_events"] = sorted(
-        data["label_events"] + [{"so_tk": s, "label": "da_xac_nhan", "by": "nhan_vien", "day": d + 1}
-                                for s, d in first.items() if 56 <= d < 70 and s in scam],
-        key=lambda e: (e["day"], e["so_tk"], e["label"]))
+        run_dataset(no_staff, label="tiny")  # no staff confirmation in days 56-70: never falls back to gt_*
     out = run_dataset(data, label="tiny")
     assert out["val_label_source"] == "staff_labels_d56_70_no_gt"
     n_arms = {r["arm"]: r for r in out["node_metrics"]}
@@ -172,3 +165,39 @@ def test_v2_public_entities_verified_normal_barrier_and_no_m3_scam_prob():
     from e7.models import _report_scam_prob
     assert _report_scam_prob(reports[0], {"gia_cong_an"}) == pytest.approx(0.9)
     assert _report_scam_prob(reports[1], {"gia_cong_an"}) == pytest.approx(0.05)
+
+
+def test_staff_reviews_follow_calendar_delay_and_staff_rule():
+    preset = GenPreset(name="tiny_staff", n_accounts=450, scam_rate=0.08, staff_capacity_per_day=2,
+                       staff_min_delay_days=2, staff_wrong_red_prob=0.5, staff_wrong_clear_prob=0.5)
+    data = generate_dataset(preset, seed=7)
+    capacity = {c["day"]: c["capacity"] for c in data["staff_calendar"]}
+    truth = {a["so_tk"]: a for a in data["accounts"]}
+    scam_verdict_days: dict[str, list[int]] = {}
+    for r in data["reports"]:
+        if r["muc"] == "giong_chieu_lua":
+            scam_verdict_days.setdefault(r["so_tk"], []).append(r["day"])
+
+    reviews = [e for e in data["label_events"] if e["by"] == "nhan_vien"]
+    assert {(e["label"], e["gt_staff_correct"]) for e in reviews} == {
+        ("da_xac_nhan", 1), ("da_xac_nhan", 0), ("verified_normal", 1), ("verified_normal", 0)
+    }
+    per_day: dict[int, int] = {}
+    for e in reviews:
+        per_day[e["day"]] = per_day.get(e["day"], 0) + 1
+        assert e["day"] - e["flagged_day"] >= preset.staff_min_delay_days
+        assert e["flagged_day"] in scam_verdict_days[e["so_tk"]]
+        acc = truth[e["so_tk"]]
+        is_scam_then = acc["gt_is_scam"] and e["day"] >= acc.get("gt_hijack_day", 0)
+        truth_label = "da_xac_nhan" if is_scam_then else "verified_normal"
+        assert (e["label"] == truth_label) == bool(e["gt_staff_correct"])
+    assert all(n <= capacity[day] for day, n in per_day.items())
+    assert any(c["capacity"] == 0 for c in data["staff_calendar"])
+
+    faultless = GenPreset(name="tiny_faultless", n_accounts=450, scam_rate=0.08,
+                          staff_wrong_red_prob=0.0, staff_wrong_clear_prob=0.0)
+    assert all(e["gt_staff_correct"] for e in generate_dataset(faultless, seed=7)["label_events"] if e["by"] == "nhan_vien")
+
+    assert [r["id"] for r in data["reports"]] == list(range(1, len(data["reports"]) + 1))
+    assert all(a["tao_luc"] <= b["tao_luc"] for a, b in zip(data["reports"], data["reports"][1:]))
+    assert all(r["day"] - 1 <= r["tao_luc"] < r["day"] for r in data["reports"])

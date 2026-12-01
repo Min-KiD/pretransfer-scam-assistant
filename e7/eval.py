@@ -1,10 +1,10 @@
 """E7 Leakage-Free Temporal & Held-Out Ring Evaluation Harness (EXPERIMENTS.md, E7; offline only).
 
 Thresholds are tuned on staff labels of days 56-70 only, never on `gt_*` fields, so a dataset needs staff reviews in
-that window (`e7-synth-v2` data). Data from this tree's generator (`e7/gen_graph.py`, `e7-synth-v1`) has none, and
-`run_dataset` refuses it.
+that window (`e7-synth-v2` data, written by `e7/gen_graph.py`). Older `e7-synth-v1` data has none, and `run_dataset`
+refuses it.
 
-Usage:
+Usage (writes results.json and report.md to `data/E7_eval/` unless `--out` says otherwise):
     python -m e7.eval --data-dir <dir of one preset, or a dir of presets> [--only base ...] [--no-flow]
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ from e7.models import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "experiments/E7"
+OUT_DIR = ROOT / "data/E7_eval"
 
 
 def _precision_at_k(y_true: np.ndarray, scores: np.ndarray, k: int) -> float:

@@ -1,0 +1,81 @@
+# e7: the account graph
+
+## What the app runs
+
+The app imports three modules of this folder:
+
+- `service.py` (imported by `app/main.py` and `app/seed.py`): labels, warnings and the staff view;
+- `one_step.py`: the warning rule `service.py` applies (constants in `service.py`, `ONE_STEP`);
+- `graph_engine.py`: clue normalisation, masking, PPR and Louvain for the staff view.
+
+Everything else is offline experiment code the app never imports:
+
+| Module | What it is |
+|---|---|
+| `gen_graph.py`, `chat_confusion.py`, `chat_confusion.json` | the synthetic account world, schema `e7-synth-v2`, and the measured chat-verdict tables it draws from |
+| `onestep_replay.py` | replay of the shipped rule (EXPERIMENTS.md, M4) |
+| `eval.py`, `flow_eval.py`, `models.py`, `report.py` | benchmark of the first graph design (EXPERIMENTS.md, E7) |
+| `gen_transfers.py`, `money.py`, `money_replay.py` | the money-flow rule, rejected (EXPERIMENTS.md, U3) |
+
+## Regenerating the numbers
+
+Run from the repository root with the app's environment (`requirements.lock`). Everything is deterministic: the
+same command writes the same bytes. `data/` is git-ignored; nothing below is committed. Times are on a laptop CPU.
+
+1. **Synthetic world** (standard library and the scenario catalogue only; about 2 s, 35 MB):
+
+   ```bash
+   python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed
+   ```
+
+   Writes `data/E7/<preset>/` (`accounts`, `entities`, `reports`, `label_events`, `staff_calendar` as JSONL,
+   `public_entities.json`, `graph_manifest.json` with the seed and a sha256 per file, `sample_preview.json`). Each
+   preset has its own seed (`SEEDS` in `gen_graph.py`); `--seed` and `--out` override it for one preset. The other
+   presets in `PRESETS` are generated the same way.
+
+2. **Mock transfers** (standard library; reads step 1; about 3 s, 35 MB):
+
+   ```bash
+   python -m e7.gen_transfers
+   ```
+
+   Writes `data/E7T/<preset>/transfers.jsonl` for the three presets.
+
+3. **Replay of the shipped rule** (numpy; reads step 1; about 10 s):
+
+   ```bash
+   python -m e7.onestep_replay
+   ```
+
+   Prints one JSON line per preset. `shipped_own_tau.tau` is the threshold each preset gives on days 56-70; the
+   comment above `ONE_STEP` in `service.py` says how the app's threshold follows from them.
+
+4. **Money-flow replay** (reads steps 1 and 2; about 10 s, 0.6 GB memory):
+
+   ```bash
+   python -m e7.money_replay
+   ```
+
+   Writes `data/U3/replay.jsonl` and prints the same lines.
+
+5. **First graph design's benchmark** (needs `requirements-eval.txt`: scikit-learn; reads step 1; about 1.5 min
+   and 1.1 GB memory per preset with the flow replay):
+
+   ```bash
+   python -m e7.eval --data-dir data/E7 [--only base] [--no-flow]
+   ```
+
+   Writes `data/E7_eval/results.json` and `data/E7_eval/report.md` (`python -m e7.report` renders the report again
+   from the JSON). `--no-flow` skips the customer-session and staff-queue replay of `flow_eval.py`.
+
+6. **Demo world** (reads `data/E7/base` and `data/E7T/base/transfers.jsonl`; about 2 s):
+
+   ```bash
+   python -m app.build_world
+   ```
+
+   Writes `app/demo_world.json`, the file the seed loads (`--out` writes elsewhere). Steps 1 and 2 reproduce the
+   tracked file byte for byte.
+
+Tests: `tests/test_one_step.py`, `tests/test_money.py`, `tests/test_m4.py` run in the app's environment;
+`tests/test_e7.py` needs `requirements-eval.txt` and skips without it.

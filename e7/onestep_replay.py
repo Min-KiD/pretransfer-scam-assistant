@@ -1,6 +1,7 @@
 """Offline replay of the customer flow with the M4 rule exactly as the app ships it (e7/one_step.py).
 
-    python -m e7.onestep_replay <data dir of one preset> [<more dirs>]   (e7-synth-v2 data, e.g. data/E7/base)
+    python -m e7.onestep_replay [<data dir of one preset> ...]   (e7-synth-v2 data; default: data/E7/<preset> for
+    base, s2_high_heterophily, holdout_mixed; one JSON line per preset on stdout)
 
 Sessions are replayed in time order with the causality of e7/flow_eval.py: staff labels of day k apply from day k+1,
 a session sees the reports saved before it, the report-driven yellows of `label_events` apply after their report.
@@ -171,6 +172,9 @@ def run(data_dir: Path, app_tau: float) -> dict[str, Any]:
 
 
 if __name__ == "__main__":
+    from e7.gen_graph import ROOT
     from e7.service import ONE_STEP
-    for arg in sys.argv[1:]:
-        print(json.dumps(run(Path(arg), ONE_STEP.threshold)), flush=True)
+    dirs = [Path(a) for a in sys.argv[1:]] or [ROOT / "data/E7" / p for p in ("base", "s2_high_heterophily",
+                                                                               "holdout_mixed")]
+    for d in dirs:
+        print(json.dumps(run(d, ONE_STEP.threshold)), flush=True)

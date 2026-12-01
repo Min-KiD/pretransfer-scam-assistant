@@ -169,5 +169,7 @@ def write_report(results: dict[str, Any], out_path: Path) -> Path:
 
 
 if __name__ == "__main__":
-    p = Path("experiments/E7/results.json")
-    write_report(json.loads(p.read_text(encoding="utf-8")), Path("experiments/E7/report.md"))
+    from e7.eval import OUT_DIR
+
+    p = OUT_DIR / "results.json"
+    write_report(json.loads(p.read_text(encoding="utf-8")), OUT_DIR / "report.md")
