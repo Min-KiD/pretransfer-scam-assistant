@@ -1,6 +1,6 @@
 """U2 (docs/tasks/U2-report-early-stop-light-yellow.md): the report is saved at the conclusion and the button only
 records the choice; the early-stop button; abandoned sessions in the staff view; a file made before U2 keeps its
-reports."""
+reports; light yellow (one customer) and yellow for everyone (two customers)."""
 import importlib
 import sqlite3
 
@@ -12,6 +12,7 @@ from core import session as S
 
 ACC = "000123450004"  # moi, ca_nhan
 CALLS = []
+PASSWORD = "mat-khau-cua-bai-test"  # test values, never the real ones
 
 
 def fake(text="", output=None):
@@ -34,16 +35,26 @@ def ask_next(history, scen, account, asked, reading=None, model=None, **k):
 def client(tmp_path, monkeypatch):
     CALLS.clear()
     monkeypatch.setenv("APP_DB", str(tmp_path / "u2.sqlite"))
+    monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
+    monkeypatch.setenv("SESSION_SECRET", "khoa-ky-cookie-cua-bai-test")
     monkeypatch.setattr(dialog, "dien_bang", lambda text, f, h, **k: (dialog.clean_fills([]), fake(), 0))
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
     for kind in ("chat", "reader", "dien_bang", "ket_luan"):
         monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
+    import app.auth
     import app.db
     import app.main
+    importlib.reload(app.auth)
     importlib.reload(app.db)
     importlib.reload(app.main)
-    return TestClient(app.main.app)
+    return as_user(TestClient(app.main.app), "admin")  # staff may use the customer routes too
+
+
+def as_user(client, ten):
+    c = TestClient(client.app)
+    assert c.post("/login", json={"ten": ten, "mat_khau": PASSWORD}).status_code == 200
+    return c
 
 
 @pytest.fixture
@@ -73,7 +84,7 @@ def test_report_exists_at_the_conclusion_and_the_button_only_records_the_choice(
     assert t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua"
     rep, = db.reports()  # saved without any button
     assert rep["session_id"] == sid and rep["nut"] is None and rep["muc"] == "giong_chieu_lua"
-    assert db.account(ACC)["nhan"] == "dang_bi_bao_cao"
+    assert db.account(ACC)["nhan"] == "moi" and rep["khach"] == "admin"  # one customer: light yellow only
     assert client.get("/staff/queue").json()[0]["nut"] is None
     d1 = client.post(f"/sessions/{sid}/decision", json={"nut": "kiem_tra_them"}).json()
     d2 = client.post(f"/sessions/{sid}/decision", json={"nut": "van_chuyen"})
@@ -165,3 +176,60 @@ INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung,
     rid = d.add_report("s2", "000123450004", "chua_du_can_cu", None, None, [], [], {}, True)
     assert d.add_report("s2", "000123450004", "chua_du_can_cu", None, None, [], [], {}) == rid
     assert [r["nut"] for r in d.reports()] == ["dung_lai", None]
+
+
+def scam_session(client):
+    """A session that ends giong_chieu_lua (the early stop, from the shipper guess)."""
+    sid = start(client, "shipper lạ nhắn trước")["session_id"]
+    stop(client, sid)
+    assert stop(client, sid).json()["ket_luan"]["muc"] == "giong_chieu_lua"
+
+
+def check(client, so_tk=ACC):
+    return client.post("/transfer/check", json={"so_tk": so_tk, "so_tien": 30000}).json()
+
+
+def light(client):
+    return {a["so_tk"]: a for a in client.get("/staff/clusters").json()["cho_duyet_vang_nhat"]}
+
+
+def test_one_customer_light_yellow_two_customers_yellow_for_everyone(client, db):
+    import app.main
+    from e7.service import is_light_yellow_for
+    u1, u2, u3 = (as_user(client, f"user{i}") for i in (1, 2, 3))
+    scam_session(u1)
+    assert db.account(ACC)["nhan"] == "moi"
+    c = check(u1)  # the customer who made the report is warned again and the chat opens
+    assert (c["vang_nhat"], c["canh_bao"], c["tro_chuyen"], c["loi_vang_nhat"]) == (
+        True, "vang", "bat_luon", app.main.LIGHT_YELLOW_TEXT)
+    c = check(u2)  # another customer sees what the label alone gives
+    assert (c["vang_nhat"], c["canh_bao"], c["tro_chuyen"], c.get("loi_vang_nhat")) == (
+        False, None, "moi_kiem_tra", None)
+    assert is_light_yellow_for(db, ACC, "user1") and not is_light_yellow_for(db, ACC, "user2")
+    assert not is_light_yellow_for(db, ACC, None)
+    a = light(client)[ACC]  # staff see it, with the reason
+    assert (a["so_khach"], a["khach"]) == (1, ["user1"]) and "1 khách" in a["ly_do"]
+    scam_session(u1)  # the same customer again: still one customer
+    assert db.account(ACC)["nhan"] == "moi" and light(client)[ACC]["so_khach"] == 1
+    scam_session(u2)  # a second customer: yellow for everyone
+    acc = db.account(ACC)
+    assert (acc["nhan"], acc["dat_boi"]) == ("dang_bi_bao_cao", "bao_cao_tu_dong")
+    c = check(u3)
+    assert (c["canh_bao"], c["tro_chuyen"], c["vang_nhat"]) == ("vang", "bat_luon", False)
+    assert ACC not in light(client) and not is_light_yellow_for(db, ACC, "user1")
+
+
+def test_staff_clear_resets_the_count_and_reports_never_raise_it_again(client, db):
+    from e7.service import is_light_yellow_for
+    u1, u2, u3 = (as_user(client, f"user{i}") for i in (1, 2, 3))
+    scam_session(u1)
+    assert client.post(f"/staff/accounts/{ACC}/label", json={"hanh_dong": "go"}).status_code == 200
+    assert check(u1)["vang_nhat"] is False and ACC not in light(client)  # the count starts again
+    scam_session(u2)
+    scam_session(u3)  # two customers after the clear: no yellow for everyone
+    acc = db.account(ACC)
+    assert (acc["nhan"], acc["dat_boi"]) == ("moi", "nhan_vien_go")
+    assert check(u2)["vang_nhat"] is True and check(u1)["vang_nhat"] is False
+    assert is_light_yellow_for(db, ACC, "user3")
+    a = light(client)[ACC]
+    assert (a["so_khach"], a["khach"]) == (2, ["user2", "user3"]) and "đã gỡ" in a["ly_do"]

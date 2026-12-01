@@ -15,8 +15,8 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import RedirectResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -26,20 +26,27 @@ from core.lookup import CHAT, WARNING, normalise_account
 from core.scenarios import load
 from e7.service import (
     GRAPH_WARNING,
+    apply_report_label,
     build_staff_clusters,
     extract_clues_from_text,
     is_graph_yellow,
+    light_yellow_reporters,
     promote_related_accounts,
     reconcile_auto_yellow_accounts,
     session_warning,
 )
 
+from . import auth
 from .db import DB
 
 
 @asynccontextmanager
 async def lifespan(_app):
-    """At start: the models each kind of call uses (names only, never a key), once, in uvicorn's log."""
+    """At start: no login settings, no start (an open staff page by accident); then the models each kind of call uses
+    (names only, never a key), once, in uvicorn's log."""
+    missing = auth.missing_settings()
+    if missing:
+        raise RuntimeError(f"{', '.join(missing)} not set (environment or .env): the app does not start without login")
     logging.getLogger("uvicorn.error").info(
         "models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
     yield
@@ -60,17 +67,34 @@ class TransferIn(BaseModel):
     so_tien: int
 
 
+# Light yellow (U2, e7/service.py): a customer whose own session about this account ended giong_chieu_lua is warned
+# again; the brief's other customers see nothing. light_yellow_view is the only place that decides it.
+LIGHT_YELLOW_TEXT = "Lần trước bạn kiểm tra, giao dịch tới tài khoản này có dấu hiệu giống chiêu lừa."
+
+
+def light_yellow_view(own: bool) -> dict:
+    """What /transfer/check adds for a light-yellow account. own: this customer made one of its reports. Others:
+    nothing (vang_nhat false, the label's own warning and chat). A neutral reminder for others would go here."""
+    if own:
+        return {"vang_nhat": True, "canh_bao": "vang", "tro_chuyen": "bat_luon", "loi_vang_nhat": LIGHT_YELLOW_TEXT}
+    return {"vang_nhat": False}
+
+
 @app.post("/transfer/check")
-def transfer_check(body: TransferIn):
+def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
     so_tk = normalise_account(body.so_tk)
     if not so_tk:
         raise HTTPException(400, "số tài khoản trống")
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
     graph = is_graph_yellow(acc)  # yellow from the account graph (M4): its own sentence, not "being reported"
-    return {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
-            "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
-            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
-            "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None}
+    out = {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
+           "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
+           "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
+           "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None, "vang_nhat": False}
+    reporters = light_yellow_reporters(db, so_tk)
+    if reporters:
+        out |= light_yellow_view(f"khach:{user['ten']}" in reporters)
+    return out
 
 
 class SessionIn(BaseModel):
@@ -125,6 +149,10 @@ _ip_lock = threading.Lock()
 LIMIT_TEXT = "Bạn đã bắt đầu nhiều lượt kiểm tra trong một giờ qua. Bạn thử lại sau ít phút nhé."
 
 
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
 def _may_start(ip: str) -> bool:
     limit = settings.SESSIONS_PER_IP_HOUR
     if limit <= 0:
@@ -144,8 +172,8 @@ def _may_start(ip: str) -> bool:
 
 
 @app.post("/sessions")
-def create_session(body: SessionIn, request: Request):
-    if not _may_start(request.client.host if request.client else ""):
+def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.current_user)):
+    if not _may_start(_ip(request)):
         raise HTTPException(429, LIMIT_TEXT)
     so_tk = normalise_account(body.so_tk)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
@@ -156,7 +184,7 @@ def create_session(body: SessionIn, request: Request):
     if body.tin_mo_dau:  # rows are written once the turn has an answer, so a retried request leaves no duplicate
         db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
-    db.save_session(sid, so_tk, body.so_tien, state)
+    db.save_session(sid, so_tk, body.so_tien, state, khach=user["ten"])
     _save_report(sid, so_tk, body.so_tien, state)
     return _with_graph_warning(_turn_out(sid, turn, state), so_tk, state, [body.tin_mo_dau or ""])
 
@@ -170,7 +198,15 @@ def _session(sid: str) -> dict:
     return row
 
 
-@app.post("/sessions/{sid}/messages")
+def own_session(sid: str, user: dict = Depends(auth.current_user)) -> None:
+    """A customer reaches only their own sessions: another customer's answers 404, as an unknown one does. Sessions
+    from before U1 (khach NULL) belong to nobody."""
+    row = db.session(sid)
+    if row and row["khach"] is not None and row["khach"] != user["ten"]:
+        raise HTTPException(404, "không có phiên này")
+
+
+@app.post("/sessions/{sid}/messages", dependencies=[Depends(own_session)])
 def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File(None)):
     """A plain def: FastAPI runs it in its thread pool, so a turn waiting on a model does not block other requests."""
     row = _session(sid)
@@ -191,7 +227,7 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
     return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
 
 
-@app.post("/sessions/{sid}/stop")
+@app.post("/sessions/{sid}/stop", dependencies=[Depends(own_session)])
 def stop(sid: str):
     """"Dừng, tôi muốn chuyển" (U2): the first press asks for one more answer; the next concludes from the chat
     model's latest guess (no chat call; an ordinary guess ends chưa đủ căn cứ)."""
@@ -221,10 +257,9 @@ def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
     said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
     phones, domains = _session_clues(so_tk, state, said)  # the report carries typed clues too (M4)
     rid = db.add_report(sid, so_tk, c["muc"], c["top"], None, phones, domains, content, c.get("dung_som", False))
-    acc = db.account(so_tk)
-    if c["muc"] == "giong_chieu_lua" and (not acc or acc["nhan"] != "da_xac_nhan"):
-        db.set_label(so_tk, "dang_bi_bao_cao", "bao_cao_tu_dong")
-    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 sessions (e7/service.py)
+    if c["muc"] == "giong_chieu_lua":
+        apply_report_label(db, so_tk)  # yellow for everyone from 2 different customers; 1: light yellow (U2)
+    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 customers (e7/service.py)
     if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
         jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
     return rid
@@ -234,7 +269,7 @@ class DecisionIn(BaseModel):
     nut: Literal["dung_lai", "kiem_tra_them", "van_chuyen"]
 
 
-@app.post("/sessions/{sid}/decision")
+@app.post("/sessions/{sid}/decision", dependencies=[Depends(own_session)])
 def decision(sid: str, body: DecisionIn):
     """The customer's button: recorded on the report saved at the conclusion (pressing again changes the choice)."""
     row = _session(sid)
@@ -246,7 +281,7 @@ def decision(sid: str, body: DecisionIn):
     return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
 
-@app.get("/staff/clusters")
+@app.get("/staff/clusters", dependencies=[Depends(auth.staff_user)])
 def clusters():
     """The account graph for staff (M4): every graph-yellow account waiting for a decision, groups of reports that
     share rare phone numbers or links (hubs and public numbers cut), ordered by a red-only multi-hop score that only
@@ -258,7 +293,7 @@ QUEUE_GROUPS = ("giong_chieu_lua", "chua_du_can_cu", "giong_binh_thuong")
 JEV_GROUP = {"lua_dao": "giong_chieu_lua", "binh_thuong": "giong_binh_thuong"}  # scenario group -> verdict
 
 
-@app.get("/staff/queue")
+@app.get("/staff/queue", dependencies=[Depends(auth.staff_user)])
 def queue():
     """Every report, in the order staff should read them: by the chat verdict (giống chiêu lừa, chưa đủ căn cứ,
     giống bình thường), inside each by the Jev score, highest first, then the reports without a score, oldest first.
@@ -282,15 +317,15 @@ IDLE_SECONDS = 600  # a session with a customer message, no conclusion and no me
 clock = time.time  # tests inject their own
 
 
-@app.get("/staff/abandoned")
+@app.get("/staff/abandoned", dependencies=[Depends(auth.staff_user)])
 def abandoned():
     """Sessions the customer left (U2): at least one customer message, no conclusion, no activity for 10 minutes.
     Worked out when staff read the page; nothing is written and no label changes."""
-    return [{"session_id": r["id"], "so_tk": r["so_tk"], "bat_dau": r["tao_luc"], "cuoi": r["cuoi"],
-             "tin_khach": r["tin_khach"]} for r in db.abandoned(clock() - IDLE_SECONDS)]
+    return [{"session_id": r["id"], "so_tk": r["so_tk"], "khach": r["khach"], "bat_dau": r["tao_luc"],
+             "cuoi": r["cuoi"], "tin_khach": r["tin_khach"]} for r in db.abandoned(clock() - IDLE_SECONDS)]
 
 
-@app.get("/staff/reports/{rid}")
+@app.get("/staff/reports/{rid}", dependencies=[Depends(auth.staff_user)])
 def report(rid: int):
     r = next((x for x in db.reports() if x["id"] == rid), None)
     if not r:
@@ -304,7 +339,7 @@ class LabelIn(BaseModel):
     hanh_dong: Literal["duyet", "go"]
 
 
-@app.post("/staff/accounts/{so_tk}/label")
+@app.post("/staff/accounts/{so_tk}/label", dependencies=[Depends(auth.staff_user)])
 def set_label(so_tk: str, body: LabelIn):
     so_tk = normalise_account(so_tk)
     db.delete_graph_alert(so_tk)  # staff decided: no longer a pending graph yellow
@@ -332,6 +367,56 @@ def healthz():
     until = datetime.fromtimestamp(until).astimezone().isoformat(timespec="seconds") if until else None
     return {"models": {"chat": S._models("chat"), "reader": S._models("reader"), "writer": S._models("ket_luan")},
             "local": {"skipped": until is not None, "until": until}, "ocr": ocr}
+
+
+class LoginIn(BaseModel):
+    ten: str = ""  # defaults: a missing field is a wrong login (401), never a 422 that would echo the body back
+    mat_khau: str = ""
+
+
+LOGIN_PAGE = "/web/login.html"
+
+
+@app.post("/login")
+def login(body: LoginIn, request: Request):
+    user = auth.log_in(body.ten, body.mat_khau, _ip(request))
+    out = JSONResponse({**user, "trang": "/web/staff.html" if user["vai"] == "nhan_vien" else "/web/index.html"})
+    out.set_cookie(auth.COOKIE, auth.cookie_value(user["ten"]), max_age=auth.LIFETIME, httponly=True, samesite="lax",
+                   secure=request.url.scheme == "https")  # https behind Caddy: uvicorn --proxy-headers
+    return out
+
+
+@app.get("/logout")
+def logout():
+    out = RedirectResponse(LOGIN_PAGE, 303)
+    out.delete_cookie(auth.COOKIE)
+    return out
+
+
+@app.get("/me")
+def me(user: dict = Depends(auth.current_user)):
+    return user
+
+
+def _page(request: Request, name: str, staff: bool = False):
+    """A page of web/ for a logged-in user (staff pages: admin only); logged out: the login page."""
+    user = auth.user_of(request)
+    if user is None:
+        return RedirectResponse(LOGIN_PAGE, 303)
+    if staff and user["vai"] != "nhan_vien":
+        return HTMLResponse(f'<p>{auth.STAFF_TEXT} <a href="/web/index.html">Về trang chuyển tiền</a></p>', 403)
+    return FileResponse(WEB / name)
+
+
+# Before the /web mount, which serves the rest of web/ (the login page, the style sheet) to anyone.
+@app.get("/web/index.html")
+def customer_page(request: Request):
+    return _page(request, "index.html")
+
+
+@app.get("/web/staff.html")
+def staff_page(request: Request):
+    return _page(request, "staff.html", staff=True)
 
 
 @app.get("/")

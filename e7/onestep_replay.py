@@ -81,6 +81,8 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
                     lost_red |= label.get(e["so_tk"]) == RED and e["label"] != RED
                     label[e["so_tk"]] = e["label"]
                     graph_yellow.pop(e["so_tk"], None)  # staff acted on it
+                    if e["label"] == CLEARED:
+                        scam_sessions.pop(e["so_tk"], None)  # a staff clear resets the count (U2)
                 prev_day += 1
             if persist:
                 red = reds()
@@ -107,7 +109,8 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
                 acc = acc_by_id.get(sid, {})
                 test.append({"scam": int(r.get("gt_is_scam", acc.get("gt_is_scam", 0))),
                              "entry": lbl in (RED, YELLOW), "graph_entry": sid in graph_yellow, "score": score,
-                             "cleared": lbl == CLEARED})
+                             "cleared": lbl == CLEARED,
+                             "light": lbl not in (RED, YELLOW) and bool(scam_sessions.get(sid))})
 
         idx.add(sid, str(r.get("session_id") or r["id"]), clues, d)
         if two_customers:
@@ -133,14 +136,19 @@ def replay(data: dict[str, Any], *, tau: float | None, persist: bool, mode: str 
 
     no_m4 = [t["entry"] and not t["graph_entry"] for t in test]
     warned = [t["entry"] or (not t["cleared"] and t["score"] >= tau) for t in test]
+    # if light yellow were shown to every customer (a neutral reminder): at least light yellow at the transfer
+    no_m4_light = [n or t["light"] for n, t in zip(no_m4, test)]
+    m4_light = [w or t["light"] for w, t in zip(warned, test)]
     gt = {a["so_tk"]: int(a.get("gt_is_scam", 0)) for a in data["accounts"]}
     rep_yellow = [s for s, l in label.items() if l == YELLOW and s not in graph_yellow]
-    # one customer only (two_customers): seen by that customer and staff, not by others
-    light = [s for s, v in scam_sessions.items() if len(v) == 1 and label.get(s) not in (RED, CLEARED, YELLOW)]
+    # light yellow (two_customers): giong_chieu_lua reports since the last staff clear, neither red nor yellow
+    light = [s for s, v in scam_sessions.items() if v and label.get(s) not in (RED, YELLOW)]
     return {
         "tau": round(tau, 4), "n_val": len(val_scores),
         "no_m4": {"scam": rate(no_m4, 1), "ord": rate(no_m4, 0)},
         "m4": {"scam": rate(warned, 1), "ord": rate(warned, 0)},
+        "no_m4_light": {"scam": rate(no_m4_light, 1), "ord": rate(no_m4_light, 0)},
+        "m4_light": {"scam": rate(m4_light, 1), "ord": rate(m4_light, 0)},
         "graph_yellow_end": len(graph_yellow), "graph_yellow_end_ordinary": sum(1 - gt.get(s, 0) for s in graph_yellow),
         "graph_yellow_ever": len(ever_graph_yellow),
         "graph_yellow_ever_ordinary": sum(1 - gt.get(s, 0) for s in ever_graph_yellow),

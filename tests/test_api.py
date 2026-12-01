@@ -32,20 +32,36 @@ def ask_next(history, scen, account, asked, reading=None, model=None, **k):
     return r
 
 
+PASSWORD, SECRET = "mat-khau-cua-bai-test", "khoa-ky-cookie-cua-bai-test"  # test values, never the real ones
+
+
+def logged_in(app, ten, password=PASSWORD, **kw):
+    """A client of the app holding the login cookie of `ten`."""
+    c = TestClient(app, **kw)
+    r = c.post("/login", json={"ten": ten, "mat_khau": password})
+    assert r.status_code == 200, r.text
+    return c
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    """The app on a fresh database, models stubbed, logged in as staff (admin may use the customer routes too)."""
     monkeypatch.setenv("APP_DB", str(tmp_path / "t.sqlite"))
+    monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
+    monkeypatch.setenv("SESSION_SECRET", SECRET)
     monkeypatch.setattr(dialog, "dien_bang",
                         lambda text, f, h, **k: (dialog.clean_fills(SHIP if "shipper" in text else []), fake(), 0))
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
     for kind in ("chat", "reader", "dien_bang", "ket_luan"):  # one model each, whatever .env says
         monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
+    import app.auth
     import app.db
     import app.main
+    importlib.reload(app.auth)  # its failed-login counts start empty
     importlib.reload(app.db)
     importlib.reload(app.main)
-    return TestClient(app.main.app)
+    return logged_in(app.main.app, "admin")
 
 
 def test_transfer_check_by_label(client):
@@ -66,10 +82,17 @@ def test_report_turns_label_and_staff_confirms_and_removes(client):
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()
     assert t["done"] and t["ket_luan"]["muc"] == "giong_chieu_lua" and t["ket_luan"]["top"] == "gia_shipper"
     d = client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "kiem_tra_them"}).json()
-    assert d["nhan_tai_khoan"] == "dang_bi_bao_cao"
+    assert d["nhan_tai_khoan"] == "moi"  # one customer: light yellow, for that customer only (U2)
+    c = client.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()
+    assert (c["canh_bao"], c["vang_nhat"], c["tro_chuyen"]) == ("vang", True, "bat_luon")
+    other = logged_in(client.app, "user1")
+    assert other.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()["vang_nhat"] is False
+    shipper_report(other)  # a second customer: yellow for everyone
     assert client.post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()["canh_bao"] == "vang"
+    assert logged_in(client.app, "user2").post("/transfer/check", json={"so_tk": acc, "so_tien": 1}).json()["nhan"] \
+        == "dang_bi_bao_cao"
     cl = client.get("/staff/clusters").json()
-    assert cl["cum"][0]["tai_khoan"][0]["so_tk"] == acc and cl["cum"][0]["giong_chieu_lua"] == 1
+    assert cl["cum"][0]["tai_khoan"][0]["so_tk"] == acc and cl["cum"][0]["giong_chieu_lua"] == 2
     rep = client.get(f"/staff/reports/{d['report_id']}").json()
     assert rep["nut"] == "kiem_tra_them" and rep["noi_dung"]["bang_cau_chuyen"]["ten_khop_tu_xung"] == "khong"
     assert client.post(f"/staff/accounts/{acc}/label", json={"hanh_dong": "duyet"}).json()["nhan"] == "da_xac_nhan"
@@ -281,7 +304,7 @@ def test_jev_down_or_slow_leaves_the_customer_and_the_report_alone(client, jev_o
     else:
         jev_on["hang"] = 2.0
     t, d, seconds = shipper_report(client)
-    assert seconds < 0.4 and set(d) == {"report_id", "nhan_tai_khoan"} and d["nhan_tai_khoan"] == "dang_bi_bao_cao"
+    assert seconds < 0.4 and set(d) == {"report_id", "nhan_tai_khoan"} and d["nhan_tai_khoan"] == "moi"
     jev._pool.shutdown(wait=True)
     rep = client.get(f"/staff/reports/{d['report_id']}").json()
     assert rep["jev_diem"] is None and rep["jev_chon"] is None and rep["muc"] == t["ket_luan"]["muc"]
@@ -353,7 +376,7 @@ def test_new_sessions_per_visitor_ip_are_limited_per_hour(client, monkeypatch):
     assert [client.post("/sessions", json=body).status_code for _ in range(2)] == [200, 200]
     r = client.post("/sessions", json=body)
     assert r.status_code == 429 and "một giờ" in r.json()["detail"]  # a plain sentence the page shows as is
-    assert TestClient(client.app, client=("203.0.113.9", 50000)).post("/sessions", json=body).status_code == 200
+    assert logged_in(client.app, "user2", client=("203.0.113.9", 50000)).post("/sessions", json=body).status_code == 200
     real = time.time
     monkeypatch.setattr(time, "time", lambda: real() + 3601)  # an hour later the first visitor may start again
     assert client.post("/sessions", json=body).status_code == 200
@@ -371,8 +394,140 @@ def test_demo_seed_fills_the_staff_pages_once_and_reset_undoes_visitors(client):
     assert len(q) == n and all(client.get(f"/staff/reports/{x['id']}").status_code == 200 for x in q)
     assert client.get("/staff/clusters").json()["cum"]
     labels = {a["so_tk"]: a["nhan"] for a in db.accounts()}
-    _, d, _ = shipper_report(client)  # a visitor's scam report turns a demo account yellow for everyone
+    shipper_report(client)  # scam reports of two visitors turn a demo account yellow for everyone
+    shipper_report(logged_in(client.app, "user1"))
     assert db.account("000123450004")["nhan"] == "dang_bi_bao_cao"
     assert seed.seed(db, reset=True) == n
     assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels and len(db.reports()) == n
     assert db.q("SELECT COUNT(*) AS k FROM sessions")[0]["k"] == 0
+
+
+# ---------------------------------------------------------------- login (U1)
+OPEN = {"/healthz", "/login", "/logout", "/"}  # every other route needs the login cookie
+
+
+def routes(app):
+    """(method, path) of every API route and page outside OPEN, path parameters filled with dummies."""
+    from fastapi.routing import APIRoute
+    for r in app.routes:
+        if isinstance(r, APIRoute) and r.path not in OPEN:
+            for m in sorted(r.methods - {"HEAD"}):
+                yield m, r.path.replace("{sid}", "x").replace("{rid}", "1").replace("{so_tk}", "1")
+
+
+def test_every_route_but_health_needs_login(client):
+    from app import auth
+    anon = TestClient(client.app, follow_redirects=False)
+    seen = set()
+    for method, path in routes(client.app):
+        r = anon.request(method, path)
+        if path.endswith(".html"):  # a page sends the visitor to the login page
+            assert r.status_code == 303 and r.headers["location"] == "/web/login.html", path
+        else:
+            assert r.status_code == 401, (method, path, r.status_code)
+        seen.add(path)
+    assert {"/transfer/check", "/sessions", "/sessions/x/decision", "/staff/queue", "/web/index.html",
+            "/web/staff.html"} <= seen
+    assert anon.get("/healthz").status_code == 200 and anon.get("/web/login.html").status_code == 200
+    raw = logged_in(client.app, "user1").cookies[auth.COOKIE]  # a customer's cookie with the name changed
+    forged = TestClient(client.app)
+    forged.cookies.set(auth.COOKIE, raw.replace("user1", "admin", 1))
+    assert forged.get("/staff/queue").status_code == 401 and forged.get("/me").status_code == 401
+
+
+def test_a_customer_gets_403_on_staff_routes(client):
+    u = logged_in(client.app, "user1", follow_redirects=False)
+    staff = [(m, p) for m, p in routes(client.app) if p.startswith("/staff") or p == "/web/staff.html"]
+    assert len(staff) >= 4 and all(u.request(m, p).status_code == 403 for m, p in staff)
+    assert u.get("/web/index.html").status_code == 200
+    assert u.get("/me").json() == {"ten": "user1", "vai": "khach"}
+    assert client.get("/me").json() == {"ten": "admin", "vai": "nhan_vien"}
+    assert client.get("/web/staff.html").status_code == 200
+
+
+def test_login_cookie_is_httponly_lax_14_days_and_secure_over_https(client, monkeypatch):
+    r = TestClient(client.app).post("/login", json={"ten": "user2", "mat_khau": PASSWORD})
+    assert r.json() == {"ten": "user2", "vai": "khach", "trang": "/web/index.html"}
+    c = r.headers["set-cookie"].lower()
+    assert "httponly" in c and "samesite=lax" in c and "max-age=1209600" in c and "secure" not in c
+    r = TestClient(client.app, base_url="https://testserver").post("/login", json={"ten": " Admin ", "mat_khau": PASSWORD})
+    assert r.json()["trang"] == "/web/staff.html" and "secure" in r.headers["set-cookie"].lower()
+    u = logged_in(client.app, "user3")
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 14 * 86400 + 60)  # the cookie's own expiry, not the browser's
+    assert u.get("/me").status_code == 401
+
+
+def test_wrong_password_and_the_failed_login_limit(client, monkeypatch):
+    from app import auth
+    anon = TestClient(client.app)
+    r = anon.post("/login", json={"ten": "user1", "mat_khau": "sai"})
+    assert r.status_code == 401 and "Sai" in r.json()["detail"] and auth.COOKIE not in anon.cookies
+    assert anon.post("/login", json={"ten": "user9", "mat_khau": PASSWORD}).status_code == 401  # no such user
+    for _ in range(8):  # 10 failures from this IP
+        anon.post("/login", json={"ten": "admin", "mat_khau": "doan"})
+    r = anon.post("/login", json={"ten": "user1", "mat_khau": PASSWORD})  # now even the right one waits
+    assert r.status_code == 429 and "10 phút" in r.json()["detail"] and auth.COOKIE not in anon.cookies
+    logged_in(client.app, "user1", client=("203.0.113.9", 50000))  # another IP is not held
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 601)
+    assert anon.post("/login", json={"ten": "user1", "mat_khau": PASSWORD}).status_code == 200
+
+
+def test_no_route_returns_or_logs_the_password(client, caplog):
+    import logging
+    texts = []
+    with caplog.at_level(logging.DEBUG):
+        anon = TestClient(client.app)
+        for body in ({"ten": "user1", "mat_khau": PASSWORD + "x"}, {"mat_khau": PASSWORD}, {"ten": 1, "mat_khau": PASSWORD},
+                     {"ten": "user1", "mat_khau": PASSWORD}):
+            r = anon.post("/login", json=body)
+            texts += [r.text, str(r.headers)]
+        texts += [anon.get(p).text for p in ("/me", "/healthz", "/web/index.html", "/web/login.html", "/web/staff.html")]
+    assert not [t for t in texts if PASSWORD in t] and PASSWORD not in caplog.text
+
+
+@pytest.mark.parametrize("missing", ["DEMO_PASSWORD", "SESSION_SECRET"])
+def test_app_refuses_to_start_without_the_login_settings(client, monkeypatch, tmp_path, missing):
+    import app.main
+    monkeypatch.setattr(llm, "ROOT", tmp_path)  # no .env to fall back on
+    monkeypatch.delenv(missing)
+    with pytest.raises(RuntimeError, match=missing):
+        with TestClient(app.main.app):
+            pass
+
+
+def test_sessions_and_reports_carry_the_customer(client):
+    import app.main
+    u1, u2 = logged_in(client.app, "user1"), logged_in(client.app, "user2")
+    sid = u1.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()["session_id"]
+    assert app.main.db.session(sid)["khach"] == "user1"
+    assert u2.post(f"/sessions/{sid}/messages", data={"text": "shipper"}).status_code == 404  # not their session
+    assert u1.post(f"/sessions/{sid}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"}).json()["done"]
+    assert u2.post(f"/sessions/{sid}/decision", json={"nut": "dung_lai"}).status_code == 404
+    d = u1.post(f"/sessions/{sid}/decision", json={"nut": "dung_lai"}).json()
+    assert client.get(f"/staff/reports/{d['report_id']}").json()["khach"] == "user1"
+    assert app.main.db.session(sid)["khach"] == "user1"  # later turns keep it
+
+
+def test_old_database_gets_the_khach_columns(tmp_path):
+    import sqlite3
+
+    from app import db as appdb
+    path = tmp_path / "old.sqlite"
+    with sqlite3.connect(path) as con:  # sessions and reports as before U1, one row each
+        con.executescript("""
+            CREATE TABLE sessions (id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL,
+              tao_luc REAL NOT NULL);
+            CREATE TABLE reports (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE,
+              so_tk TEXT NOT NULL, muc TEXT NOT NULL, kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL,
+              link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);
+            INSERT INTO sessions VALUES ('s', '1', 1000, '{}', 0);
+            INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc)
+              VALUES ('s', '1', 'giong_chieu_lua', 'x', 'dung_lai', '[]', '[]', '{}', 0);""")
+    db = appdb.DB(path)
+    assert db.session("s")["khach"] is None and db.reports()[0]["khach"] is None
+    db.save_session("t", "2", 1000, {}, khach="user3")
+    db.add_report("t", "2", "giong_binh_thuong", "x", "dung_lai", [], [], {})
+    assert db.session("t")["khach"] == "user3" and db.reports()[1]["khach"] == "user3"
+    assert appdb.DB(path).session("t")["khach"] == "user3"  # opening it again changes nothing

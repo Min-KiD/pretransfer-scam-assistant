@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button></header>
+<header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button>
+  <a href="/logout">Đăng xuất</a></header>
 <main>
   <section class="card">
     <h2>Hàng chờ báo cáo</h2>
@@ -29,8 +30,12 @@
     <p id="hubs_note" class="muted"></p>
     <h3>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</h3>
     <p class="muted">Dùng chung trực tiếp một số điện thoại hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất
-      2 phiên. Nằm ở đây đến khi nhân viên duyệt hoặc gỡ.</p>
+      2 khách khác nhau. Nằm ở đây đến khi nhân viên duyệt hoặc gỡ.</p>
     <div id="graph_alerts"></div>
+    <h3>Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")</h3>
+    <p class="muted">Chỉ khách đã kiểm tra thấy cảnh báo. Khách thứ hai thì tài khoản chuyển vàng cho mọi người. Gỡ thì
+      xoá số đếm và không tự gắn vàng lại.</p>
+    <div id="light_yellow"></div>
     <h3>Cụm vụ việc từ báo cáo</h3>
     <div id="clusters"></div>
     <h3>Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")</h3>
@@ -44,10 +49,16 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
+  const r = await fetch(path, body === undefined ? {}
+    : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (r.status === 401) { location.href = "/web/login.html"; throw new Error("đăng nhập hết hạn"); }
+  return r.json();
+}
 async function load() {
-  const r = await (await fetch("/staff/clusters")).json();
-  const q = await (await fetch("/staff/queue")).json();
-  const left = await (await fetch("/staff/abandoned")).json();
+  const r = await call("/staff/clusters");
+  const q = await call("/staff/queue");
+  const left = await call("/staff/abandoned");
   $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
     <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${b.muc}${b.dung_som ? " (dừng sớm)" : ""}</td>
@@ -60,6 +71,13 @@ async function load() {
   $("hubs_note").textContent = r.hub_da_loc && r.hub_da_loc.length
     ? `Đã lọc ${r.hub_da_loc.length} đầu mối công cộng/siêu nút: ${r.hub_da_loc.slice(0, 6).map(h => h.value_masked).join(", ")}${r.hub_da_loc.length > 6 ? "..." : ""}`
     : "";
+  $("light_yellow").innerHTML = r.cho_duyet_vang_nhat.length ? r.cho_duyet_vang_nhat.map(a => `
+    <div class="cluster">
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
+        <span class="muted">${esc(a.ly_do)}${a.khach.length ? ` Khách: ${a.khach.map(esc).join(", ")}.` : ""}</span>
+        <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
+        <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button></p>
+    </div>`).join("") : "<p class='muted'>Không có tài khoản nào.</p>";
   $("graph_alerts").innerHTML = r.cho_duyet_tu_do_thi.length ? r.cho_duyet_tu_do_thi.map(a => `
     <div class="cluster">
       <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
@@ -83,12 +101,11 @@ async function load() {
     `<a href="#" onclick="openReport(${b.id});return false">#${b.id}</a> (tài khoản ${b.so_tk})`).join(", ") : "<p class='muted'>Không có.</p>";
 }
 async function label(so_tk, act) {
-  await fetch(`/staff/accounts/${so_tk}/label`, {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({hanh_dong: act})});
+  await call(`/staff/accounts/${so_tk}/label`, {hanh_dong: act});
   load();
 }
 async function openReport(id) {
-  const r = await (await fetch(`/staff/reports/${id}`)).json();
+  const r = await call(`/staff/reports/${id}`);
   const n = r.noi_dung, k = n.ket_luan, names = r.ten_kich_ban;
   const t = n.bang_cau_chuyen;
   const rows = Object.entries(t).filter(([f, v]) => !["bang_chung", "khong_chac", "chuoi_trich"].includes(f) && v !== null && !(Array.isArray(v) && !v.length))

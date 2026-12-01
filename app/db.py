@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS account_labels (
   so_tk TEXT PRIMARY KEY, ngan_hang TEXT, chu_tk TEXT, loai TEXT, nhan TEXT NOT NULL,
   dat_boi TEXT NOT NULL, cap_nhat REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL, tao_luc REAL NOT NULL);
+  id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL, tao_luc REAL NOT NULL, khach TEXT);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT,
   co_anh INTEGER NOT NULL DEFAULT 0, ts REAL NOT NULL);
@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS graph_alerts (
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
 # U2: the customer stopped the questions early (1), shown to staff.
 ADDED_COLUMNS = (*JEV_COLUMNS, ("dung_som", "INTEGER NOT NULL DEFAULT 0"))
+# U1: the logged-in customer's user name (app/auth.py) on sessions and reports; NULL on rows from before U1 and on the
+# demo reports. Added in place to a file made before it.
+KHACH_TABLES = ("sessions", "reports")
 
 
 class DB:
@@ -52,6 +55,9 @@ class DB:
             for name, kind in ADDED_COLUMNS:
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE reports ADD COLUMN {name} {kind}")
+            for table in KHACH_TABLES:
+                if "khach" not in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN khach TEXT")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
                     "INSERT INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
@@ -91,10 +97,11 @@ class DB:
                "DO UPDATE SET nhan=excluded.nhan, dat_boi=excluded.dat_boi, cap_nhat=excluded.cap_nhat",
                (so_tk, nhan, by, time.time()))
 
-    # sessions
-    def save_session(self, sid: str, so_tk: str, so_tien, state: dict):
-        self.x("INSERT INTO sessions VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
-               (sid, so_tk, so_tien, json.dumps(state, ensure_ascii=False), time.time()))
+    def save_session(self, sid: str, so_tk: str, so_tien, state: dict, khach: str | None = None):
+        """khach (the customer) is written when the session is created; later saves change the state only."""
+        self.x("INSERT INTO sessions (id, so_tk, so_tien, state, tao_luc, khach) VALUES (?,?,?,?,?,?) "
+               "ON CONFLICT(id) DO UPDATE SET state=excluded.state",
+               (sid, so_tk, so_tien, json.dumps(state, ensure_ascii=False), time.time(), khach))
 
     def session(self, sid: str) -> dict | None:
         r = self.q("SELECT * FROM sessions WHERE id=?", (sid,))
@@ -112,11 +119,13 @@ class DB:
 
     # reports
     def add_report(self, sid, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, dung_som: bool = False) -> int:
-        """One report per session: a second call for the same session leaves the first and returns its id."""
-        self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc, dung_som) "
-               "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(session_id) DO NOTHING",
+        """One report per session: a second call for the same session leaves the first and returns its id. The
+        report's khach is its session's (sessions.khach, the logged-in customer who made it): NULL for a demo
+        report, which has no session row."""
+        self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc, dung_som, khach) "
+               "VALUES (?,?,?,?,?,?,?,?,?,?, (SELECT khach FROM sessions WHERE id=?)) ON CONFLICT(session_id) DO NOTHING",
                (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
-                json.dumps(noi_dung, ensure_ascii=False), time.time(), int(dung_som)))
+                json.dumps(noi_dung, ensure_ascii=False), time.time(), int(dung_som), sid))
         return self.report_id(sid)
 
     def report_id(self, sid: str) -> int | None:
@@ -130,8 +139,8 @@ class DB:
     def abandoned(self, before: float) -> list[dict]:
         """Sessions with at least one customer message, no conclusion, and no message since `before` (U2)."""
         rows = self.q(
-            "SELECT s.id, s.so_tk, s.tao_luc, MAX(m.ts) AS cuoi FROM sessions s JOIN messages m ON m.session_id = s.id "
-            "WHERE json_extract(s.state, '$.done') = 0 GROUP BY s.id "
+            "SELECT s.id, s.so_tk, s.tao_luc, s.khach, MAX(m.ts) AS cuoi FROM sessions s "
+            "JOIN messages m ON m.session_id = s.id WHERE json_extract(s.state, '$.done') = 0 GROUP BY s.id "
             "HAVING SUM(m.role = 'user') > 0 AND MAX(m.ts) < ? ORDER BY cuoi DESC", (before,))
         for r in rows:
             r["tin_khach"] = [m["text"] for m in self.messages(r["id"]) if m["role"] == "user"]
@@ -148,8 +157,10 @@ class DB:
         return rows
 
     def report_clues(self) -> list[dict]:
-        """Every report without its content: what the account graph needs (M4), cheap at thousands of reports."""
-        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc FROM reports ORDER BY id")
+        """Every report without its content: what the account graph (M4) and the report rule (U2) need, cheap at
+        thousands of reports."""
+        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc, khach FROM reports "
+                      "ORDER BY id")
         for r in rows:
             r["sdt"], r["link"] = json.loads(r["sdt"]), json.loads(r["link"])
         return rows

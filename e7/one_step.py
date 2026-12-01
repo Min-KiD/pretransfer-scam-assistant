@@ -58,9 +58,10 @@ class PublicFilter:
 
 @dataclass
 class ClueIndex:
-    """Who carries which clue, from saved reports. Times are in days."""
+    """Who carries which clue, from saved reports. Times are in days. A report's reporter is its logged-in customer
+    (U2); a report without one (before login, the offline replay) counts as a reporter of its own."""
     owners: dict[Clue, set[str]] = field(default_factory=dict)
-    sessions: dict[str, dict[Clue, set[str]]] = field(default_factory=dict)  # account -> clue -> session ids
+    sessions: dict[str, dict[Clue, set[str]]] = field(default_factory=dict)  # account -> clue -> reporters
     latest: dict[Clue, float] = field(default_factory=dict)
 
     def add(self, so_tk: str, session: str, clues: Iterable[Clue], t: float) -> None:
@@ -75,13 +76,15 @@ class ClueIndex:
 
 
 def build_clue_index(reports: Iterable[dict[str, Any]], public: PublicFilter, *, day_seconds: float) -> ClueIndex:
-    """reports: dicts with so_tk, sdt, link, tao_luc and session_id (the report id when absent)."""
+    """reports: dicts with so_tk, sdt, link, tao_luc, khach (the customer, may be NULL) and session_id (the report
+    id when absent). The reporter is khach, else the session: one customer's sessions count once."""
     idx = ClueIndex()
     for r in reports:
         so_tk = normalise_account(str(r["so_tk"]))
         clues = public.clues(r.get("sdt") or (), r.get("link") or ())
         if so_tk and clues:
-            idx.add(so_tk, str(r.get("session_id") or r.get("id")), clues, float(r.get("tao_luc") or 0.0) / day_seconds)
+            who = f"khach:{r['khach']}" if r.get("khach") else str(r.get("session_id") or r.get("id"))
+            idx.add(so_tk, who, clues, float(r.get("tao_luc") or 0.0) / day_seconds)
     return idx
 
 
