@@ -1,0 +1,86 @@
+# Builds the app box's two images and pushes them to Docker Hub (deploy/README.md, "App box from prebuilt images").
+#
+# Runs on a pushed tag: `submission*` for the release, `rehearsal*` for a dry run from any branch (a tag push runs
+# the workflow file of the tagged commit). Each image is labelled with the commit it was built from
+# (org.opencontainers.image.revision). The job summary lists the APP_IMAGE and TUNNEL_IMAGE lines, pinned by digest,
+# for the app box's .env.
+#
+# Repository settings (Settings > Secrets and variables > Actions): variable DOCKERHUB_USERNAME (the Docker Hub
+# namespace) and secret DOCKERHUB_TOKEN (an access token with read and write access).
+name: images
+
+on:
+  push:
+    tags: ["submission*", "rehearsal*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    env:
+      NAMESPACE: ${{ vars.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: app-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.NAMESPACE }}/pretransfer_app
+          tags: type=ref,event=tag
+          flavor: latest=false
+
+      - id: app
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.app-meta.outputs.tags }}
+          labels: ${{ steps.app-meta.outputs.labels }}
+
+      - id: tunnel-meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.NAMESPACE }}/pretransfer_tunnel
+          tags: type=ref,event=tag
+          flavor: latest=false
+
+      - id: tunnel
+        uses: docker/build-push-action@v7
+        with:
+          context: deploy/tunnel
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.tunnel-meta.outputs.tags }}
+          labels: ${{ steps.tunnel-meta.outputs.labels }}
+
+      - name: Lines for the app box's .env
+        env:
+          APP_DIGEST: ${{ steps.app.outputs.digest }}
+          TUNNEL_DIGEST: ${{ steps.tunnel.outputs.digest }}
+        run: |
+          {
+            echo "Built from \`${GITHUB_SHA}\` (tag \`${GITHUB_REF_NAME}\`). Lines for the app box's \`.env\`:"
+            echo
+            echo '```sh'
+            echo "APP_IMAGE=${NAMESPACE}/pretransfer_app@${APP_DIGEST}"
+            echo "TUNNEL_IMAGE=${NAMESPACE}/pretransfer_tunnel@${TUNNEL_DIGEST}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

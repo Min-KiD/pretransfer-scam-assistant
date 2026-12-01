@@ -26,6 +26,9 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
 
 ## App box, from a fresh Ubuntu VM (about 15 minutes, estimated; the image build took 2 minutes in the rehearsal)
 
+This path builds the images on the box from the code, as the rehearsals did. The live app box runs the same images
+prebuilt instead: see the next section.
+
 1. Firewall: allow TCP 22, 80, 443 and 2222 in. Nothing else.
 2. Docker:
    ```sh
@@ -60,6 +63,34 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
 Caddy gets the certificate on the first request (Let's Encrypt; ZeroSSL if Let's Encrypt refuses, e.g. a rate limit on
 sslip.io). If the box cannot reach its own public IP (no hairpin NAT), set `PUBLIC_URL=http://app:8000` so the watcher
 checks the app inside compose.
+
+## App box from prebuilt images (how the live app box is run)
+
+The live deployment uses this path, not the build above. The images are the same two (`Dockerfile`,
+`deploy/tunnel/Dockerfile`), built by `.github/workflows/images.yml` when a `submission` tag is pushed, stored on
+Docker Hub as `pretransfer_app` and `pretransfer_tunnel`, and pulled by digest: the box runs exactly the image the
+digest names, whatever later happens to the tag. The box holds no code, only `docker-compose.yml`, `deploy/Caddyfile`
+and `.env`.
+
+1. Steps 1, 2 and 4 above (firewall, Docker, tunnel key).
+2. Files: `docker-compose.yml` and `deploy/Caddyfile` of the tagged commit (from the submission archive, or
+   `git show submission:docker-compose.yml` in any clone) in one folder, the Caddyfile under `deploy/`.
+3. `.env` as in step 5 above, plus the two lines the workflow run prints in its summary:
+   ```sh
+   APP_IMAGE=<namespace>/pretransfer_app@sha256:...
+   TUNNEL_IMAGE=<namespace>/pretransfer_tunnel@sha256:...
+   ```
+4. Start: `docker compose pull && docker compose up -d --no-build`. Compose needs no build context for this.
+5. Steps 7 and 8 above.
+
+Which commit runs: each image carries the commit it was built from in its `org.opencontainers.image.revision` label.
+On the box: `docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' $(docker
+compose ps -q app)`. Anywhere: `docker buildx imagetools inspect "$APP_IMAGE" --format '{{ json .Image.Config.Labels
+}}'`.
+
+The workflow needs, in the repository's Actions settings, the variable `DOCKERHUB_USERNAME` (the Docker Hub
+namespace) and the secret `DOCKERHUB_TOKEN` (an access token with read and write access). A tag named `rehearsal*`
+runs it as a dry run from any branch.
 
 ## GPU box (about 75 minutes from a fresh box to the first local answer in the rehearsal; see below)
 
@@ -137,14 +168,14 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 
 ## Running it
 
-| Task | Command (on the app box, in the checkout) |
+| Task | Command (on the app box, in the folder of `docker-compose.yml`) |
 |---|---|
 | status | `docker compose ps`, `curl https://$APP_DOMAIN/healthz` |
 | model calls and cost per day | `docker compose exec app python -m app.usage_report` |
 | logs | `docker compose logs -f --tail 100 app` (also `watcher`, `caddy`, `tunnel`); 5 x 20 MB kept per container |
 | Jev on or off | `JEV=on` or `JEV=` in `.env`, then `docker compose up -d` |
 | OCR cross-check off | a line `OCR_URL=` (empty) in `.env`, then `docker compose up -d`; on the GPU box `OCR=off` in `gpu.env` and restart `start.sh` frees its GPU memory |
-| new code | `git pull && docker compose up -d --build` |
+| new code | built on the box: `git pull && docker compose up -d --build`; prebuilt: the new digests in `APP_IMAGE` and `TUNNEL_IMAGE`, then `docker compose pull && docker compose up -d --no-build` |
 | demo reset | staff page, "Khôi phục dữ liệu mẫu" (keeps sessions, so open chats finish); or, deleting every session too, `docker compose exec app python -m app.seed --reset` |
 | change the password | new `DEMO_PASSWORD` in `.env`, then `docker compose up -d` (logged-in visitors stay logged in until `SESSION_SECRET` changes too) |
 | restore a backup | `docker compose stop app watcher`, copy the file over `/data/app.sqlite` (below), `docker compose start app watcher` |
@@ -205,6 +236,7 @@ App box (`.env`; also see `.env.example`):
 | `BACKUP_HOUR` | 3 | local hour from which the day's database copy is made |
 | `TZ` | `Asia/Ho_Chi_Minh` | time zone of the logs and the backup hour |
 | `APP_ENV_FILE` | `.env` | another settings file for compose (`--env-file` it as well) |
+| `APP_IMAGE`, `TUNNEL_IMAGE` | `pretransfer-app`, `pretransfer-tunnel` | the images compose runs; prebuilt ones as `<namespace>/pretransfer_app@sha256:...` (App box from prebuilt images) |
 
 GPU box (`deploy/gpu/gpu.env` or the environment, which wins):
 
