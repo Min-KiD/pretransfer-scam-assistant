@@ -22,7 +22,7 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 | E4 | Screenshot to JSON with a small open vision model, with and without LoRA (M1) | Done, M1 not met | `e1/e4_run.py`, `e1/gen_train.py`, `e1/lora_train.py`, `e1/score_e4.py` | `python -m e1.score_e4` | not in archive |
 | E5 | Small open chat models against closed ones (M2) | Done, M2 not met | `sim/e5.py`, `sim/run.py` | `python -m sim.e5` | not in archive |
 | E6 | CPU scenario classifier as a second opinion (M3) | Done; replaced by T6, not in the product | `e6/classify.py`, `e6/report.py` | `python -m e6.report` | not in archive |
-| E7 | Account graph, first design | Replaced by M4 | `e7/eval.py`, `e7/flow_eval.py`, `e7/models.py` | `python -m e7.eval` | not in archive |
+| E7 | Account graph, first design | Replaced by M4 | `e7/eval.py`, `e7/flow_eval.py`, `e7/models.py` | `python -m e7.eval --data-dir data/E7` (after `python -m e7.gen_graph`) | not in archive |
 | E8 | A user coached by the scammer | Not run | none | none | none |
 | E9 | Time and cost per session | Not run as its own experiment | none | none | none |
 | E10 | Larger open chat models, thinking, Claude Haiku, merged or split image flow | Done | `sim/e5.py`, `sim/e10_d.py` | `python -m sim.e10_d` | not in archive |
@@ -41,7 +41,7 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 | T6 | Test set v2 and its first baseline | Done | `sim/t6_cases.py`, `sim/t6_victim_check.py`, `e6/t6_report.py` | `python -m e6.t6_report` | cases: `sim/cases_v2/`; rows: [`results/T6/`](results/T6/) |
 | M4 | Account graph in the product | Done; in the product | `e7/one_step.py`, `e7/service.py`, `e7/onestep_replay.py` | `python -m e7.onestep_replay` | [`results/M4/`](results/M4/) |
 | U1 | Login, skip and restore | Built; tests only | `app/`, `web/` | `pytest` | none |
-| U2 | Report at the conclusion, early stop, light yellow | Done; in the product | `app/main.py`, `core/session.py`, `e7/service.py` | replay scripts not in archive | [`results/U2/`](results/U2/) |
+| U2 | Report at the conclusion, early stop, light yellow | Done; in the product | `app/main.py`, `core/session.py`, `e7/service.py` | graph rows: `python -m e7.onestep_replay`; early-stop replay script not in archive | [`results/U2/`](results/U2/) |
 | U3 | Money-flow rule (U3a, rejected); demo world (U3b); graph floor counts | U3a rejected; U3b and the floor in the product | `e7/gen_transfers.py`, `e7/money.py`, `e7/money_replay.py` | `python -m e7.money_replay` | [`results/U3/`](results/U3/) |
 | U4 | Try-outs on the live chain | Done | `web/samples/tryouts.json` | not in archive | not in archive |
 | D1 | Rented GPU speed test | Done | none | not in archive | not in archive |
@@ -321,14 +321,30 @@ chat verdicts drawn from measured error rates). The design and its results are k
   against 62.7% with no graph) at 2.66% of ordinary sessions; its one-step baseline warned 95.1% at 9.15%.
 - **A review found the comparison unequal:** the PPR flow had a rarity weight and a quantile threshold, the one-step
   rule had neither. With the same weight and threshold the one-step rule gives the same result: base 93.6 / 2.00
-  (PPR 94.7 / 2.27), `s2_high_heterophily` 95.5 / 1.75 (94.5 / 1.92), `holdout_mixed` 91.3 / 1.49 (93.0 / 1.94),
-  scam % / ordinary % warned. Its other numbers reproduced exactly.
+  (PPR 94.7 / 2.27), `s2_high_heterophily` 95.5 / 1.75 (94.5 / 1.92), `holdout_mixed` 91.4 / 1.49 (93.0 / 1.94),
+  scam % / ordinary % warned. Its other numbers reproduced exactly. The three one-step figures are field
+  `review_variant.m4` of [`results/M4/replay.jsonl`](results/M4/replay.jsonl): base 424 of 453 scam and 45 of 2,249
+  ordinary sessions, `s2_high_heterophily` 401 of 420 and 40 of 2,288, `holdout_mixed` 433 of 474 and 33 of 2,218.
 - **Other review points:** the account classifier's PR-AUC 0.99 is the chat verdict averaged over sessions
   (validation set the graph weight to 0 in 11 of 11 presets); the cluster PR-AUC rests on 6 positive clusters of 358;
   the flow constants were fixed by hand.
 - **Decision:** the product uses the one-step rule (M4). PPR only orders the staff view (`e7/graph_engine.py`).
 
-Run / report: `python -m e7.eval ...` on v2 data. The v2 data generator is not in this archive (see M4).
+Run / report: the world first, all 11 presets of `PRESETS` in `e7/gen_graph.py`, then the benchmark (needs
+`requirements-eval.txt`); both are steps 1 and 5 of [`e7/README.md`](e7/README.md):
+
+```bash
+python -m e7.gen_graph --preset base s1_hub_explosion s2_high_heterophily s3_heavy_noise s4_sparse_imbalance \
+  s5_camouflage_drift s6_cold_start_heavy s7_slow_staff s8_chat_qwen_lora s9_staff_errors holdout_mixed
+python -m e7.eval --data-dir data/E7
+```
+
+A rerun on 1 Dec 2026 (396 s, 1.3 GB) gave the per-preset tables of
+[`result.md`](docs/history/graph-classification/result.md) again: of 110 cells compared (10 method rows by 11
+presets, account PR-AUC and customer-flow rows), 109 are equal and one differs by 0.001 (`g3_hybrid_cs`,
+`s1_hub_explosion`: 0.992, the file says 0.991). That rerun used scikit-learn 1.5.1, not the 1.9.1 that
+`requirements-eval.txt` pins, so the side the difference comes from is not known. The 10-preset means above follow
+from these rows. The rows are not in the archive.
 
 What this does not show: anything about real transfer graphs. The world generator and the rule were written by the
 same team (see M4).
@@ -860,7 +876,8 @@ accounts not red or yellow by day 70 (staff labels only); scored on days 71-90. 
 
 - **The gain comes from the session warning.** With the 2-session rule the graph persists 1, 0 and 0 yellow accounts
   by day 90 (none ordinary). A 1-session rule, close to the E7 design, would persist 168, 355 and 128, of which
-  96-99% are ordinary accounts.
+  96-99% are ordinary accounts (from the M4 run's own report, not in the archive; the replay in the tree does not
+  print these figures).
 - **The hold-out was looked at:** the `holdout_mixed` threshold was computed and read when the product's constant was
   chosen. It was not the binding value, but that preset is no longer unseen for this rule.
 - **Public hubs:** the product's hub list also holds the four hubs the data generator kept off its own list; the
@@ -868,11 +885,16 @@ accounts not red or yellow by day 70 (staff labels only); scored on days 71-90. 
 - **Same hands:** the world generator and the rule were written by the same team. Rings reuse a few phones or links
   across accounts, which is what the rule looks for. The replay checks the mechanism under that assumption, not
   real-world recall; rings that use one SIM per account are not modelled.
-- **Data generator:** the v2 generator and its data are not in this archive (the tree's `e7/gen_graph.py` writes the
-  earlier v1 format). The demo world in the product (`app/demo_world.json`) was built from the v2 base preset.
+- **Data generator:** `e7/gen_graph.py` (schema `e7-synth-v2`) with a fixed seed per preset; the same command writes
+  the same bytes, and each preset's `graph_manifest.json` holds a sha256 per file. The data itself is not in the
+  archive (35 MB for the three presets, regenerated in about 2 s). The demo world in the product
+  (`app/demo_world.json`) was built from the v2 base preset; `python -m app.build_world` rebuilds the tracked file
+  byte for byte.
 
-Run / report: `python -m e7.onestep_replay <data dir of one preset> [<more dirs>]` on v2 data. Rows:
-[`results/M4/`](results/M4/).
+Run / report: `python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed`, then `python -m
+e7.onestep_replay` with no argument ([`e7/README.md`](e7/README.md), steps 1 and 3). On 1 Dec 2026 its output equals
+[`results/U2/replay.jsonl`](results/U2/replay.jsonl) byte for byte, and every field of
+[`results/M4/replay.jsonl`](results/M4/replay.jsonl) has the same value in it (the U2 run added fields).
 
 What this does not show: real-world recall; behaviour of real rings or real public hubs. Staff mistakes are assumed
 rates (3% of ordinary reviews end red, 8% of scam reviews end cleared), not measured. Reports are trusted per login,
@@ -922,7 +944,9 @@ What this does not show: anything about users.
 
 - **No pass rule:** the team chose the light-yellow option on these numbers.
 
-Run / report: the replay scripts are not in the archive. Rows: [`results/U2/`](results/U2/).
+Run / report: the light-yellow table is printed by `python -m e7.onestep_replay` (after the generator, as in M4;
+fields `shipped_app_tau`, `two_customers_app_tau.m4`, `two_customers_app_tau.m4_light`, `report_yellow_end`); the
+early-stop replay script is not in the archive. Rows: [`results/U2/`](results/U2/).
 
 What this does not show: in the replay no customer comes back to the same account, so the reporter's own warning is
 never exercised.
@@ -947,7 +971,8 @@ the first rule run.
   in the account profile. `e7/money.py` and `e7/money_replay.py` are not imported by the product.
 
 **U3b, demo world.** The product's 300 accounts (`app/demo_world.json`) with transfers, reports and red labels, built
-by `python -m app.build_world` from the v2 base preset at day 70 and its mock transfers. No measurement.
+by `python -m app.build_world` from the v2 base preset at day 70 and its mock transfers; the command rebuilds the
+tracked file byte for byte. No measurement.
 
 **Graph floor.** When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
 fixed sentence (`core/session.py`, `tests/test_graph_floor.py`). Replayed on days 71-90 with the two-customer rule:
@@ -962,7 +987,9 @@ These lifts are 17 of 26, 24 of 36 and 9 of 21 of **all** scam sessions on days 
 "ordinary" (receivers not red), not only of those with a warning. The verdicts are the E7 simulated chat verdicts
 (two levels only), not Run C's, so every ordinary session with a warning is lowered.
 
-Run / report: `python -m e7.gen_transfers`, `python -m e7.money_replay`; the graph-floor replay script is not in the
+Run / report: `python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed`, `python -m e7.gen_transfers`,
+`python -m e7.money_replay`; on 1 Dec 2026 the written `data/U3/replay.jsonl` equals
+[`results/U3/replay.jsonl`](results/U3/replay.jsonl) byte for byte. The graph-floor replay script is not in the
 archive. Rows: [`results/U3/`](results/U3/).
 
 What this does not show: real money flows; the floor's effect on Run C's verdicts.
@@ -1036,23 +1063,24 @@ What this does not show: timings with the real fallback after the timeout change
 
 ## S1: runtime fixes after a pre-submission read
 
-On 1 Dec, fresh reviewer sessions read the release tree as a first-time reader would; the runtime findings were
-fixed on the same day.
+On 1 Dec, the team's AI coding assistant, in fresh sessions that had not seen the project before, read the release
+tree as a first-time reader would; the runtime findings were fixed on the same day.
 
 - **What a customer or a model can now meet:** the opening and each message are limited to 2,000 characters (413
   before any model call; the longest customer text in the test sets is 360 characters); uploads to 8 MB and to PNG,
   JPEG or WebP by file signature; account number and amount are checked on every route that takes them; one turn at
   a time per session (a per-session lock); the staff restore button copies the database first and never reuses a
   report id; the app refuses to start with a broken scenario file; the anonymous health check no longer lists the
-  model chains; the app image holds only the four `e7` modules the app runs.
+  model chains; of `e7/` the image holds only `__init__.py` and the three modules the app imports (`service.py`,
+  `one_step.py`, `graph_engine.py`).
 - **The bytes sent to models:** `tests/test_prompt_bytes.py` runs six fixed sessions (opening, answers, screenshot
   reading, history, table fill, conclusion, Jev) on two model chains (deployed: local chat, Gemini reader and writer;
   fallback: Gemini chat, Anthropic reader and writer) and pins each by one sha256 over every request body, against
   values produced on the tree before the change. 10 of the 12 are identical. The 2 that differ contain a `<` in the
   customer's text: since S1 a `<` in the history or in the screenshot JSON is sent to the chat model as `＜`, so
   customer text cannot close a tag of the prompt. No measured conversation contains a `<` (0 of the 775 openings in
-  `sim/cases` and `sim/cases_v2`, 0 of the 5,696 turn records in the seven session files in `results/`), so every
-  measured prompt is still sent unchanged.
+  `sim/cases` and `sim/cases_v2`; 0 of the 8,067 messages in the `history` field of the 3,325 sessions in the seven
+  session files in `results/`), so every measured prompt is still sent unchanged.
 - **Container smoke with the real GPU box:** login cookie `Secure`, customer 403 on staff pages. Try-out 1 ended
   `giong_chieu_lua` (question 3.55 s, screenshot and conclusion 5.72 s, OCR cross-check ran); try-out 5 had the graph
   warning from the first turn and ended `giong_chieu_lua` (screenshot turn 3.87 s, OCR ran); every chat call on the

@@ -1,9 +1,9 @@
-# Secrets and machine-specific settings (API keys, SERVER=user@host)
+# Secrets and machine-specific settings (API keys, the demo password, the session secret)
 .env
 .env.*
 !.env.example
 
-# Data and model weights: shared through Google Drive, see README "Data and weights"
+# Data and model weights are not in the repository; EXPERIMENTS.md says for each experiment what is missing
 data/
 weights/
 checkpoints/

@@ -50,4 +50,14 @@ Three JSON lines each, one per preset (`base`, `s2_high_heterophily`, `holdout_m
 python -c "import json; [print(r['preset'], r['shipped_app_tau']['m4']) for r in map(json.loads, open('results/M4/replay.jsonl'))]"
 ```
 
-The world data these replays read (`e7-synth-v2`) and its generator are not in the archive.
+The world data these replays read (`e7-synth-v2`) is not in the archive; its generator is (`e7/gen_graph.py`,
+[`e7/README.md`](../e7/README.md)). From the repository root, with the app's environment, this regenerates the world
+(about 2 s) and checks two of the files above byte for byte (no output from `cmp` means equal; checked on 1 Dec 2026):
+
+```bash
+python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed
+python -m e7.onestep_replay | cmp - results/U2/replay.jsonl
+python -m e7.gen_transfers && python -m e7.money_replay > /dev/null && cmp data/U3/replay.jsonl results/U3/replay.jsonl
+```
+
+The fields of `M4/replay.jsonl` all appear, with the same values, in the U2 output (the U2 run added fields).

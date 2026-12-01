@@ -2,8 +2,10 @@
 > Vietnamese while it was built. It is kept as a record, not as a description of the product. The product uses the
 > one-step rule in `e7/one_step.py` (M4); the personalised PageRank (PPR) flow described here only orders the staff
 > view. A review found that the one-step rule, given the same rarity weight and threshold as PPR, warns about as many
-> sessions (EXPERIMENTS.md, E7). The numbers in these files cannot be reproduced from this archive: the v2 data and
-> its generator are not included.
+> sessions (EXPERIMENTS.md, E7). The generator and the benchmark are in the archive (`e7/README.md`, steps 1 and 5);
+> a rerun on 1 Dec 2026 over all 11 presets gave the per-preset tables of `result.md` again except one cell, which
+> differs by 0.001 (EXPERIMENTS.md, E7). The paths these files name (`data/E7_ver2/`, `experiments/E7_ver2/`) are the
+> first design's own; the commands in `e7/README.md` write to `data/E7/` and `data/E7_eval/`.
 
 # Chiến lược, Mô hình & Luồng tự động gắn nhãn vàng theo Đồ thị (E7 — bản v2)
 

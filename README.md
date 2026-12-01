@@ -90,7 +90,7 @@ Rows 5-6: real and synthetic screenshots, one or two runs.
 | Fine-tuned chat model, with the account line the product sends: right scenario | 87.8% (417 of 475) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: scams called ordinary | 3 of 225 (`gemini-3.5-flash-lite`: 15 of 225) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: ordinary transfers called a scam | 4 of 250 | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
-| Account graph, synthetic world (preset `base`, days 71-90): sessions warned, scam / ordinary, without the graph and with it. A session counts as warned when its account is red or yellow at entry, or when the clues of this session reach the threshold | 65.3% / 0.27% without; 93.2% / 1.51% with | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
+| Account graph, synthetic world (preset `base`, days 71-90): sessions warned, scam / ordinary, without the graph and with it. A session counts as warned when its account is red or yellow at entry, or when the clues of this session reach the threshold. The world and this replay regenerate from the tree ([`e7/README.md`](e7/README.md)) | 65.3% / 0.27% without; 93.2% / 1.51% with | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
 | Screenshot reader on 56 real screenshots: strings found | 88.0% (103 of 117) | [E15](EXPERIMENTS.md#e15-the-products-screenshot-reader-on-real-screenshots) |
 | OCR cross-check, 56 real screenshots, two reader runs: wrong numbers caught (flagged or repaired) with the shipped rules, chosen after the data; with the rules set before. Right numbers wrongly flagged or repaired, all sets | 7 of 11 and 3 of 8; 5 of 11 and 2 of 8. 0 of 302 | [E14](EXPERIMENTS.md#e14-ocr-cross-check-of-numbers-read-from-a-screenshot) |
 
@@ -105,7 +105,7 @@ Reading order for a first look: this file, then [`EXPERIMENTS.md`](EXPERIMENTS.m
 | `core/` | The product's logic: session, chat prompt, reader, OCR check, account lookup, model chain |
 | `web/` | The transfer page, the staff page, the try-outs, fonts |
 | `scenarios/` | The 25 scenarios: the 15 scams written from published police and news warnings, the 10 ordinary ones written by the team ([`scenarios/README.md`](scenarios/README.md)) |
-| `e7/` | The account graph (`one_step.py`, `service.py`) and its replays |
+| `e7/` | The account graph (`one_step.py`, `service.py`), the synthetic world generator (`gen_graph.py`) and the replays; [`e7/README.md`](e7/README.md) lists what the app imports and the commands that regenerate the numbers |
 | `sim/` | Simulated users, test set v2 (`sim/cases_v2/`), chat experiment runners ([`sim/README.md`](sim/README.md)) |
 | `e1/`, `e6/`, `teacher/` | Image experiments and the fine-tune; classifier experiments and reports; teacher dialogues |
 | `deploy/` | Deployment: compose file, HTTPS proxy, watcher, GPU-box scripts ([`deploy/README.md`](deploy/README.md)) |
@@ -134,6 +134,9 @@ What the team considers its strongest parts:
   WebP, account number and amount checked, one turn at a time per session (`tests/test_runtime_limits.py`).
 - The product and the graph replay run the same rule file (`e7/one_step.py`); the simulator runs the product's chat
   prompt from `core/`.
+- The account-graph numbers regenerate from the tree: the synthetic world is rebuilt in seconds, and two result
+  files (`results/U2/replay.jsonl`, `results/U3/replay.jsonl`) come out byte for byte; the commands are in
+  [`e7/README.md`](e7/README.md).
 - A table field is filled only with a quote copied from the customer's message (`core/dialog.py::quote_in`).
 - The GPU box opens no public port: it dials the app box through a restricted SSH tunnel (`deploy/tunnel/`).
 
