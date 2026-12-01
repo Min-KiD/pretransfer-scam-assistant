@@ -1,0 +1,45 @@
+# Result rows
+
+The rows behind the numbers the README quotes, and behind the main chat tables of `EXPERIMENTS.md`. Everything here
+is synthetic: simulated cases, simulated users, a synthetic account world. No real screenshot or real case text is
+included. Names inside the conversations belong to made-up characters of the test cases.
+
+## Chat sessions on test set v2
+
+One JSON line per session: `case` (file in `sim/cases_v2/`), `kich_ban` (true scenario), `nhom` (`lua_dao` scam or
+`binh_thuong` ordinary), `preds` (the guess after each turn; the last one is the conclusion), `turns`, `n_asked`.
+
+| File | Experiment | Chat model |
+|---|---|---|
+| `E17/q_unknown/sessions.jsonl` | E17 Q-unknown (the product's condition) | Run C epoch 2, name match not known |
+| `E17/q_known/sessions.jsonl` | E17 Q-known (control) | Run C epoch 2, name match as in the case |
+| `E17/f_unknown/sessions.jsonl` | E17 F-unknown | `gemini-3.5-flash-lite`, name match not known |
+| `E13/sessions.jsonl` | E13 Run B | Run B epoch 1 |
+| `E12/sessions.jsonl` | E12 | untrained Qwen3-4B |
+| `T6/sessions.jsonl` | T6 Part C baseline | `gemini-3.5-flash-lite` |
+
+Every chat number in those sections (right scenario on 475 and on the 430, scams called ordinary, "not enough
+evidence", ordinary flagged, questions per session, the split by account label) is printed by:
+
+```bash
+python results/score.py results/E17/q_unknown/sessions.jsonl   # or any file above
+```
+
+The E13 Run C test-set rows are not in the archive. E17 Q-known repeats that condition.
+
+## Account-graph replays
+
+Three JSON lines each, one per preset (`base`, `s2_high_heterophily`, `holdout_mixed`). A measure is written
+`[percent, count, total]` (M4, U2) or `[count, total, percent]` (U3) over day 71-90 sessions.
+
+| File | Section | Where the quoted numbers are |
+|---|---|---|
+| `M4/replay.jsonl` | M4 | `shipped_app_tau.no_m4` and `.m4`: scam and ordinary sessions warned without and with the graph at the product's threshold 0.1667; `graph_yellow_end` |
+| `U2/replay.jsonl` | U2 | `shipped_app_tau` (old rule), `two_customers_app_tau.m4` (two customers only), `two_customers_app_tau.m4_light` (light yellow, shipped) |
+| `U3/replay.jsonl` | U3a | `T_pick_days_56_70`, `T_grid_days_56_70`, `two_customers.table` (labels only, plus graph, plus money) |
+
+```bash
+python -c "import json; [print(r['preset'], r['shipped_app_tau']['m4']) for r in map(json.loads, open('results/M4/replay.jsonl'))]"
+```
+
+The world data these replays read (`e7-synth-v2`) and its generator are not in the archive.
