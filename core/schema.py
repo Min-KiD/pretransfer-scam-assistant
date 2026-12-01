@@ -64,6 +64,62 @@ ASKABLE = tuple(n for n, f in FIELDS.items() if not f.code_filled)
 GROUPS = ("lua_dao", "binh_thuong")
 STRING_TYPES = ("account", "phone", "link", "amount")
 
+# Plain Vietnamese for staff pages (the app's report detail): every value of every field, worded for staff reading
+# about a customer ("khách"). The stored table and the prompts keep the ids. sim/gia_tri_bang_loi.yaml is separate:
+# the simulated customer's own first-person wording, simulation input only.
+CO_KHONG_VI = {"co": "có", "khong": "không", "khac": "khác"}
+VALUE_LABELS: dict[str, dict[str, str]] = {
+    "nguoi_lien_lac": {"nguoi_la": "người lạ", "nguoi_quen": "người quen",
+                       "tu_tim_den": "khách tự tìm đến (cửa hàng, công ty, dịch vụ)", "khac": "khác"},
+    "kenh": {"cuoc_goi": "gọi điện thoại", "sms": "tin nhắn SMS", "zalo": "Zalo", "messenger": "Facebook Messenger",
+             "telegram": "Telegram", "truc_tiep": "gặp trực tiếp", "khac": "kênh khác"},
+    "tu_xung": {"shipper": "shipper, nhân viên giao hàng", "cong_an": "công an, viện kiểm sát hoặc tòa án",
+                "ngan_hang": "nhân viên ngân hàng, ví điện tử hoặc công ty tài chính",
+                "co_quan_nha_nuoc": "cán bộ cơ quan nhà nước (thuế, điện lực, VNeID...)",
+                "nguoi_than": "người thân, bạn bè hoặc cấp trên",
+                "nguoi_ban": "người bán hàng, chủ shop, chủ nhà hoặc thợ",
+                "nha_tuyen_dung": "bên tuyển dụng, tuyển cộng tác viên", "san_dau_tu": "sàn đầu tư, chuyên gia đầu tư",
+                "giao_vien_y_te": "giáo viên, bác sĩ hoặc nhân viên y tế",
+                "dich_vu_thu_hoi_tien": "luật sư hoặc dịch vụ nhận lấy lại tiền bị mất",
+                "nguoi_chuyen_nham": "người nói đã chuyển nhầm tiền cho khách",
+                "nguoi_quen_qua_mang": "người chỉ quen qua mạng, chưa gặp bao giờ",
+                "khach_dat_hang": "người đặt mua hàng của khách",
+                "to_chuc_dich_vu": "trường học, bệnh viện, điện nước, công ty du lịch hoặc trung tâm đào tạo",
+                "chinh_minh": "không có ai khác, tài khoản nhận là của chính khách", "khac": "khác"},
+    "ai_bat_dau": {"ho_truoc": "người kia liên lạc trước", "minh_truoc": "khách liên lạc trước", "khac": "khác"},
+    "ap_luc": {"hoi_thuc": "hối thúc, giục chuyển nhanh", "doa": "đe dọa", "hua_loi": "hứa hẹn lợi ích",
+               "giu_bi_mat": "bảo giữ bí mật", "khong_co": "không hối thúc, không dọa, không hứa hẹn gì",
+               "khac": "khác"},
+    "yeu_cau": {"chuyen_tien": "chuyển tiền", "cai_app": "cài một ứng dụng", "doc_otp": "đọc mã OTP",
+                "bam_link": "bấm vào đường link", "nap_them_de_rut": "nạp thêm tiền thì mới rút được tiền",
+                "lien_he_so_ho_dua": "liên hệ số điện thoại do họ đưa", "khac": "khác"},
+    "ly_do_tien": {"phi": "đóng một khoản phí hoặc lệ phí", "dat_coc": "đặt cọc",
+                   "tai_khoan_an_toan": "chuyển vào tài khoản an toàn, tài khoản tạm giữ để xác minh",
+                   "hoan_tien": "hoàn lại tiền người ta nói đã chuyển nhầm", "dau_tu": "đầu tư",
+                   "tra_hang": "trả tiền mua hàng hoặc dịch vụ", "muon_tien": "cho mượn tiền, gửi tiền giúp",
+                   "vien_phi": "viện phí", "nhiem_vu": "làm nhiệm vụ để nhận hoa hồng",
+                   "khac_phuc_loi": "sửa lỗi giao dịch, hủy đăng ký, mở khóa hoặc xác minh",
+                   "hoa_don": "đóng hóa đơn (học phí, điện nước, lệ phí) theo thông báo",
+                   "tra_no": "trả góp, trả nợ thẻ hoặc khoản vay đã nhận",
+                   "mung_gop_quy": "tiền mừng cưới, phúng viếng hoặc góp quỹ chung",
+                   "chuyen_noi_bo": "chuyển giữa các tài khoản của chính khách",
+                   "tien_vay_chuyen_di": "tiền vừa vay hoặc vừa được ứng, chuyển tiếp cho người khác",
+                   "khac": "lý do khác"},
+    "loai_tai_khoan": {"ca_nhan": "cá nhân", "to_chuc": "tổ chức", "khac": "khác"},
+    "ten_khop_tu_xung": CO_KHONG_VI,
+    "da_gap_truc_tiep": CO_KHONG_VI,
+    "duoc_dan_cach_tra_loi": CO_KHONG_VI,
+    "da_chuyen_truoc_do": CO_KHONG_VI,
+    "mau_thuan_loi_ke_va_anh": CO_KHONG_VI,
+    "nhan_tai_khoan": {"quen": "quen", "moi": "mới", "dang_bi_bao_cao": "đang bị báo cáo",
+                       "da_xac_nhan": "đã xác nhận lừa đảo", "khac": "khác"},
+}
+assert all(set(VALUE_LABELS[n]) == set(f.values) for n, f in FIELDS.items())
+# Where a value came from (`bang_chung[].nguon`, written by core.session) and the strings read from images.
+SOURCE_LABELS = {"tin_mo_dau": "khách kể ở tin đầu", "tra_loi": "khách trả lời câu hỏi", "anh": "đọc từ ảnh",
+                 "tra_cuu": "tra cứu tài khoản", "so_sanh_anh": "so ảnh với lời kể"}
+STRING_LABELS = {"account": "số tài khoản", "phone": "số điện thoại", "link": "đường link", "amount": "số tiền"}
+
 
 def empty_table() -> dict:
     t = {n: ([] if f.multi else None) for n, f in FIELDS.items()}
@@ -93,3 +149,43 @@ def set_value(table: dict, name: str, value, source: str = "", quote: str = "") 
 def scored_fields(table: dict) -> list[str]:
     """Fields that take part in scoring: filled and not in khong_chac."""
     return [n for n in FIELDS if is_filled(table, n) and n not in table.get("khong_chac", [])]
+
+
+def field_name(name: str) -> str:
+    """A field's short Vietnamese name: its label without the id glossary in brackets, capitalised."""
+    f = FIELDS.get(name)
+    if not f:  # a field no longer in the catalogue (an old saved table)
+        return name
+    s = f.label.split(" (")[0]
+    return s[:1].upper() + s[1:]
+
+
+def value_label(name: str, value):
+    """A value in plain Vietnamese (a list for a multi-select value); an id no longer in the catalogue stays as is."""
+    words = VALUE_LABELS.get(name, {})
+    return [words.get(v, v) for v in value] if isinstance(value, list) else words.get(value, value)
+
+
+def labelled(table: dict) -> dict:
+    """The story table with Vietnamese labels next to the ids, for staff pages: the filled fields in catalogue order
+    (dong) with where each value came from, the evidence (bang_chung), the fields whose sources disagree
+    (khong_chac) and the strings read from images (chuoi_trich)."""
+    def src(n):
+        return list(dict.fromkeys(e["nguon"] for e in table.get("bang_chung", []) if e["truong"] == n))
+
+    def unsure(k):
+        kind = k.removeprefix("chuoi:")
+        return f"{STRING_LABELS.get(kind, kind)} trong ảnh" if k.startswith("chuoi:") else field_name(k)
+
+    return {
+        "dong": [{"truong": n, "ten_truong": field_name(n), "gia_tri": table[n],
+                  "nhan_gia_tri": value_label(n, table[n]), "nguon": src(n),
+                  "nhan_nguon": [SOURCE_LABELS.get(s, s) for s in src(n)]}
+                 for n in FIELDS if is_filled(table, n)],
+        "bang_chung": [{**e, "ten_truong": field_name(e["truong"]),
+                        "nhan_gia_tri": value_label(e["truong"], e["gia_tri"]),
+                        "nhan_nguon": SOURCE_LABELS.get(e["nguon"], e["nguon"])} for e in table.get("bang_chung", [])],
+        "khong_chac": [{"truong": k, "ten_truong": unsure(k)} for k in table.get("khong_chac", [])],
+        "chuoi_trich": [{"loai": k, "ten": STRING_LABELS.get(k, k), "gia_tri": v}
+                        for k, v in (table.get("chuoi_trich") or {}).items() if v],
+    }
