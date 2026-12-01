@@ -22,7 +22,10 @@ from .db import DB
 WORLD_FILE = Path(__file__).with_name("demo_world.json")
 DAY = 86400.0
 RED_BY = "nhan_vien"
+# The profile with nothing to say: the app knows nothing about the account; or it knows its holder and bank (shown on
+# the page right above) but has no opening date or transfer for it (the hand-made demo accounts).
 UNKNOWN = "Chưa có thông tin về tài khoản này."
+NO_HISTORY = "Chưa có lịch sử giao dịch của tài khoản này."
 # Where a demo transfer came from (transfers.nguon): a skip of the check; a transfer to a receiver already familiar;
 # "Vẫn chuyển" after the customer's own check (session in transfers.phien) that concluded giong_binh_thuong, or
 # giong_chieu_lua / chua_du_can_cu; anything else (no check found, e.g. after a staff reset deleted the reports).
@@ -101,7 +104,7 @@ def profile(db: DB, so_tk: str, khach: str | None = None, now: float | None = No
     out = {"mo_ngay_truoc": days, "nhan_30_ngay": f["nhan"], "nguoi_gui_30_ngay": f["nguoi_gui"],
            "ban_da_chuyen": f["da_chuyen"] if khach else None}
     if days is None and not f["co_giao_dich"]:
-        return {**out, "cau": [UNKNOWN]}
+        return {**out, "cau": [NO_HISTORY if acc and (acc.get("chu_tk") or acc.get("ngan_hang")) else UNKNOWN]}
     cau = []
     if days is not None:
         cau.append("Tài khoản mở hôm nay." if days == 0 else f"Tài khoản mở {days} ngày trước.")

@@ -126,12 +126,17 @@ def test_profile_counts_the_last_30_days_and_this_customers_payments(small):
     assert check(u3, YOUNG)["ho_so"]["cau"] == ["Tài khoản mở 2 ngày trước.", "30 ngày qua chưa nhận tiền lần nào."]
 
 
-def test_unknown_account_says_so(small):
+def test_profile_without_history_says_unknown_only_when_the_app_knows_nothing(small):
     from app import world as W
-    app, _ = small
+    app, db = small
     u1 = login(app, "user1")
     assert check(u1, "999000111222")["ho_so"]["cau"] == [W.UNKNOWN]
-    assert check(u1, NEW)["ho_so"]["cau"] == [W.UNKNOWN]  # hand-made: no opening date, no transfer
+    db.set_label("999000111333", "dang_bi_bao_cao", "do_thi_tu_dong")  # a label only: no holder, no bank
+    assert check(u1, "999000111333")["ho_so"]["cau"] == [W.UNKNOWN]
+    # hand-made: holder and bank shown above the profile, but no opening date and no transfer
+    for so_tk in (NEW, YELLOW, RED):
+        c = check(u1, so_tk)
+        assert c["chu_tk"] and c["ho_so"]["cau"] == [W.NO_HISTORY]
     assert done(u1, NEW) == "khac"  # no check behind it
     assert check(u1, NEW)["ho_so"]["cau"] == ["30 ngày qua nhận tiền 1 lần từ 1 người.",
                                               "Bạn đã chuyển cho tài khoản này 1 lần."]

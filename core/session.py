@@ -46,6 +46,11 @@ TEMPLATE = {"giong_chieu_lua": "Tình huống của bạn giống chiêu lừa �
 # A receiver staff confirmed as a scam account never ends "giống giao dịch bình thường" (the floor); the conclusion
 # opens with this sentence.
 FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là tài khoản lừa đảo."
+# The same floor when the account-graph warning (M4, decided by the caller: graph_floor) holds for the session: an
+# ordinary guess ends chua_du_can_cu and the conclusion opens with this sentence (no number, account or score).
+GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này dùng chung số điện thoại "
+                    "hoặc đường link với một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy kiểm tra thêm trước khi "
+                    "chuyển.")
 # Early stop (U2): the first press of "Dừng, tôi muốn chuyển" asks for one more answer (no model call, not in the
 # history the chat model reads); a second press, or one after that answer, concludes from the chat model's latest
 # guess. An ordinary guess is not trusted that early: it ends chua_du_can_cu. The conclusion opens with STOP_TEXT.
@@ -159,8 +164,8 @@ def _say(state, turn: dict) -> dict:
     return {"role": "assistant", **turn}
 
 
-def _next(state: dict, scen: dict[str, Scenario]) -> dict:
-    """The confirmation question if one is due, else one chat turn: ask, or conclude."""
+def _next(state: dict, scen: dict[str, Scenario], graph_floor=None) -> dict:
+    """The confirmation question if one is due, else one chat turn: ask, or conclude (graph_floor: see _conclude)."""
     if state["confirm"] and not state["confirm_used"]:
         state["confirm_used"], state["pending"] = True, CONFIRM
         return _say(state, {"kind": "xac_nhan", "text": state["confirm"]})
@@ -179,7 +184,7 @@ def _next(state: dict, scen: dict[str, Scenario]) -> dict:
         state["asked"].append(q)
         state["pending"] = None
         return _say(state, {"kind": "cau_hoi", "text": q, "du_doan": du_doan})
-    return _conclude(state, scen, du_doan)
+    return _conclude(state, scen, du_doan, graph_floor=graph_floor)
 
 
 # ---------------------------------------------------------------- the end: table, conclusion
@@ -290,7 +295,7 @@ def early_verdict(guesses: list[str], scen: dict[str, Scenario]) -> str:
     return "giong_chieu_lua" if g in scen and scen[g].nhom == "lua_dao" else chat.CHUA_DU
 
 
-def stop(state: dict, scen: dict[str, Scenario]) -> dict:
+def stop(state: dict, scen: dict[str, Scenario], graph_floor=None) -> dict:
     """The customer pressed "Dừng, tôi muốn chuyển": the first time, ask for one more answer; after that, conclude
     now from the latest guess (no chat call)."""
     if state["done"]:
@@ -299,14 +304,17 @@ def stop(state: dict, scen: dict[str, Scenario]) -> dict:
         state["stop_asked"] = True
         return {"role": "assistant", "kind": "xin_them", "text": STOP_ASK}
     guesses = state["guesses"]
-    return _conclude(state, scen, guesses[-1] if guesses else chat.CHUA_DU, early=True)
+    return _conclude(state, scen, guesses[-1] if guesses else chat.CHUA_DU, early=True, graph_floor=graph_floor)
 
 
-def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool = False) -> dict:
+def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool = False, graph_floor=None) -> dict:
     """The verdict is the last guess, fixed before any model call here; the table fill and the wording only add to
-    it (a failure there is logged and replaced, see the module docstring). Floor: an ordinary guess for a receiver
-    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT. early: the customer
-    stopped the questions (stop), so the verdict is early_verdict and the text opens with STOP_TEXT."""
+    it (a failure there is logged and replaced, see the module docstring). Floors: an ordinary guess for a receiver
+    staff confirmed as a scam account ends chua_du_can_cu, and the text opens with FLOOR_TEXT; so does an ordinary
+    guess while graph_floor(state) is true (the caller's account-graph warning for this session, asked only then),
+    with GRAPH_FLOOR_TEXT and san_do_thi in the conclusion. The conclusion keeps the chat model's guess (du_doan).
+    early: the customer stopped the questions (stop), so the verdict is early_verdict and the text opens with
+    STOP_TEXT."""
     if early:
         muc = early_verdict([du_doan], scen)
     elif du_doan == chat.CHUA_DU:
@@ -315,6 +323,9 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
         muc = "giong_chieu_lua" if scen[du_doan].nhom == "lua_dao" else "giong_binh_thuong"
     if muc == "giong_binh_thuong" and state["table"]["nhan_tai_khoan"] == "da_xac_nhan":
         muc, state["floor"] = chat.CHUA_DU, True
+    graph = muc == "giong_binh_thuong" and graph_floor is not None and bool(graph_floor(state))
+    if graph:
+        muc = chat.CHUA_DU
     fill_table(state)
     t = state["table"]
     base = conclude(t, scen)  # from the table: the distribution and the runner-up for the evidence
@@ -335,13 +346,15 @@ def _conclude(state: dict, scen: dict[str, Scenario], du_doan: str, early: bool 
         text = template_conclusion(c, ten)
     if state["floor"]:
         text = f"{FLOOR_TEXT} {text}"
+    if graph:
+        text = f"{GRAPH_FLOOR_TEXT} {text}"
     if early:
         text = f"{STOP_TEXT} {text}"
     state["done"], state["pending"] = True, None
     # model calls that failed (the OCR cross-check is optional: without it the reading stands as the model read it)
     failed = list(dict.fromkeys(x["kind"] for x in state["calls"] if not x["ok"] and x["kind"] != "ocr"))
     state["conclusion"] = {**asdict(c), "ten": ten, "nhom": scen[top].nhom, "loi": text, "loi_mo_hinh": failed,
-                           "dung_som": early}
+                           "dung_som": early, "du_doan": du_doan, "san_do_thi": graph}
     return _say(state, {"kind": "ket_luan", "text": text, "conclusion": state["conclusion"]})
 
 
@@ -401,7 +414,7 @@ def add_image(state: dict, image: bytes) -> dict:
             "mau_thuan": list(state["image_conflicts"])}
 
 
-def start(state: dict, scen: dict[str, Scenario], opening: str | None = None) -> dict:
+def start(state: dict, scen: dict[str, Scenario], opening: str | None = None, graph_floor=None) -> dict:
     """With an opening message: it is not a question; the first chat turn follows. Without one: the fixed opening
     question, no model call; it is not in the history and does not count, so the user's reply is the opening message
     and the first chat prompt is the one the experiments sent."""
@@ -409,12 +422,12 @@ def start(state: dict, scen: dict[str, Scenario], opening: str | None = None) ->
     if not (opening and opening.strip()):
         return {"role": "assistant", "kind": "mo_dau", "text": chat.OPENING_QUESTION, "seconds": 0.0}
     state["history"].append({"role": "user", "text": opening})
-    turn = _next(state, scen)
+    turn = _next(state, scen, graph_floor)
     turn["seconds"] = round(time.perf_counter() - t0, 3)
     return turn
 
 
-def answer(state: dict, scen: dict[str, Scenario], text: str, image: bytes | None = None) -> dict:
+def answer(state: dict, scen: dict[str, Scenario], text: str, image: bytes | None = None, graph_floor=None) -> dict:
     """One user message (text and/or image), then ask or conclude. The answer to the confirmation question resolves
     the uncertain account and costs no question. A screenshot no model could read: with text, the turn goes on as
     text only and the reply starts with IMAGE_UNREAD_THEN; without text, the reply is IMAGE_UNREAD and nothing else
@@ -435,7 +448,7 @@ def answer(state: dict, scen: dict[str, Scenario], text: str, image: bytes | Non
     if state["pending"] == CONFIRM:
         state["table"]["khong_chac"] = [k for k in state["table"]["khong_chac"] if k != "chuoi:account"]
         state["confirm"], state["pending"] = None, None
-    turn = _next(state, scen)
+    turn = _next(state, scen, graph_floor)
     if unread:  # the history keeps the model's text alone, as the chat model would see it
         turn["text"] = f"{IMAGE_UNREAD_THEN} {turn['text']}"
     turn["seconds"] = round(time.perf_counter() - t0, 3)
