@@ -207,7 +207,9 @@ every session and message.
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and
 `backups/app-YYYY-MM-DD.sqlite` (one copy a day from `BACKUP_HOUR`, the newest 8 kept). It survives
-`docker compose down`, `up` and rebuilds; only `docker compose down -v` deletes it. Copy a backup out:
+`docker compose down`, `up` and rebuilds; only `docker compose down -v` deletes it. `down -v` also deletes the
+tunnel's host key (`tunnel_hostkey` volume): the next start makes a new one, and a GPU box that pinned the old one in
+`TUNNEL_HOSTKEY` cannot connect until that setting is changed. Copy a backup out:
 `docker compose cp app:/data/backups/app-2026-12-01.sqlite .`
 
 ## Settings
