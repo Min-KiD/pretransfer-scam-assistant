@@ -2,9 +2,12 @@
 
 An LLM plays the customer from a case file (true scenario, story table, persona, opening message); the assistant
 under test chats with it; code scores the final guess. Every chat number in `EXPERIMENTS.md` comes from here. The
-simulator imports the product's chat prompt, account line and scenario loader from `core/`. The prompts the product
-sends are the same bytes as the prompts the E17 runs measured: `tests/test_name_match.py` checks the digest of all
-1,900 test-set prompts against the one taken on the tree those runs used.
+simulator imports the product's chat prompt, account line and scenario loader from `core/`. Two links tie what was
+measured to what ships. (a) The simulator on this tree builds the same bytes as on the tree the E17 runs used
+(`tests/test_name_match.py`, 1,900 prompts). (b) The product builds its chat prompt from the same template
+(`tests/test_chat.py` pins the template and one rendered prompt) and differs in two declared ways: a screenshot adds
+a block the E17 runs did not have (E10 measured that flow), and a `<` in customer text is sent as `＜` (S1; no
+measured conversation contains one).
 
 ## Case sets
 

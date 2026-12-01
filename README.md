@@ -122,11 +122,16 @@ What the team considers its strongest parts:
 - The verdict is fixed by code, not by the model's wording; the floors are tested without a model
   (`core/session.py::_conclude`, `tests/test_graph_floor.py`).
 - Every model call has a fallback and a session always ends: unit tests cover a local model that is down, hangs or
-  is skipped, and every model down
-  (`tests/test_fallback.py`); the rehearsal injected a missing GPU box, a killed vLLM, a killed OCR service, a cut
-  tunnel and a frozen box ([D2](EXPERIMENTS.md#d2-deployment-rehearsal)).
+  is skipped, and every model down (`tests/test_fallback.py`); the rehearsal injected a missing GPU box, a killed
+  vLLM, a killed OCR service, a cut tunnel and a frozen box ([D2](EXPERIMENTS.md#d2-deployment-rehearsal)).
 - Every route except the health check is tested to need a login, every staff route to refuse a customer, and a
-  forged cookie to fail (`tests/test_api.py`).
+  forged cookie to fail (`tests/test_api.py`). Without a login the health check reports only whether the local
+  model and the OCR service answer.
+- The bytes sent to the models are pinned: every request body of six fixed sessions on two model chains is checked
+  by sha256 (`tests/test_prompt_bytes.py`). 10 of the 12 equal the tree before the last runtime fixes; the 2 with a
+  `<` in the customer's text differ on purpose ([S1](EXPERIMENTS.md#s1-runtime-fixes-after-a-pre-submission-read)).
+- Input is bounded before any model call: text up to 2,000 characters, uploads up to 8 MB and only PNG, JPEG or
+  WebP, account number and amount checked, one turn at a time per session (`tests/test_runtime_limits.py`).
 - The product and the graph replay run the same rule file (`e7/one_step.py`); the simulator runs the product's chat
   prompt from `core/`.
 - A table field is filled only with a quote copied from the customer's message (`core/dialog.py::quote_in`).
@@ -187,6 +192,9 @@ data that is not in the repository; each section of `EXPERIMENTS.md` gives its c
 - A customer coached by the scammer was never simulated (E8).
 - Most configurations were run once.
 - Resistance to instructions hidden in a message or a screenshot was not measured.
+- Reports are trusted per login: two logins can turn an honest account yellow by typing a confirmed account's phone
+  number into checks about it, and one login can lower a scam-linked account's graph score by saving reports that
+  carry widely shared numbers. A yellow never becomes red without staff (M4).
 
 ## Glossary
 

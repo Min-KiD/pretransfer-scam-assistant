@@ -32,7 +32,7 @@ The licence text and both copyright lines are in `web/fonts/OFL.txt`.
 | vLLM | 0.34.0 | Apache-2.0 | PyPI |
 | PaddleOCR | 3.7.0 | Apache-2.0 | PyPI |
 | PaddleX | 3.7.2 | Apache-2.0 | PyPI |
-| PaddlePaddle | 3.3.1 | Apache-2.0 | PyPI |
+| PaddlePaddle | 3.3.1 | Apache-2.0 | PyPI; E1 only (CPU OCR). The deployed OCR service runs PaddleOCR's transformers engine on torch 2.11.0 (`requirements-ocr.txt`) and has no PaddlePaddle |
 | Caddy | image `caddy:2.10` | Apache-2.0 | GitHub `caddyserver/caddy` |
 
 ## Python packages of the app (`requirements.lock`)

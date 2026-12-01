@@ -84,10 +84,12 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 
 ## Why Vietnamese identifiers and experiment-named packages were kept
 
-- The measured prompts and the shipped prompts are the same bytes. The chat runs up to E17 were made while the prompt
-  lived in `sim/run.py`; it moved to `core/chat.py` on 29 Nov unchanged, and `tests/test_name_match.py` checks the
-  digest of all 1,900 prompts of test set v2 against the one taken on the tree the E17 runs used. The simulator
-  imports the product's chat prompt, account line and scenario loader from `core/`; the graph rule the app runs is
+- The measured prompts and the shipped prompts are tied by two links. (a) The simulator on this tree builds the same
+  bytes as on the tree the E17 runs used (`tests/test_name_match.py`, 1,900 prompts); the chat runs up to E17 were
+  made while the prompt lived in `sim/run.py`, and it moved to `core/chat.py` on 29 Nov unchanged. (b) The product
+  builds its chat prompt from the same template (`tests/test_chat.py` pins the template and one rendered prompt) and
+  differs in two declared ways: a screenshot adds a block the E17 runs did not have (E10 measured that flow), and a
+  `<` in customer text is sent as `＜` (S1; no measured conversation contains one). The graph rule the app runs is
   `e7/one_step.py`, the one the replay measured; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14
   measured.
 - Renaming packages or fields after the measurements would break that link and every stored row (`results/` uses

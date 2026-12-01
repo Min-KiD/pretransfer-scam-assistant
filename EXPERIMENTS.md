@@ -47,6 +47,7 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 | D1 | Rented GPU speed test | Done | none | not in archive | not in archive |
 | D2 | Deployment rehearsal | Done | `deploy/` | not in archive | not in archive |
 | R1 | Release build: fallback timing | Done | `core/session.py`, `core/settings.py` | not in archive | not in archive |
+| S1 | Runtime fixes after a pre-submission read | Done; in the product | `core/chat.py`, `app/main.py`, `deploy/gpu/start.sh` | `pytest tests/test_prompt_bytes.py tests/test_runtime_limits.py` | not in archive |
 
 ## How to read the numbers
 
@@ -874,7 +875,14 @@ Run / report: `python -m e7.onestep_replay <data dir of one preset> [<more dirs>
 [`results/M4/`](results/M4/).
 
 What this does not show: real-world recall; behaviour of real rings or real public hubs. Staff mistakes are assumed
-rates (3% of ordinary reviews end red, 8% of scam reviews end cleared), not measured.
+rates (3% of ordinary reviews end red, 8% of scam reviews end cleared), not measured. Reports are trusted per login,
+and two abuses are possible (both stated in the `e7/service.py` docstring and pinned by tests; no rule was changed):
+two logins can turn an honest account yellow by typing a confirmed account's phone number into checks about it
+(`tests/test_m4.py::test_persistent_yellow_needs_saved_reports_of_two_customers`), and a yellow never becomes red
+without staff; one login can lower a scam-linked account's graph score below the threshold by saving reports that
+carry widely shared numbers, so the account gets no new graph yellow and later sessions no graph warning
+(`tests/test_one_step.py::test_dilution_by_saved_reports_of_one_login`). In a wallet a reporter would be a verified
+user; here it is a login.
 
 ## U1: login, skip and restore
 
@@ -1008,7 +1016,9 @@ rehearsed end to end with the fine-tuned model and the OCR service on one GPU (R
 - **Eight problems were found and fixed by rehearsing**, the worst a keep-alive race that sent 9 of 35 local calls
   to the fallback (0 of 35 after the fix).
 - **Rerun on the release build:** 11 sessions, 0 HTTP errors, 0 fallbacks; one OCR call timed out on the first
-  screenshot after start.
+  screenshot after start. Since then the GPU start script sends one chat call and one OCR call before it reports
+  ready; in the S1 smoke the first screenshot's cross-check answered in 2.63 s. The warm-up image is the same file
+  try-out 1 sends, so this does not show a cold OCR service on a different image.
 
 Run / report: `deploy/README.md` holds the runbook. The rehearsal scripts are not in the archive.
 
@@ -1023,6 +1033,46 @@ local timeout was set to 8 s (9.0 s after, measured with a fake fallback only).
 Run / report: not in the archive.
 
 What this does not show: timings with the real fallback after the timeout change.
+
+## S1: runtime fixes after a pre-submission read
+
+On 1 Dec, fresh reviewer sessions read the release tree as a first-time reader would; the runtime findings were
+fixed on the same day.
+
+- **What a customer or a model can now meet:** the opening and each message are limited to 2,000 characters (413
+  before any model call; the longest customer text in the test sets is 360 characters); uploads to 8 MB and to PNG,
+  JPEG or WebP by file signature; account number and amount are checked on every route that takes them; one turn at
+  a time per session (a per-session lock); the staff restore button copies the database first and never reuses a
+  report id; the app refuses to start with a broken scenario file; the anonymous health check no longer lists the
+  model chains; the app image holds only the four `e7` modules the app runs.
+- **The bytes sent to models:** `tests/test_prompt_bytes.py` runs six fixed sessions (opening, answers, screenshot
+  reading, history, table fill, conclusion, Jev) on two model chains (deployed: local chat, Gemini reader and writer;
+  fallback: Gemini chat, Anthropic reader and writer) and pins each by one sha256 over every request body, against
+  values produced on the tree before the change. 10 of the 12 are identical. The 2 that differ contain a `<` in the
+  customer's text: since S1 a `<` in the history or in the screenshot JSON is sent to the chat model as `＜`, so
+  customer text cannot close a tag of the prompt. No measured conversation contains a `<` (0 of the 775 openings in
+  `sim/cases` and `sim/cases_v2`, 0 of the 5,696 turn records in the seven session files in `results/`), so every
+  measured prompt is still sent unchanged.
+- **Container smoke with the real GPU box:** login cookie `Secure`, customer 403 on staff pages. Try-out 1 ended
+  `giong_chieu_lua` (question 3.55 s, screenshot and conclusion 5.72 s, OCR cross-check ran); try-out 5 had the graph
+  warning from the first turn and ended `giong_chieu_lua` (screenshot turn 3.87 s, OCR ran); every chat call on the
+  local model. Refusals: 2,001 characters 413, 1,996 characters 200, text sent as an image 415, over 8 MB 413,
+  account "abc" 400, amount -5 400. A restore during an open session returned in 0.11 s and the session went on and
+  saved its report under a new id. A broken scenario file stopped the container (exit code 3). GPU start to running
+  about 63 s, warm-up calls 1 s each, GPU memory 11.1 GB; app memory 151 MiB after the smoke. Spend 0.0105 USD.
+- **Left as is:** pytest stays in the image (removing it changes the locked requirements); functions only the
+  simulator uses stay in `core/` with a comment; after a restore, a session concluded before it shows "báo cáo
+  #null" (fixing it needs new customer wording); the customer-facing wording of the new refusals waits for the
+  wording pass.
+
+Run / report: `python -m pytest tests/test_prompt_bytes.py tests/test_runtime_limits.py`; the smoke scripts are not
+in the archive.
+
+What this does not show: the smoke ran on the tree before the last two review fixes (the account check on the staff
+label route and a price-table row; both covered by the suite run after them), and its warm-up image is the same file
+try-out 1 sends. Resistance to instructions hidden in a message or a screenshot is still not measured. The
+table-fill prompts still receive the customer's text as typed; a fill is kept only when its quote is literally in
+the customer's message (`core/dialog.py::quote_in`).
 
 ## Limits that apply to the whole record
 
