@@ -1,5 +1,5 @@
 """Teacher runner: the loop of `sim/run.py::run_tu_do` with the assistant call replaced by the eval kernel's
-`completion()` (this tab's subscription model, no Claude API).
+`completion()` (the kernel's own subscription model, not the Claude API).
 
 Drive it from the eval kernel (Python):
 
@@ -11,18 +11,17 @@ Everything that touches the repo (prompt text, `victim_reply`, scenarios) runs i
 needs the standard library plus the kernel's `completion`. A session already in the output file is skipped.
 """
 import json
-import random
+import os
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-REPO = Path("/home/minhnv/Documents/CV/momo-techcontest/pretransfer-scam-assistant")
+# The repo root. `%load` runs this file without `__file__`, so start the kernel in the repo root or set REPO_ROOT.
+REPO = Path(os.environ.get("REPO_ROOT") or (Path(__file__).resolve().parents[1] if "__file__" in globals()
+                                            else Path.cwd())).resolve()
 PY = str(REPO / ".venv/bin/python")
-# Account label draw of T4 (`sim.cases.ACCOUNT_LABEL`), repeated here only for the E6 rows that have no `tai_khoan`.
-ACCOUNT_LABEL = {"binh_thuong": {"moi": 0.9, "dang_bi_bao_cao": 0.1},
-                 "lua_dao": {"moi": 0.6, "dang_bi_bao_cao": 0.25, "da_xac_nhan": 0.15}}
 # Part 6: the tier to call (None = default tier) and the suffix the resolved model id must end with (None = no check,
 # Parts 2-5). A call that resolves to another id is retried and counted in WRONG_MODEL, never kept.
 TEACHER_TIER = None
@@ -68,20 +67,6 @@ class Helper:
         if self.proc:
             self.proc.stdin.close()
             self.proc.wait(timeout=10)
-
-
-def with_account(row):
-    """Build `tai_khoan` from `bang_that`. cases_v2 rows already carry `nhan_tai_khoan`; older E6 rows get a label
-    drawn with the T4 rule, seeded by the story id."""
-    t = row["bang_that"]
-    labels = ACCOUNT_LABEL[row["nhom"]]
-    label = t.get("nhan_tai_khoan") or random.Random(f"T5-account:{row['id']}").choices(
-        list(labels), weights=list(labels.values()))[0]
-    case = dict(row)
-    case["bang_that"] = dict(t, nhan_tai_khoan=label)
-    case["tai_khoan"] = {"nhan_tai_khoan": label, "loai_tai_khoan": t["loai_tai_khoan"],
-                         "ten_khop_tu_xung": t["ten_khop_tu_xung"]}
-    return case
 
 
 def ask_teacher(prompt, schema, ids, retries=5):
@@ -241,20 +226,11 @@ def recover_note(s, scen):
                                conf_ten=scen[conf]["ten"])
 
 
-def session_rows(s):
-    """Training rows of one session: one per assistant turn, answer JSON compact (du_doan, cau_hoi)."""
-    return [{"messages": [{"role": "user", "content": t["prompt"]},
-                          {"role": "assistant", "content": json.dumps(
-                              {"du_doan": t["response"]["du_doan"], "cau_hoi": t["response"]["cau_hoi"]},
-                              ensure_ascii=False, separators=(",", ":"))}],
-             "story_id": s["story_id"], "scenario": s["scenario"], "turn": t["turn"]} for t in s["turns"]]
-
-
 def write_training_files(sessions_path, out_dir):
     """`sessions.jsonl` (everything, with `kept` and `drop_reason`), `train.jsonl`, `val.jsonl`: one row per
     assistant turn of every kept session, answer JSON compact with keys in the order du_doan, cau_hoi.
     Ordinary sessions dropped because the final answer is `chua_du_can_cu` go to `train_chua_du.jsonl` /
-    `val_chua_du.jsonl` in the same row format (the planner decides later whether the student sees them)."""
+    `val_chua_du.jsonl` in the same row format (the team decides later whether the student sees them)."""
     out_dir = Path(out_dir)
     sessions = [json.loads(l) for l in open(sessions_path)]
     names = ("train", "val", "train_chua_du", "val_chua_du")

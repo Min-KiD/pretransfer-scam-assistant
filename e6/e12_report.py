@@ -2,10 +2,12 @@
 
   python3 -m e6.e12_report
 
-Inputs: experiments/E12/sessions.jsonl and meta.json (server run, `bash scripts/e12_run.sh`, pulled back),
+Inputs: experiments/E12/sessions.jsonl and meta.json (GPU server run, pulled back; the driver scripts/e12_run.sh is
+not in this archive: it served the model with vLLM and ran
+`python -m sim.e5 --models local:qwen3-4b-instruct-2507 --cases sim/cases_v2 --order-seed <seed>`),
 experiments/T6/sessions.jsonl (the flash-lite rows of T6 part C, same cases, same order seed), sim/cases_v2/.
 Rows pair case by case. Paired comparisons: 2x2 table, exact McNemar, difference with a paired bootstrap 95%.
-The account rule is the planner's (chosen on this test set): an ordinary conclusion becomes "caution" when the account
+The account rule was chosen by the team on this test set: an ordinary conclusion becomes "caution" when the account
 label is not `moi`, or when the name does not match and the conclusion is not `bt_tra_shipper_khi_nhan_hang`.
 The section helpers are shared with e6/e13_report.py.
 """
@@ -65,7 +67,8 @@ def main_tables(L, runs, names, scen, by_id):
     ids = set.intersection(*({r["case"] for r in rs} for rs in runs.values()))
     not_a2 = {i for i in ids if not by_id[i].get("a2")}
     L += ["## Main rows\n",
-          "Columns in Minh's order: scam called ordinary, ordinary flagged as scam, correct scenario, then the rest. "
+          "Columns in the team's order: scam called ordinary, ordinary flagged as scam, correct scenario, then the "
+          "rest. "
           "\"Malformed turns\" = replies that did not parse and were asked again; \"answer outside the catalogue\" = "
           "turns whose answer was not a scenario id.\n", *HEAD]
     for m, rs in runs.items():
@@ -120,7 +123,7 @@ def account_rule(ans, c, nhom):
 
 def account_rule_table(L, runs, names, by_id, nhom):
     L += ["## Reference: the account rule applied after the model\n",
-          "**Rule chosen by the planner on this test set** (not declared in advance, so it is a reference only): an "
+          "**Rule chosen by the team on this test set** (not declared in advance, so it is a reference only): an "
           "ordinary conclusion becomes \"caution\" when the account label is not `moi`, or when the name does not "
           f"match and the conclusion is not `{SHIPPER}`.\n",
           "| Model | Scam still called ordinary | Ordinary moved to caution | Ordinary flagged as scam | Scam moved to "
@@ -189,13 +192,15 @@ def main():
     names = {QWEN: "`qwen3-4b-instruct-2507` (untrained)", FLASH: "`gemini-3.5-flash-lite` (T6 part C)"}
 
     L = ["# E12 - Untrained Qwen3-4B-Instruct-2507 as the chat model, on test set v2\n",
-         "Brief: `docs/tasks/E12-chat-qwen3-4b-untrained.md`. Report: `python3 -m e6.e12_report`. Rates as k/n "
+         "Brief: `docs/tasks/E12-chat-qwen3-4b-untrained.md` (not in this archive). "
+         "Report: `python3 -m e6.e12_report`. Rates as k/n "
          "[Wilson 95%]; one run.\n",
          "## Spend\n",
          f"Gemini (`{FLASH}`, simulated user only): **{f['victim_usd']:.4f} USD** for {len(qw)} sessions (cap {CAP}). "
-         "The chat model runs on the company server's RTX 4060 Ti 16 GB: no API cost.\n",
+         "The chat model runs on the GPU server's RTX 4060 Ti 16 GB (lent by a member's employer): no API cost.\n",
          "## Run\n",
          f"`{meta.get('repo', 'Qwen/Qwen3-4B-Instruct-2507')}`, revision `{meta.get('revision', '?')}`, licence "
+         # fallback typed from the Hugging Face model card on 2026-11-26, used when meta.json has no licence
          f"{meta.get('licence') or 'apache-2.0 (Hugging Face model card, read 2026-11-26)'}, "
          f"{meta.get('quant', 'bf16')}, served by vLLM ({meta.get('versions', '?')}): "
          f"context {meta.get('max_model_len', '?')} tokens, `gpu_memory_utilization` "

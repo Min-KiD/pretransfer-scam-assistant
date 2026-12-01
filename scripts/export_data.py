@@ -8,9 +8,11 @@
 
 The working copy `data/` (ignored by git) stays on our machines and also holds experiment outputs: per-image model
 outputs, cost and call logs. Those are NOT exported (see EXCLUDE), and neither is data/app (each machine's SQLite).
+The real screenshots (data/E1b/real/images) are not exported either: only their labels, each with its source URL.
+The script refuses an --out folder that is not empty unless it holds an earlier export (its README.md).
 
   python3 scripts/export_data.py [--out DIR]      needs Pillow and rsync; rerun any time, only changes are copied
-Teammates: download `data/` from Drive and put it at the repo root.
+The team: download `data/` from Drive and put it at the repo root.
 """
 import argparse
 import json
@@ -37,7 +39,8 @@ SETS = [
     ("gen_ref", "E1b/gen_ref", "Screenshots made by an image model from a real screenshot as reference (`ref` in "
      "manifest.jsonl), with new made-up strings. `intended` = the strings we asked for.", None, 12, 6),
     ("web_real", "E1b/real", "Real scam chats/SMS published by police and news sites; each gt has the source URL. "
-     "Evaluation only: never train on them, never republish.", None, 18, 6),
+     "Evaluation only: never train on them, never republish. The images are not exported: labels and source URLs "
+     "only.", None, 18, 6),
     ("E4_train", "E4/train", "Training screenshots for the image-to-JSON model: 7 app templates, 13 scenarios, "
      "random damage (crop, JPEG, photo, long, stitched) and publisher marks. `gt` = labels with boxes, `target` = "
      "the exact JSON the model must output.", None, 24, 8),
@@ -51,9 +54,12 @@ OTHER = [  # folder under data/, what it is
     ("narr/real", "Scam cases from news and police reports: source URL, verbatim quote, summary, a first-person "
      "retelling from just before the transfer, scenario label."),
 ]
-# Experiment outputs and logs: kept in the working copy only.
+NO_IMAGES = {"web_real"}  # sets whose images are not republished: no contact sheet, no samples
+# Experiment outputs and logs (model predictions in preds/, teacher and student sessions in T5/) and the real
+# screenshots: kept in the working copy only.
 EXCLUDE = ["/app/", "__pycache__/", "runs/", "web_runs/", "ocr/", "open/", "env.json", "calls.jsonl", "*cost.json",
-           "render_log.jsonl", "failures.jsonl", "review_summary.json"]
+           "render_log.jsonl", "failures.jsonl", "review_summary.json", "preds/", "/T5/", "/E1b/real/images/"]
+README_MARK = "Made by `scripts/export_data.py`."
 
 
 def images_of(folder: Path) -> list[Path]:
@@ -96,6 +102,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(REPO.parent / "drive_upload" / "pretransfer-data"))
     out = Path(ap.parse_args().out)
+    readme = out / "README.md"
+    earlier_export = readme.is_file() and README_MARK in readme.read_text(encoding="utf-8")
+    if out.is_dir() and any(out.iterdir()) and not earlier_export:
+        raise SystemExit(f"{out} is not empty and is not an earlier export (no {README_MARK!r} in README.md); "
+                         "rsync --delete would remove its files. Pick an empty or new folder.")
     data, preview = REPO / "data", out / "preview"
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run(["rsync", "-a", "--delete", "--delete-excluded", *[f"--exclude={e}" for e in EXCLUDE],
@@ -107,6 +118,10 @@ def main():
     for i, (key, sub, what, wanted, n, cols) in enumerate(SETS, 1):
         folder = data / sub
         imgs = images_of(folder)
+        if key in NO_IMAGES:
+            rows.append(f"| `data/{sub}/` | {len(imgs)} images (not exported; labels with source URLs only) | {what} "
+                        "| none |")
+            continue
         chosen = pick(imgs, wanted, n)
         sheet = f"{i:02d}_{key}.jpg"
         contact_sheet(chosen, cols, preview / sheet)
@@ -132,15 +147,16 @@ def main():
     total = sum(1 for p in (out / "data").rglob("*") if p.is_file())
     (out / "README.md").write_text("\n".join([
         "# Pretransfer Scam Assistant: data", "",
-        "Code: https://github.com/Min-KiD/pretransfer-scam-assistant", "",
+        "Code: the pretransfer-scam-assistant repository.", "",
         "- `preview/`: look here first. One contact sheet per image set, plus two full-size samples per set with "
         "their label files.",
         f"- `data/`: the datasets ({total} files): images, labels, manifests. Download it and put it at the repo "
         "root. Model outputs and experiment logs are not shared here; results are summarised in the repo.", "",
         "No real user data. Account numbers, phone numbers and names in generated sets are made up. The real "
-        "screenshots and cases come from published police and news pages.", "",
+        "screenshots and cases come from published police and news pages; the real screenshots themselves are not "
+        "in this folder, only their labels and source URLs.", "",
         "| Folder | Size | What it is | Preview |", "|---|---|---|---|", *rows, "",
-        "Made by `scripts/export_data.py`.", ""]), encoding="utf-8")
+        README_MARK, ""]), encoding="utf-8")
     print(subprocess.run(["du", "-sh", str(out / "data"), str(preview)], capture_output=True, text=True).stdout)
 
 

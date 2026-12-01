@@ -5,7 +5,7 @@ Modes (the run dir prefix):
   Ju  image -> JSON, schema only as text in the prompt (vLLM with constrained decoding off)
   O   PP-OCRv6 text lines with their horizontal position -> JSON, no image (answers "is the image needed?")
   JO  image + the same OCR lines in the prompt -> JSON, constrained (phase B3; text from e1.lora_train.user_text,
-      identical to its training prompt)
+      identical to its training prompt). Not run, kept for the record: B3 was dropped for time.
 
   python -m e1.e4_run --model gemini-3.8-flash@low --mode J --sets web,gen [--workers 6] [--cap-usd 3]
   python -m e1.e4_run --model local:qwen3-vl-4b --mode Ju --sets E1,E1b,gen,web --workers 1

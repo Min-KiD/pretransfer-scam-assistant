@@ -28,7 +28,7 @@ import random
 from core.scenarios import ROOT, load
 from core.schema import FIELDS
 from sim.cases import KNOWN_AT_START, PERSONAS
-from sim.perfect import sample_table
+from sim.perfect import sample_table  # the old smoothed sampler, so the E10 part D cases stay reproducible
 
 OUT = ROOT / "sim/cases_d.jsonl"
 SEED = 20261124

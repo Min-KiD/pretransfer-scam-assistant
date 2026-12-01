@@ -5,8 +5,10 @@ Two stages, two Python environments (each stage imports only what it needs):
   .venv/bin/python -m e1.gen_train text --out data/E4 --seed 20261123 [--no-llm]
       dialogs + strings + the paraphrase pool (gemini-3.5-flash-lite, hard cap 1.5 USD, cost in gen_cost.json)
       -> data/E4/<split>/convs.jsonl, data/E4/splits.json, data/E4/para_pool.json
-  /home/minhnv/anaconda3/bin/python -m e1.gen_train render --out data/E4 --split train|val|val_la [--limit N] [--workers K]
-      Playwright + PIL: images, gt, LoRA targets, manifest, stats (resumable: finished images are skipped)
+  python -m e1.gen_train render --out data/E4 --split train|val|val_la [--limit N] [--workers K]
+      Playwright + PIL: images, gt, LoRA targets, manifest, stats (resumable: finished images are skipped).
+      Needs a Python with Playwright (Chromium), Pillow, numpy and PyYAML; the team ran it outside the app's .venv.
+      Fonts: the marks and contact sheets use DejaVu Sans from /usr/share/fonts (Debian/Ubuntu fonts-dejavu-core).
   ... -m e1.gen_train stats --out data/E4        recompute data/E4/stats.json
   ... -m e1.gen_train sheet --out data/E4 --split train --n 30 [--dest data/E4/contact_train.jpg]
 

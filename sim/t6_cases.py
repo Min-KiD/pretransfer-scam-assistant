@@ -1,4 +1,4 @@
-"""T6 part A: test set v2 in sim/cases_v2/, worded by GPT (brief docs/tasks/T6-test-set-v2.md).
+"""T6 part A: test set v2 in sim/cases_v2/, worded by GPT (brief docs/tasks/T6-test-set-v2.md, not in this archive).
 
 475 cases: 15 per scam scenario, 25 per ordinary scenario. Tables by `sim.cases.make_case` (T4b generator) with seed
 20261128; personas in rotation as in v1. The purpose line `viec` of each case is written by GPT per scenario (not the 78
@@ -9,11 +9,11 @@ Scam cases are never filtered.
 
 Files: `<scenario>__<i>.json` (one per kept case, same keys as sim/cases/ plus `viec` and, for ordinary cases,
 `doc_lai`), `_viec.json` (the GPT lines per scenario, rejected lines), `_dropped.json`, `_cost.json`.
-An evaluation set only: nobody trains on it, and the sonnet tab must not read it.
+An evaluation set only: nobody trains on it, and it is kept out of every step that writes training data.
 
   python -m sim.t6_cases [--cap-usd 1.5] [--chunk 25] [--workers 6]
 
-Part A2 (planner, 2026-11-26): the purpose lines of three scam scenarios drifted off their subject, because the
+Part A2 (the team, 2026-11-26): the purpose lines of three scam scenarios drifted off their subject, because the
 prompt forbade paraphrasing the train lines. `--a2` rewrites `viec` and `tin_mo_dau` of their 45 cases with
 `VIEC_PROMPT_A2` (a core purpose given verbatim by the brief); tables, personas and ids stay. Old case files and the old
 `_viec.json` entries go to `_replaced/`, their Part C sessions to experiments/T6/sessions_replaced.jsonl; old and new

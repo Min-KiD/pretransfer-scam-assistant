@@ -2,10 +2,13 @@
 
 Groups
 - T (text): the model returns plain text; e1.extract regex pulls the strings (like method A).
-- J (JSON): same prompt + schema as Gemini method B (e1.vlm.PROMPT / SCHEMA). Local models have no
-  constrained decoding, so the schema is appended to the prompt as text (the only model-specific part).
+- J (JSON): same prompt + schema as Gemini method B (e1.vlm.PROMPT / SCHEMA). This script loads the models with
+  transformers, which has no constrained decoding here, so the schema is appended to the prompt as text (the only
+  model-specific part). From E4 on, open models were served by vLLM instead, and e1.e4_run mode J does use
+  constrained decoding (mode Ju is the schema-as-text variant).
 
-Usage (on the server; ~/vidoc-dev/.venvs/mineru python, read-only, PYTHONPATH=.cache/pylib:.):
+Usage (on the GPU server; a Python with torch, transformers, accelerate, bitsandbytes, mineru-vl-utils and
+paddleocr, the versions this script records with each run; PYTHONPATH=.cache/pylib:.):
   python -m e1.open_models download --model glm-ocr
   python -m e1.open_models run --model glm-ocr --mode T [--budget-min 20 --min-images 60]
   python -m e1.open_models clean --model glm-ocr
@@ -38,10 +41,13 @@ MODELS = {
     "mineru2.5-pro": {"repos": ["opendatalab/MinerU2.5-Pro-2605-1.2B"], "modes": ["T"], "quant": "mineru-vl-utils default"},
     "glm-ocr": {"repos": ["zai-org/GLM-OCR"], "modes": ["T", "J"]},
     "gemma-4-e4b": {"repos": ["google/gemma-4-E4B-it"], "modes": ["J"], "quant": "nf4"},
-    # E4 (2026-11-22). All Apache-2.0, not gated; sizes are in scripts/e4_part0.sh.
+    # qwen3-vl-8b and gemma-4-e4b: not run, kept for the record (skipped in E1b because the download was over the
+    # 30 min install cap; dropped from E4).
+    # E4 (2026-11-22). All Apache-2.0, not gated; sizes were listed by scripts/e4_part0.sh (not in this archive;
+    # `python -m e1.open_models download --model <name>` prints the size of each download).
     "qwen3-vl-2b": {"repos": ["Qwen/Qwen3-VL-2B-Instruct"], "modes": ["J"]},
     # Extra model (E4 allows two): Qwen3.5 is the generation after Qwen3-VL and is natively multimodal.
-    # Dropped from E4 on 2026-11-22 (Minh): qwen3.5-9b, gemma-4-e4b (disk ~24 GB free) and qwen3-vl-8b-fp8.
+    # Dropped from E4 on 2026-11-22 by the team: qwen3.5-9b, gemma-4-e4b (disk ~24 GB free) and qwen3-vl-8b-fp8.
     "qwen3.5-4b": {"repos": ["Qwen/Qwen3.5-4B"], "modes": ["J"]},
     # E10 part A (2026-11-23): larger open chat models that fit the 16 GB card, all Apache-2.0 and not gated. The Qwen3
     # builds are text only (E5 chat); Gemma 4 is multimodal, so it also reads screenshots (E4 modes J, Ju).
@@ -49,7 +55,7 @@ MODELS = {
     "qwen3-8b-fp8": {"repos": ["Qwen/Qwen3-8B-FP8"], "modes": [], "quant": "fp8 (official)", "text_only": True},
     "gemma-4-e4b-qat": {"repos": ["google/gemma-4-E4B-it-qat-w4a16-ct"], "modes": ["J"],
                         "quant": "w4a16 QAT, compressed-tensors (official)"},
-    # E12 (2026-11-26): the open text-only chat model Minh will fine-tune in E13; unquantised bf16, Apache-2.0, 8.0 GB.
+    # E12 (2026-11-26): the open text-only chat model the team fine-tunes in E13; unquantised bf16, Apache-2.0, 8.0 GB.
     "qwen3-4b-instruct-2507": {"repos": ["Qwen/Qwen3-4B-Instruct-2507"], "modes": [], "quant": "bf16 (unquantised)",
                                "text_only": True},
 }

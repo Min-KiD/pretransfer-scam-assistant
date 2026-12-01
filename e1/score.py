@@ -495,7 +495,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/E1")
     ap.add_argument("--out", default="experiments/E1")
-    ap.add_argument("--cmd", default="./run_e1.sh")
+    ap.add_argument("--cmd", default="./run_e1.sh",
+                    help="run command printed in the report. run_e1.sh is not in this archive; it ran "
+                         "`python -m e1.vlm --set E1 --model <model> --method <B|C>` per model")
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

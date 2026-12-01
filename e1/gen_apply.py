@@ -7,11 +7,13 @@ Input:  data/E1b/gen/intended/<id>.json (what the prompt asked for), data/E1b/ge
            "add": {type: [shown_raw, ...]}, "ambiguous": {type: [intended_raw, ...]}, "note": "..."}
           all keys optional; {} = every string matches; "ambiguous" = kept, but I/l look identical in that font
 Output: data/E1b/gen/gt/<id>.json, data/E1b/gen/manifest.jsonl, data/E1b/gen/review_summary.json
+The review is checked first and the new answers are written to gt.new/; the old gt/ is replaced only at the end.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from pathlib import Path
 
 from e1.gen_nb import MODEL
@@ -27,14 +29,14 @@ def main():
     args = ap.parse_args()
     gen = Path(args.gen)
     review = json.loads(Path(args.review).read_text(encoding="utf-8"))
-    (gen / "gt").mkdir(exist_ok=True)
-    for old in (gen / "gt").glob("*.json"):
-        old.unlink()
     intended = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((gen / "intended").glob("*.json"))}
     images = {p.stem: p for p in (gen / "images").iterdir()}
     missing = sorted(set(images) - set(review))
     if missing:
         raise SystemExit(f"not reviewed yet: {missing}")
+    tmp = gen / "gt.new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir()
     stats = dict(fixed_images=0, fixed_strings=0, dropped_strings=0, added_strings=0, dropped_images=0,
                  ambiguous_strings=0)
     manifest, dropped = [], {}
@@ -74,9 +76,11 @@ def main():
             continue
         stats["fixed_images"] += changed
         gt["review_note"] = rv.get("note", "")
-        (gen / "gt" / f"{iid}.json").write_text(json.dumps(gt, ensure_ascii=False, indent=1), encoding="utf-8")
+        (tmp / f"{iid}.json").write_text(json.dumps(gt, ensure_ascii=False, indent=1), encoding="utf-8")
         manifest.append({"image_id": iid, "base_id": gt["base_id"], "style": gt["style"], "variant": gt["variant"],
                          "scenario": gt["scenario"], "path": f"images/{images[iid].name}"})
+    shutil.rmtree(gen / "gt", ignore_errors=True)
+    tmp.rename(gen / "gt")
     with open(gen / "manifest.jsonl", "w", encoding="utf-8") as f:
         for m in manifest:
             f.write(json.dumps(m, ensure_ascii=False) + "\n")

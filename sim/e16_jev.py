@@ -39,7 +39,9 @@ ARMS = ("jev", "flash_lite")
 FLASH = "gemini-3.5-flash-lite"
 JEV_MODEL = "jev-1.14.0"  # pinned, not jev-latest: an alias can move between runs
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
+# Jev's list price, input tokens only (output free), typed from the TypeSafe API pricing on 2026-11-30, the run day.
 JEV_USD_PER_TOKEN = 0.042 / 1e6
+# Fixed before the run, not tuned: the gate the docstring declares; the report scores this one value only.
 NOUL_GATE = 0.5
 
 CHOICE_INSTRUCTIONS = ("Người dùng sắp chuyển tiền và kể lại vì sao (`tin_nhan_mo_dau`), kèm kết quả tra cứu tài khoản "
@@ -111,6 +113,8 @@ def group(pred, scen):
 
 
 def mcnemar_p(b: int, c: int) -> float:
+    """Exact two-sided McNemar p. A copy of sim.e10_d.mcnemar_p (same formula, same values), kept here so this
+    script does not import the E10 part D module."""
     import math
     n = b + c
     if n == 0:

@@ -1,5 +1,5 @@
 """E10 part D: the full `tu_do` flow when the session starts from a chat screenshot, merged vs split
-(brief: docs/tasks/E10-chat-models-and-image-flow.md, cases: sim/cases_d.py).
+(brief: docs/tasks/E10-chat-models-and-image-flow.md, not in this archive; cases: sim/cases_d.py).
 
 Arms (the chat prompt is sim.run.FREE_PROMPT in every arm; only its {image_block} differs, see IMAGE_BLOCK):
   no_image  opening message only (floor)
@@ -13,10 +13,11 @@ Arms (the chat prompt is sim.run.FREE_PROMPT in every arm; only its {image_block
     python -m sim.e10_d --arms split,merged --chat anthropic:claude-haiku-5-5 --reader anthropic:claude-haiku-5-5
     python -m sim.e10_d --report-only
 Two caps, each checked on recorded plus live spend: --cap-usd is the Gemini spend of all of part D (simulated user,
-Gemini chat and reads); --claude-cap-usd is the Anthropic spend of part D plus all of part C (scripts/e10_partC.sh:
-Haiku runs and their simulated-user cost, read back from the run files). Part D started with one 3.0 USD cap; the
-planner raised it to 3.6 (Gemini) and moved the Haiku arms' Anthropic cost to the 2.0 USD Claude cap on 2026-11-24;
-Minh raised the Claude cap to 2.6 the same day so the Haiku arms could finish all 300 cases.
+Gemini chat and reads); --claude-cap-usd is the Anthropic spend of part D plus all of part C (scripts/e10_partC.sh,
+not in this archive: Haiku runs and their simulated-user cost, read back from the run files by part_c_spend()).
+Part D started with one 3.0 USD cap; on 2026-11-24 the team raised it to 3.6 (Gemini), moved the Haiku arms'
+Anthropic cost to the 2.0 USD Claude cap, and later that day raised the Claude cap to 2.6 so the Haiku arms could
+finish all 300 cases.
 The reader's output for `split` is cached per (reader, run) in experiments/E10/D/reads/<reader>__r<run>/<image>.json,
 so the second pair (another chat model, `split`) reuses run 1's reading instead of paying for it again; such sessions
 are marked read_reused and their reading cost is not new spend. Sessions: experiments/E10/D/sessions.jsonl
@@ -180,7 +181,8 @@ def new_spend(row) -> float:
 
 
 def part_c_spend() -> float:
-    """All of part C (same count as scripts/e10_partC.sh): Haiku screenshot runs + Haiku E5 sessions with victim."""
+    """All of part C (same count as scripts/e10_partC.sh, not in this archive): Haiku screenshot runs + Haiku E5
+    sessions with victim."""
     from e1.vlm import RUN_DIRS
     spent = 0.0
     for d in RUN_DIRS.values():
@@ -222,7 +224,7 @@ class CapBudget(Budget):
 
 # ---------------------------------------------------------------- scoring
 def mcnemar_p(b: int, c: int) -> float:
-    """Exact two-sided McNemar p (binomial on the discordant pairs)."""
+    """Exact two-sided McNemar p (binomial on the discordant pairs). sim.e16_jev.mcnemar_p is a copy."""
     n = b + c
     if n == 0:
         return 1.0
@@ -278,8 +280,9 @@ def report(rows, scen, cases, cap, claude_cap):
          "openings). Real screenshots have no scenario label, so they cannot be used here. Simulated user "
          f"`{VICTIM_MODEL}` (answers from the chat messages of the image's ground truth, never sees the image). "
          f"Spend recorded for part D: Gemini {gem:.3f} USD of the {cap} USD part D cap (3.0 at the start, raised to "
-         f"3.6 by the planner on 2026-11-24); Anthropic {cla:.3f} USD, which counts with part C ({part_c_spend():.3f} "
-         f"USD) against the {claude_cap} USD Claude cap (2.0 at first, raised to 2.6 by Minh on 2026-11-24 so the Haiku "
+         f"3.6 by the team on 2026-11-24); Anthropic {cla:.3f} USD, which counts with part C ({part_c_spend():.3f} "
+         f"USD) against the {claude_cap} USD Claude cap (2.0 at first, raised to 2.6 by the team on 2026-11-24 so the "
+         "Haiku "
          "arms could finish all 300 cases). Rates as k/n [Wilson 95%].\n",
          "The chat prompt is `sim.run.FREE_PROMPT` in every arm; the only difference is the image block placed before "
          "the question count:\n"]
@@ -338,7 +341,7 @@ def report(rows, scen, cases, cap, claude_cap):
             L.append(f"\nRules declared in advance: baseline noise |split - split2| = {100 * noise:.1f} points. "
                      f"merged vs split: {100 * p['diff']:+.1f} points, interval [{100 * p['lo']:+.1f}, "
                      f"{100 * p['hi']:+.1f}] -> **{'equal' if equal else 'not equal'}**; move the app to merged: "
-                     f"**{'yes (tell Minh; do not change the app)' if move else 'no'}**.")
+                     f"**{'yes (report it to the team; do not change the app)' if move else 'no'}**.")
         L.append("")
         for arm, rs in arms.items():
             c = Counter((r["kich_ban"], r["preds"][K]) for r in rs if r["preds"][K] != r["kich_ban"])

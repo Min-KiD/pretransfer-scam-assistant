@@ -1,6 +1,6 @@
 """T6 report: test set v2 (sim/cases_v2/, written by GPT) and the flash-lite baseline -> experiments/T6/report.md.
 
-  python3 -m e6.t6_report          (anaconda python: the C0 classifiers need sklearn)
+  python3 -m e6.t6_report          (needs scikit-learn for the C0 classifiers: requirements-eval.txt)
 
 Inputs: sim/cases_v2/ (part A, `python -m sim.t6_cases`), experiments/T6/sessions.jsonl (part C,
 `python -m sim.e5 --cases sim/cases_v2 --out experiments/T6 --order-seed 20261128 --models gemini-3.5-flash-lite
@@ -210,15 +210,16 @@ def main():
           f"(lower-case, stripped); {dups} dropped as duplicates within the scenario. Each case uses a different line.",
           "- Re-read of ordinary openings: **batched**, one `gpt-6.2-sol` call per chunk for that chunk's ordinary openings "
           "(numbered), with the catalogue lines of the 15 scam scenarios; answer per message `mau_thuan`, `kich_ban`, "
-          "`ly_do`. The brief has one call per message; batching was my change, because single re-reads projected about "
+          "`ly_do`. The brief has one call per message; the team batched them, because single re-reads projected about "
           "2.2 USD against the 1.5 cap (the catalogue block is about 6.8k characters). The prompt also says that a shared "
           "general topic (a deposit, paying a shipper, sending to family) is not enough to flag a message; it needs a "
-          "detail that the scam type describes (my wording).",
-          f"- **Part A2** (planner, after reading part A): the purpose lines of `{'`, `'.join(sorted(A2_CORES))}` had "
+          "detail that the scam type describes (wording added by the team, not in the brief).",
+          f"- **Part A2** (the team, after reading part A): the purpose lines of `{'`, `'.join(sorted(A2_CORES))}` had "
           "drifted off their subject (the prompt forbade paraphrasing the train lines, and these scams have one purpose "
           f"only). Their {len(a2_ids)} cases got new purpose lines (`VIEC_PROMPT_A2`: \"do not copy\" plus a core purpose "
           "given verbatim by the brief) and new openings; tables, personas and ids unchanged. Old files in "
-          "`sim/cases_v2/_replaced/`, old and new side by side in `experiments/T6/a2.md`. Known limit (planner, after "
+          "`sim/cases_v2/_replaced/`, old and new side by side in `experiments/T6/a2.md`. Known limit (a reviewer, "
+          "after "
           "reading the 45): the `gia_don_hang_lon_mua_ho` lines are formulaic, \"khách đặt đơn lớn giới thiệu\" in "
           "every line; not rewritten further.",
           f"- Identical openings (lower-case, spaces collapsed) against {n_old} openings of `data/E6/cases.jsonl`, "

@@ -1,16 +1,18 @@
-"""Drift check: teacher prompts must equal what `sim.run.run_tu_do` sends. `.venv/bin/python -m teacher.check_prompt`."""
+"""Drift check: teacher prompts must equal what `sim.run.run_tu_do` sends. `.venv/bin/python -m teacher.check_prompt`.
+
+Reads data/E6/cases.jsonl from the repo root (data/ is not in this archive)."""
 import json
 import random
 
 from core import llm
-from core.scenarios import load
+from core.scenarios import ROOT, load
 from sim import run as R
 from teacher.helper import build_prompt
 
 
 def main():
     scen, _ = load()
-    rows = [json.loads(l) for l in open("data/E6/cases.jsonl")][:40]
+    rows = [json.loads(l) for l in open(ROOT / "data/E6/cases.jsonl", encoding="utf-8")][:40]
     seen, bad = 0, 0
     for row in rows[::7]:
         case = dict(row, tai_khoan={"nhan_tai_khoan": "moi", "loai_tai_khoan": row["bang_that"]["loai_tai_khoan"],
@@ -43,4 +45,5 @@ def main():
     assert bad == 0
 
 
-main()
+if __name__ == "__main__":
+    main()

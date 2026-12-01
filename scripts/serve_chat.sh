@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# The app's chat model on the GPU server: Qwen3-4B-Instruct-2507 (bf16) in vLLM with the E13 Run C LoRA adapter
-# (epoch 2), served as "qwen3-4b-e13c". Same vLLM settings as scripts/e13_run.sh part C except the memory share.
+# Development server on the training box (the GPU server): it serves the adapter from the local training output.
+# The deployed path is deploy/gpu/start.sh, which serves the same model from its own venv and ADAPTER_REPO.
+# The app's chat model: Qwen3-4B-Instruct-2507 (bf16) in vLLM with the E13 Run C LoRA adapter
+# (epoch 2), served as "qwen3-4b-e13c". Same vLLM settings as part C of scripts/e13_run.sh (not in this archive)
+# except the memory share.
 # Measured under the app's condition (E17: account line "chưa rõ có khớp" for the name match, test set v2, 475 cases):
 # right scenario 87.8% (417/475); scams called ordinary 3 of 225; ordinary called scam 4 of 250.
 #
 #   bash scripts/serve_chat.sh                                   # Run C epoch 2
-#   ADAPTER=.cache/e13/lora/runB/epoch-3 NAME=qwen3-4b-e13b bash scripts/serve_chat.sh
+#   ADAPTER=.cache/e13/lora/runB/epoch-1 NAME=qwen3-4b-e13b bash scripts/serve_chat.sh   # Run B (one epoch only)
 #   GPU_UTIL=0.6 PORT=8001 bash scripts/serve_chat.sh
 #
 # Runs in the foreground until stopped (Ctrl-C). Never kills another job. Other processes on the GPU (the OCR service

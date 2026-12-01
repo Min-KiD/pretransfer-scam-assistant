@@ -1,5 +1,6 @@
 """E4 phase B: LoRA fine-tune of an open VLM (Qwen3-VL-4B/2B, Qwen3.5-4B) to read a chat screenshot into
-e1.vlm.SCHEMA JSON. Runs on the server in .venv-e4 (torch, transformers 5, peft); `check` needs no weights and no GPU.
+e1.vlm.SCHEMA JSON. Runs on the GPU server in a venv with torch, transformers 5 and peft (the versions E13 recorded
+are in requirements-train.txt); `check` needs no weights and no GPU.
 
   python -m e1.lora_train check --base Qwen/Qwen3-VL-4B-Instruct [--ocr] [--n 4]
   python -m e1.lora_train train --base Qwen/Qwen3-VL-4B-Instruct --out .cache/e4/lora/B1 [--n-train N] [--ocr]
@@ -17,7 +18,8 @@ decoding accepts any whitespace, so the model's learned style passes the grammar
 Prompt and answer are tokenized separately and concatenated: generation in vLLM starts at the same boundary.
 Loss is on the answer tokens only (prompt, image tokens: label -100).
 
---ocr (run B3): the user text is PROMPT + PROMPT_OCR with the PP-OCRv6 lines formatted by e1.e4_run.ocr_text
+--ocr (run B3; not run, kept for the record: the OCR-in-the-prompt run was dropped for time): the user text is
+PROMPT + PROMPT_OCR with the PP-OCRv6 lines formatted by e1.e4_run.ocr_text
 ("[x=<left>-<right>] <text>", positions as a fraction of image width), see user_text(). The B3 inference must build the
 same text: import user_text from here. OCR comes from data/E4/<split>/runs/T__pp-ocrv6-gpu/<id>.json.
 
@@ -30,7 +32,8 @@ Outputs in --out: log.jsonl (train rows every optimizer step, val rows every --e
 ckpt-<step>/ (peft save_pretrained: adapter_config.json + adapter_model.safetensors, loadable by
 `vllm serve <base> --enable-lora --lora-modules <name>=<out>/ckpt-<step>`), meta.json (hyperparameters, base
 repo/revision, data hash, wall time, peak VRAM, val loss per checkpoint, best step by val loss, finished).
-A run is not resumable: `train` starts over (log.jsonl rewritten); scripts/e4_phaseB.sh skips finished runs.
+A run is not resumable: `train` starts over (log.jsonl rewritten). The driver scripts/e4_phaseB.sh (not in this
+archive) ran one `python -m e1.lora_train train ...` per run and skipped runs whose meta.json says finished.
 
   python -m e1.lora_train pick --run B1
 Checkpoint choice, rule fixed before any score existed: highest string match pooled over val + web-dev (odd web ids)
@@ -95,7 +98,7 @@ def require_ocr(split: str, rows: list[dict]):
         raise SystemExit(f"--ocr: {len(missing)}/{len(rows)} {split} images have no PP-OCRv6 text in "
                          f"{DATA / split / 'runs' / OCR_RUN}/ (first: {missing[:3]}). Write PP-OCRv6 GPU output "
                          f'({{"lines": [{{"text", "box": [x0, y0, x1, y1]}}]}}) for data/E4/{split} there first '
-                         "(e1.open_models SET_DIRS has no E4 sets yet).")
+                         f"(`python -m e1.open_models run --model pp-ocrv6-gpu --mode T --sets {split}`).")
 
 
 def user_text(lines: list[dict] | None, width: int | None) -> str:
@@ -468,7 +471,8 @@ def main():
     for name in ("check", "train"):
         p = sub.add_parser(name)
         p.add_argument("--base", required=True, help="HF repo id (offline snapshot) or local snapshot dir")
-        p.add_argument("--ocr", action="store_true", help="B3: PP-OCRv6 lines in the prompt")
+        p.add_argument("--ocr", action="store_true",
+                       help="B3: PP-OCRv6 lines in the prompt (not run, kept for the record)")
         p.add_argument("--max-pixels", type=int, default=2097152)
         p.add_argument("--seed", type=int, default=20261125)
     c = sub.choices["check"]

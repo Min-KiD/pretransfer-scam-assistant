@@ -1,3 +1,10 @@
+> **History note (added 1 Dec 2026).** This folder records the first design of the account graph (E7), written in
+> Vietnamese while it was built. It is kept as a record, not as a description of the product. The product uses the
+> one-step rule in `e7/one_step.py` (M4); the personalised PageRank (PPR) flow described here only orders the staff
+> view. A review found that the one-step rule, given the same rarity weight and threshold as PPR, warns about as many
+> sessions (EXPERIMENTS.md, E7). The numbers in these files cannot be reproduced from this archive: the v2 data and
+> its generator are not included.
+
 # Kết quả thí nghiệm E7 (`E7_ver2`) & Chốt phương pháp
 
 Báo cáo tổng hợp từ **11 kịch bản** `e7-synth-v2` (8.000 tài khoản / kịch bản, 90 ngày, hiệu chuẩn hoàn toàn bằng nhãn nhân viên D56–70 — **không chạm `gt_*`**). Số liệu đầy đủ từng kịch bản nằm tại `experiments/E7_ver2/report.md` và `experiments/E7_ver2/results.json`.

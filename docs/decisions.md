@@ -1,0 +1,89 @@
+# Design decisions
+
+The choices a reader may question, each with the reason and the measurement behind it. Numbers link to their
+section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
+
+## Why a 4B model with LoRA, and not only a paid API
+
+- **It misses fewer scams.** With the account line the product sends, the fine-tuned Qwen3-4B calls 3 of 225 scams
+  ordinary; `gemini-3.5-flash-lite` calls 15 of 225 under the same condition, at the same right-scenario rate (87.8%
+  against 88.4%, paired difference -0.6 points [-4.0, +2.7]). Every scam the 4B model misses, the paid model misses too
+  (E17).
+- **The untrained 4B model is far behind** (69.1% right, 32 of 225 scams called ordinary, E12). The gain comes from the
+  teacher's dialogues (T5, E13).
+- **The paid models stay as fallback.** If the GPU box is down or slow (8 s timeout), the turn goes to
+  `gemini-3.5-flash-lite`, then `claude-haiku-5-5`; each failure was injected in a rehearsal (D2, R1).
+- **Cost of the choice:** a rented GPU, and about 1.7 s per turn against 0.9 s for `gemini-3.5-flash-lite` (E13).
+  The fine-tune was scored on test set v2 twice, and the decision to train Run C followed Run B's result (E13).
+
+## Why the verdict is fixed by code and the model writes around it
+
+- The chat model returns a scenario guess. Code maps it to one of three levels (`core/session.py::_conclude`): a scam
+  scenario gives `giong_chieu_lua`, an ordinary one `giong_binh_thuong`, anything else `chua_du_can_cu`.
+- Code then applies the floors: a staff-confirmed receiver, a graph warning or an early stop never ends "looks
+  ordinary". The writing model gets the level, the matched scenario and the evidence as input and only words the
+  explanation; the page shows the level from the code, not from the text. A graph warning uses fixed words, with no
+  model call.
+- So a model's wording cannot change the level, every rule is testable without a model (`tests/test_session.py`,
+  `tests/test_graph_floor.py`), and if the writing model fails a template text is shown instead.
+
+## Why warn and never block
+
+- The product answers "does this look like a known scam?" from a story told by the customer. It is wrong sometimes:
+  4 of 250 ordinary transfers are called a scam and 3 of 225 scams ordinary, with simulated users (E17). A block on
+  that basis would stop real payments.
+- The customer keeps the decision, including "Vẫn chuyển" on a confirmed account. Blocking a confirmed account is a
+  wallet policy, outside this product.
+- What the product adds is information at the right moment, and a report that lets staff act for the next sender.
+
+## Why at most three questions
+
+- The limit was set in the first design (catalogue v1), to keep the check short at the payment step (the page offers
+  "Kiểm tra nhanh 30 giây?"). It was not tuned. Every chat experiment scores "right scenario after 3 questions" (E2
+  onward).
+- In practice the product asks fewer: 0.92 questions per session on average with the name match unknown; 3
+  questions in 7 of 475 sessions under the E13 condition (E13, E17).
+- The customer can stop at any time ("Dừng, tôi muốn chuyển"); replayed, a stop after the first answer still flags 204
+  of 225 scams and never says "looks ordinary" (U2).
+
+## Why one step from confirmed accounts, not PageRank or a classifier
+
+- **Same result, simpler rule.** The first design's personalised PageRank looked better than its one-step baseline,
+  but the baseline lacked the rarity weight and threshold PPR had. Given the same weight and threshold, one step
+  matches PPR (base preset: 93.6% of scam sessions warned at 2.00% of ordinary, PPR 94.7% at 2.27%) (E7).
+- **The classifier's score was not the graph's.** The account classifier's PR-AUC of 0.99 came from the averaged chat
+  verdict; validation set the graph weight to 0 in 11 of 11 presets (E7).
+- **It can be explained to staff and to the customer:** "this account shares a phone with a confirmed scam account".
+  PPR still orders the staff view, where explanation matters less.
+- **Red comes only from staff.** The graph raises a session warning and, with reports from two sessions, a yellow
+  that orders staff review (M4).
+
+## Why the CPU classifier is not in the product
+
+- It met its rule on catalogue v1 (E6) but not on test set v2: behind `gemini-3.5-flash-lite` it disagrees with
+  29-36% of the right conclusions at any confidence, so as a second opinion it would mostly cast doubt on right
+  answers (T6). The product never imports `e6/`.
+
+## Why the money-flow rule was rejected
+
+- Its rule, set in advance, asked for at least 5 more points of scam sessions warned on 2 of 3 presets. It added
+  0.42 to 1.20 points (U3a).
+- The scams it cannot reach are rings with no confirmed account and hijacked accounts; money from a red account says
+  nothing about them. Transfer history is shown only as facts in the account profile.
+
+## Why two different customers before an account turns yellow
+
+- With one customer enough, 62-65 ordinary accounts per preset ended yellow for everyone in the replay; with two,
+  0-1 (U2).
+- The light-yellow middle option keeps the reach: the customer who reported is warned again, others get a neutral
+  notice and the chat, and scam sessions reached stay identical to the old rule (93.2%, 93.8%, 90.7% on the three
+  presets) (U2).
+
+## Why Vietnamese identifiers and experiment-named packages were kept
+
+- The measured code and the shipped code are the same files. The simulator imports the product's chat prompt,
+  account line and scenario loader from `core/` (`sim/run.py`); the graph rule the app runs is `e7/one_step.py`, the
+  one the replay measured; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14 measured.
+- Renaming packages or fields after the measurements would break that link and every stored row (`results/` uses
+  the same keys). Identifiers follow the scenario files, which are written in Vietnamese for Vietnamese users:
+  `kich_ban` (scenario), `bang_that` (story table), `nhan` (account label). The README glossary translates them.

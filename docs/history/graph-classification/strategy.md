@@ -1,3 +1,10 @@
+> **History note (added 1 Dec 2026).** This folder records the first design of the account graph (E7), written in
+> Vietnamese while it was built. It is kept as a record, not as a description of the product. The product uses the
+> one-step rule in `e7/one_step.py` (M4); the personalised PageRank (PPR) flow described here only orders the staff
+> view. A review found that the one-step rule, given the same rarity weight and threshold as PPR, warns about as many
+> sessions (EXPERIMENTS.md, E7). The numbers in these files cannot be reproduced from this archive: the v2 data and
+> its generator are not included.
+
 # Chiến lược, Mô hình & Luồng tự động gắn nhãn vàng theo Đồ thị (E7 — bản v2)
 
 Tài liệu này giải thích **kiến trúc 2 luồng vận hành** (bao gồm **luồng tự động chuyển tài khoản mới sang VÀNG để cảnh báo và bật chat ngay**), **các mô hình thử nghiệm**, **đầu vào/đầu ra**, và **quy trình đánh giá không chạm `gt_*`**.

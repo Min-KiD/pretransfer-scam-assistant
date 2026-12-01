@@ -1,0 +1,11 @@
+# Serving open models for the experiments (vLLM: E4, E5, E12, and scripts/serve_chat.sh) on the GPU server.
+# Not needed by the app. Only versions that a run wrote into its own meta file are pinned here. Source of each line:
+#   experiments/E4/open_meta.json, experiments/E5/open_meta.json and experiments/E12/meta.json, field "versions"
+#   (not in this archive): vllm, torch, transformers. All three files record the same versions.
+# Other packages (the Gemini and OpenAI clients, Playwright, PaddleOCR) were not recorded by any run,
+# so they are not pinned here.
+# torch is the CUDA 13.0 build:
+#   pip install -r requirements-experiments.txt --extra-index-url https://download.pytorch.org/whl/cu130
+vllm==0.34.0
+torch==2.14.0+cu130
+transformers==5.22.2

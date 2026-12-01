@@ -2,7 +2,9 @@
 
   python3 -m e6.e13_report
 
-Inputs: experiments/E13/sessions.jsonl and meta.json (server, `RUN=<name> bash scripts/e13_run.sh`, pulled back;
+Inputs: experiments/E13/sessions.jsonl and meta.json (GPU server, `RUN=<name> bash scripts/e13_run.sh`, pulled back;
+the driver is not in this archive: it served the adapter with vLLM like scripts/serve_chat.sh and ran
+`python -m sim.e5 --models local:qwen3-4b-e13-<run> --cases sim/cases_v2 --order-seed <seed>`;
 meta.json holds each run's training meta from e1.chat_lora plus its serving facts, keyed by run name; the run's
 sessions are model `local:qwen3-4b-e13-<run>`), experiments/E12/sessions.jsonl (untrained), experiments/T6/
 sessions.jsonl (flash-lite), sim/cases_v2/. Section helpers from e6/e12_report.py.
@@ -28,15 +30,16 @@ OUT = ROOT / "experiments/E13"
 PREFIX = "local:qwen3-4b-e13-"
 OPUS = "teacher:claude-opus-5-5"
 OPUS_SESSIONS = ROOT / "data/T5/test_v2_opus_sessions.jsonl"  # T5 part 6, experiments/T5/test_v2_opus.md
-DATA_NOTES = {  # what each training file holds, as the planner described it when sending the run
+DATA_NOTES = {  # what each training file holds, typed from the team's note sent with Run B (no date recorded)
     "data/T5/opus/train_final.jsonl": "the Opus 5.5 sessions kept by T5, plus the ordinary sessions the teacher ended "
-    "with `chua_du_can_cu` (Minh counts that as a safe outcome), plus recovered hard cases; its val file "
-    "`data/T5/opus/val_all.jsonl` is built the same way without the recovered cases. The planner checked: no duplicate "
-    "(story, turn), no story in both train and val, no test-set opening.",
+    "with `chua_du_can_cu` (the team counts that as a safe outcome), plus recovered hard cases; its val file "
+    "`data/T5/opus/val_all.jsonl` is built the same way without the recovered cases. The team checked by hand: no "
+    "duplicate (story, turn), no story in both train and val, no test-set opening.",
 }
 
 
 def teacher(train_path):
+    # meta.json does not name the teacher: files under data/T5/opus/ are the Opus teacher's (T5), the others Sonnet's
     return "Opus 5.5" if "/opus/" in (train_path or "") else "Sonnet 5.5"
 
 
@@ -172,13 +175,14 @@ def main():
     any_run = next(iter(tr.values()), {})
 
     L = ["# E13 - LoRA fine-tune of Qwen3-4B-Instruct-2507 as the chat model\n",
-         "Brief: `docs/tasks/E13-chat-lora-qwen3-4b.md`. Training: `python -m e1.chat_lora`; server driver "
-         "`scripts/e13_run.sh`; report `python3 -m e6.e13_report`. Rates as k/n [Wilson 95%]; one run per adapter.\n",
+         "Brief: `docs/tasks/E13-chat-lora-qwen3-4b.md` (not in this archive). Training: `python -m e1.chat_lora`; "
+         "server driver `scripts/e13_run.sh` (not in this archive); report `python3 -m e6.e13_report`. Rates as k/n "
+         "[Wilson 95%]; one run per adapter.\n",
          "## Spend\n", "| Part | USD | Cap |", "|---|---|---|"]
     for m, v in ADAPTERS.items():
         L.append(f"| Gemini (`{FLASH}`, simulated user), part C {v} ({len(ad[m])} sessions) | "
                  f"{run_facts(ad[m])['victim_usd']:.4f} | {CAP} |")
-    L += ["\nTraining and serving on the company server's RTX 4060 Ti 16 GB: no API cost.\n",
+    L += ["\nTraining and serving on the GPU server's RTX 4060 Ti 16 GB (lent by a member's employer): no API cost.\n",
           "## Part B - training\n",
           f"Base `{any_run.get('base', '?')}` revision `{any_run.get('revision', '?')}`, bf16, frozen. Teacher dialogues "
           "on the T5 stories, never the test sets (files, rows and hash per run below); no row truncated (a row longer "
@@ -236,7 +240,7 @@ def main():
     L.append("")
     main_tables(L, runs, names, scen, by_id)
     L += [f"### `{CHUA_DU}` after {K} questions, by group\n",
-          "Minh counts `chua_du_can_cu` on an ordinary transfer as a safe outcome; Run B's training data keeps the "
+          "The team counts `chua_du_can_cu` on an ordinary transfer as a safe outcome; Run B's training data keeps the "
           "ordinary sessions the teacher ended with it, so this run may give it more often.\n",
           "| Model | All | Scam | Ordinary |", "|---|---|---|---|"]
     for m, rs in runs.items():

@@ -27,15 +27,16 @@ from sim.run import CHUA_DU, K, Budget, run_tu_do
 OUT = ROOT / "experiments/E5"
 BASE = "gemini-3.5-flash-lite"
 E2_TU_DO_V1 = 0.787  # experiments/E2/report.md, tu_do after 3 questions, run 2
-# Minh 22/11 (plan section 7): only flash-lite and the open models run on all 300 cases; the other closed models run
-# on the 75 `v1` cases. One mid-tier model per vendor from the official price page (2026-11-22). Claude's account has
-# no credit (tried once 22/11): skipped until the planner tab says otherwise.
+# The team decided on 22/11 (plan section 7): only flash-lite and the open models run on all 300 cases; the other
+# closed models run on the 75 `v1` cases. One mid-tier model per vendor from the official price page (2026-11-22).
+# The Anthropic account had no credit (tried once 22/11): skipped until the team decides otherwise.
 CLOSED = ["gemini-3.5-flash-lite", "gemini-3.8-flash@low", "gemini-4-carbon", "openai:gpt-6.2-sol"]
-_NO_DISK = "bỏ ngày 22/11 theo quyết định của Minh: đĩa server dùng chung chỉ còn khoảng 24 GB trống; lý do là dung lượng, không phải kết quả"
+_NO_DISK = ("nhóm bỏ ngày 22/11: đĩa server dùng chung chỉ còn khoảng 24 GB trống; lý do là dung lượng, "
+            "không phải kết quả")
 SKIPPED = {"anthropic:claude-sonnet-5-5": "key hợp lệ nhưng tài khoản chưa có tiền (gọi thử 1 lần ngày 22/11, HTTP 400 "
                                           "\"credit balance is too low\"); bỏ qua theo mục 7 bản kế hoạch",
            "local:gemma-4-e4b": _NO_DISK, "local:qwen3.5-9b": _NO_DISK,
-           "local:qwen3-vl-8b-fp8": "bỏ ngày 22/11 theo quyết định của Minh: mốc model lớn là các model đóng qua API; "
+           "local:qwen3-vl-8b-fp8": "nhóm bỏ ngày 22/11: mốc model lớn là các model đóng qua API; "
                                     "không phải vì kết quả"}
 
 
@@ -137,6 +138,8 @@ def confusions(rows, top=8):
 
 # ---------------------------------------------------------------- report
 def report(rows, scen, cases, cap, opening_usd):
+    """E5's report on sim/cases. Its fixed text (15 scenarios x 20, the 80/220 denominators, 225 new openings)
+    describes the E2/E5 runs on catalogue v1 only; other case sets get no report from here."""
     v1 = {c["id"] for c in cases if c["v1"]}
     models = sorted({r["model"] for r in rows}, key=lambda m: (is_open(m), CLOSED.index(m) if m in CLOSED else 9, m))
     by = {m: [r for r in rows if r["model"] == m] for m in models}
@@ -167,7 +170,7 @@ def report(rows, scen, cases, cap, opening_usd):
                  f"{'cao hơn' if d_fp > 0 else 'thấp hơn'} {abs(100 * d_fp):.1f} điểm. Ngưỡng: cao hơn không quá 5 điểm. "
                  f"**{'Đạt' if ok2 else 'Không đạt'}.**")
         L.append("\n" + ("Cả hai vế đạt: không cần distill để thay model hội thoại." if ok1 and ok2 else
-                         "Có vế không đạt: Minh quyết có distill không.") + "\n")
+                         "Có vế không đạt: nhóm quyết định có distill không.") + "\n")
     else:
         L.append("Chưa có model mở chạy đủ 300 tình huống.\n")
     if BASE in S1:
@@ -270,7 +273,9 @@ def main():
                     help="case directory under the repo (T6: sim/cases_v2); E5's report is written only for sim/cases")
     ap.add_argument("--out", default=str(OUT.relative_to(ROOT)), help="sessions.jsonl goes here (T6: experiments/T6)")
     ap.add_argument("--order-seed", type=int, default=None,
-                    help="seeded round-robin order over scenarios instead of v1 cases first (T6)")
+                    help="seeded round-robin order over scenarios (T6). Without it the order is model by model in "
+                         "--models order, cases in file order (alphabetical by scenario), v1 cases first; a run "
+                         "stopped early then covers the first scenarios more than the rest")
     ap.add_argument("--name-match", choices=("case", "unknown"), default="case",
                     help="unknown (E17): the assistant's account line says the name match is not known, as the app "
                          "sends it at the start of a chat; the simulated user still knows the case")
