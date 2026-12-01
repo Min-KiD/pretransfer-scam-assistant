@@ -16,6 +16,7 @@ COPY core core
 COPY e7 e7
 COPY scenarios scenarios
 COPY web web
+# web/ includes fonts/ (MoMo Trust, OFL, served unmodified with OFL.txt) and samples/ ("Gợi ý dùng thử", U4)
 COPY deploy/watcher.py deploy/watcher.py
 
 # Non-root; /data (SQLite, usage log, backups) is the compose file's named volume, created owned by this user.

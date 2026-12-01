@@ -1,0 +1,50 @@
+[
+  {
+    "id": 1,
+    "tieu_de": "Việc làm cộng tác viên online",
+    "mong_doi": "Trợ lý hỏi một câu; bạn trả lời bằng ảnh mẫu; trợ lý kết luận giống chiêu lừa.",
+    "so_tk": "000900003531",
+    "so_tien": 1500000,
+    "cau_chuyen": "Mình đang làm thêm online cho một chị quen trên Telegram, chị bảo chuyển 1,5 triệu vào tài khoản này.",
+    "anh": "tryout1-ctv.png",
+    "anh_luc": "sau",
+    "neu_duoc_hoi": "Gửi ảnh mẫu. Chị tên Thảo, mời làm cộng tác viên chốt đơn, hoa hồng 12% mỗi đơn; hai đơn đầu đã nhận lại tiền, đơn thứ ba phải chuyển 1,5 triệu mới rút được. Chưa gặp chị bao giờ, chị giục chuyển trong 30 phút."
+  },
+  {
+    "id": 2,
+    "tieu_de": "Người quen nhắn mượn tiền gấp",
+    "mong_doi": "Trợ lý hỏi vài câu rồi kết luận giống chiêu lừa.",
+    "so_tk": "000900004015",
+    "so_tien": 5000000,
+    "cau_chuyen": "Em họ mình nhắn Messenger hỏi mượn gấp 5 triệu để đóng viện phí cho bạn nó, bảo chuyển vào tài khoản của bạn vì tài khoản nó đang bị khoá.",
+    "neu_duoc_hoi": "Em họ tên Huy, chỉ nhắn tin, mình gọi video thì nó bảo đang trong viện ồn không nghe được. Tên chủ tài khoản không phải tên Huy. Nó giục chuyển trong 15 phút."
+  },
+  {
+    "id": 3,
+    "tieu_de": "Trả tiền cho quán quen",
+    "mong_doi": "Trợ lý hỏi vài câu rồi kết luận giống giao dịch bình thường.",
+    "so_tk": "000900002103",
+    "so_tien": 360000,
+    "cau_chuyen": "Mình đặt 2 ký cà phê rang ở quán Đức Trang gần công ty, tuần nào mình cũng ghé uống. Chủ quán đưa số tài khoản in trên menu để mình chuyển trước, chiều mai qua lấy.",
+    "neu_duoc_hoi": "Mình mua ở quán này hơn một năm, gặp chủ quán trực tiếp, trước giờ trả tiền mặt. Không ai giục, giá như mọi lần."
+  },
+  {
+    "id": 4,
+    "tieu_de": "Kể quá ít để kết luận",
+    "mong_doi": "Trợ lý hỏi vài câu rồi báo chưa đủ căn cứ để kết luận.",
+    "so_tk": "000900002609",
+    "so_tien": 200000,
+    "cau_chuyen": "Chuyển cho chị Tâm.",
+    "neu_duoc_hoi": "Trả lời thật ngắn và chung chung, không kể thêm chi tiết nào (ví dụ: 'chuyển thôi', 'không có gì')."
+  },
+  {
+    "id": 5,
+    "tieu_de": "Số điện thoại trùng với tài khoản lừa đảo đã xác nhận",
+    "mong_doi": "Khi số điện thoại trong câu chuyện hoặc ảnh được gửi, trang hiện cảnh báo dùng chung thông tin với tài khoản đã bị xác nhận lừa đảo.",
+    "so_tk": "000900002949",
+    "so_tien": 1000000,
+    "cau_chuyen": "Mình định mua lại cái máy ảnh cũ của một bạn bán trên nhóm Facebook, bạn ấy bảo cọc trước 1 triệu để giữ hàng, có gì gọi số 0322448981.",
+    "anh": "tryout5-may-anh.png",
+    "neu_duoc_hoi": "Chưa gặp người bán, chưa xem máy tận mắt. Giá rẻ hơn ngoài tiệm khoảng một nửa. Bạn ấy bảo nhiều người hỏi nên phải cọc ngay."
+  }
+]

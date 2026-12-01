@@ -10,4 +10,8 @@
 !scenarios/*.yaml
 !web/*.html
 !web/*.css
+!web/fonts/*.ttf
+!web/fonts/OFL.txt
+!web/samples/*.png
+!web/samples/tryouts.json
 !deploy/watcher.py

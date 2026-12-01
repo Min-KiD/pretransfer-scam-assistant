@@ -1,33 +1,205 @@
-body { font-family: system-ui, sans-serif; margin: 0; background: #f4f4f6; color: #222; }
-header { background: #a50064; color: #fff; padding: 10px 16px; display: flex; gap: 16px; align-items: center; }
-header a { color: #fff; }
-header .muted { color: #f6d6e8; }
-main { max-width: 760px; margin: 16px auto; padding: 0 12px; }
-.card { background: #fff; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
+/* The demo's look (U4): colours and the MoMo Trust typeface (web/fonts, SIL Open Font License) after the wallet
+   app's own screens; our own page, no logo or illustration from the app. Mobile first (390 px); on a computer the
+   customer page is a phone-width column on the grey page. The staff page keeps a desktop layout (body.wide). */
+@font-face { font-family: "MoMo Trust Sans"; src: url("fonts/MomoTrustSans-Regular.ttf") format("truetype");
+  font-weight: 400; font-display: swap; }
+@font-face { font-family: "MoMo Trust Sans"; src: url("fonts/MomoTrustSans-Medium.ttf") format("truetype");
+  font-weight: 500; font-display: swap; }
+@font-face { font-family: "MoMo Trust Sans"; src: url("fonts/MomoTrustSans-Bold.ttf") format("truetype");
+  font-weight: 700; font-display: swap; }
+@font-face { font-family: "MoMo Trust Display"; src: url("fonts/MomoTrustDisplay-Regular.ttf") format("truetype");
+  font-weight: 400; font-display: swap; }
+
+:root {
+  --pink: #E42488; --brand: #A50064; --pink-soft: #FCE4F0; --ink: #302A30; --muted: #6D6C6C; --page: #ECECF0;
+  --card: #FCFCFC; --line: #E4E4EC; --link: #1E6EEA; --off: #E4E4EC;
+  --red: #C4343C; --red-bg: #FDECEC; --amber: #D45028; --amber-bg: #FCF4DC; --amber-line: #FCECA4;
+  --light-bg: #FFFAEB; --graph: #6A3FB5; --graph-bg: #F1ECFA; --ok: #18A458; --ok-bg: #E4F4E8;
+  --radius: 16px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.45 "MoMo Trust Sans", system-ui, sans-serif; }
+h1, h2, h3 { margin: 0 0 8px; line-height: 1.25; }
+h1 { font: 400 22px/1.2 "MoMo Trust Display", "MoMo Trust Sans", sans-serif; }
+h2 { font-size: 18px; font-weight: 700; }
+h3 { font-size: 16px; font-weight: 700; margin-top: 14px; }
+p { margin: 6px 0; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
 .hidden { display: none !important; }
-label { display: block; margin: 8px 0; }
-input { padding: 6px; font-size: 1em; }
-button { padding: 6px 10px; margin: 2px; cursor: pointer; }
-.muted { color: #777; font-size: 0.9em; }
-#log { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
-.bubble { padding: 8px 10px; border-radius: 10px; max-width: 80%; white-space: pre-wrap; margin: 4px 0; }
-.bubble.assistant { background: #eee; align-self: flex-start; }
-.bubble.user { background: #a50064; color: #fff; align-self: flex-end; margin-left: auto; }
-#send { display: flex; gap: 6px; align-items: center; }
-#send #msg { flex: 1; }
+.muted { color: var(--muted); font-size: 14px; }
+.small { font-size: 13px; }
+
+/* Header band: light pink fading to white, as on the app's inner screens. */
+.topbar { background: linear-gradient(180deg, #F8C0D4 0%, #FBE3EC 60%, var(--page) 100%); padding: 14px 16px 18px; }
+.topbar .row { max-width: 430px; margin: 0 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.topbar h1 { flex: 1; min-width: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; background: rgba(255, 255, 255, .85); border-radius: 999px;
+  padding: 6px 12px; font-size: 14px; color: var(--ink); white-space: nowrap; }
+.pill a { color: var(--ink); }
+.topbar .sub { max-width: 430px; margin: 6px auto 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+main { max-width: 430px; margin: 0 auto; padding: 0 12px 24px; }
+.card { background: var(--card); border-radius: var(--radius); padding: 16px; margin-bottom: 12px;
+  box-shadow: 0 1px 2px rgba(48, 42, 48, .06); }
+footer.demo { max-width: 430px; margin: 0 auto; padding: 4px 16px 28px; text-align: center; color: var(--muted);
+  font-size: 12px; }
+
+/* Fields: labels in grey above, 16 px inputs (no zoom on iOS), underlined like the app's amount field. */
+label { display: block; margin: 10px 0; color: var(--muted); font-size: 14px; }
+input[type=text], input[type=number], input[type=password], input:not([type]) {
+  display: block; width: 100%; margin-top: 4px; padding: 10px 2px; font: 500 16px "MoMo Trust Sans", sans-serif;
+  color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+input:focus { outline: none; border-bottom-color: var(--pink); }
+input.amount { font: 400 30px/1.2 "MoMo Trust Display", "MoMo Trust Sans", sans-serif; padding: 6px 2px; }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--pink); vertical-align: middle; margin: 0 6px 0 0; }
+label.check { display: flex; align-items: center; color: var(--ink); font-size: 15px; min-height: 44px; margin: 4px 0; }
+
+/* Buttons: primary pink full width, secondary soft pink, both at least 44 px high. */
+button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+  padding: 10px 16px; border: 0; border-radius: 12px; font: 700 16px "MoMo Trust Sans", sans-serif; cursor: pointer;
+  background: var(--pink-soft); color: var(--pink); text-decoration: none; }
+button:hover, .btn:hover { filter: brightness(.97); text-decoration: none; }
+button:disabled { background: var(--off); color: #A9A8B0; cursor: default; filter: none; }
+button.primary { background: var(--pink); color: #fff; }
+button.primary:disabled { background: var(--off); color: #A9A8B0; }
+button.ghost { background: transparent; color: var(--pink); }
+button.block, .btn.block { display: flex; width: 100%; margin-top: 10px; }
+.actions { display: flex; gap: 10px; margin-top: 12px; }
+.actions > * { flex: 1; margin: 0; }
+.stack > * + * { margin-top: 8px; }
+
+/* Receiver card after the app's bank card, with the strip under it. */
+.receiver { border-radius: var(--radius); overflow: hidden; margin: 2px 0 10px; }
+.receiver .bank { background: #1A2BB8; color: #fff; padding: 14px 16px; display: flex; gap: 12px; align-items: center; }
+.receiver .bank .dot { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #fff; color: #1A2BB8;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
+.receiver .bank b { display: block; font-size: 16px; letter-spacing: .02em; }
+.receiver .bank span { font-size: 14px; opacity: .85; }
+.receiver .strip { background: #F1F1F5; color: var(--ink); padding: 8px 16px; font-size: 14px; }
+.facts { color: var(--muted); font-size: 14px; }
+
+/* The four warning states, after the app's risk sheet: a titled card with an icon and a word, never colour alone. */
+.state { border-radius: 14px; padding: 12px 14px 12px 50px; position: relative; margin: 0 0 12px; border: 1px solid; }
+.state::before { position: absolute; left: 14px; top: 12px; width: 26px; height: 26px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font: 700 15px/1 "MoMo Trust Sans", sans-serif;
+  color: #fff; }
+.state .title { display: block; font-weight: 700; margin-bottom: 2px; }
+.state.do { background: var(--red-bg); border-color: #F4C2C5; color: #6E1A20; }
+.state.do::before { content: "✕"; background: var(--red); }
+.state.vang { background: var(--amber-bg); border-color: var(--amber-line); color: #453F35; }
+.state.vang::before { content: "!"; background: var(--amber); }
+.state.vang_nhat, .state.nhac { background: var(--light-bg); border-color: #F6E7B8; color: #453F35; }
+.state.vang_nhat::before, .state.nhac::before { content: "i"; background: #C99A12; font-style: italic; }
+.state.do_thi { background: var(--graph-bg); border-color: #D9CCF2; color: #2E1F4F; }
+.state.do_thi::before { content: "⇄"; background: var(--graph); }
+
+/* Bottom sheet (the red confirm question), after the app's sheet: dimmed page, handle, title, actions. */
+.sheet-bg { position: fixed; inset: 0; background: rgba(30, 20, 30, .45); display: flex; align-items: flex-end;
+  justify-content: center; z-index: 10; }
+.sheet { background: var(--card); width: 100%; max-width: 430px; border-radius: 20px 20px 0 0; padding: 10px 16px 20px; }
+.sheet::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: #D0D0D8;
+  margin: 0 auto 12px; }
+.sheet h2 { text-align: center; }
+
+/* Chat after the app's assistant chat: assistant left in white, customer right in soft pink. */
+#chat.card { background: linear-gradient(180deg, #F3F4FA 0%, #FBF1F6 100%); }
+.chat-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.chat-head .av { width: 36px; height: 36px; border-radius: 50%; flex: none;
+  background: conic-gradient(from 200deg, #E42488, #8A5CF6, #3BA7F5, #E42488); }
+.chat-head b { display: block; }
+#log { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 2px; }  /* the page scrolls, as in the app */
+.bubble { padding: 10px 12px; border-radius: 16px; max-width: 86%; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: 15px; }
+.bubble.assistant { background: #fff; align-self: flex-start; border-bottom-left-radius: 6px;
+  box-shadow: 0 1px 2px rgba(48, 42, 48, .06); }
+.bubble.user { background: var(--pink-soft); color: var(--ink); align-self: flex-end; border-bottom-right-radius: 6px; }
+.bubble img.thumb { display: block; max-width: 140px; max-height: 180px; border-radius: 10px; margin-bottom: 6px; }
+.bubble.typing { color: var(--muted); font-style: italic; }
+.bubble.typing::after { content: ""; display: inline-block; width: 1.2em; text-align: left;
+  animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+#send { display: flex; gap: 8px; align-items: center; background: #fff; border-radius: 999px; padding: 4px 4px 4px 8px;
+  box-shadow: 0 1px 3px rgba(48, 42, 48, .12); margin-top: 6px; }
+#send #msg { flex: 1; margin: 0; border: 0; padding: 10px 4px; min-width: 0; }
+#send button { border-radius: 999px; min-width: 44px; padding: 10px 14px; }
+.file { margin: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
+  border-radius: 999px; color: var(--pink); font-weight: 700; font-size: 14px; cursor: pointer; }
 .file input { display: none; }
-.file { display: inline; border: 1px solid #aaa; border-radius: 4px; padding: 5px 8px; cursor: pointer; margin: 0; }
-.warn { padding: 8px; border-radius: 6px; font-weight: bold; }
-.warn.do { background: #fdd; color: #900; }
-.warn.vang { background: #fff4c2; color: #7a5b00; }
-.warn.vang_nhat { background: #fffbe6; color: #7a5b00; }
-.invite { background: #eef6ff; padding: 8px; border-radius: 6px; }
-table { border-collapse: collapse; margin: 6px 0; }
-td, th { border: 1px solid #ddd; padding: 3px 8px; font-size: 0.9em; }
-.cluster { border-top: 1px solid #eee; padding: 6px 0; }
-.tag { padding: 1px 6px; border-radius: 4px; font-size: 0.85em; background: #eee; }
-.tag.dang_bi_bao_cao { background: #fff4c2; }
-.tag.da_xac_nhan { background: #fdd; }
+.attach { display: flex; align-items: center; gap: 8px; margin: 6px 4px 0; font-size: 14px; color: var(--muted); }
+.attach img { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; }
+#send.hidden ~ #goi_y_anh, #send.hidden ~ .attach { display: none; }
+#goi_y_anh { margin: 8px 4px; }
+
+/* Conclusion: the verdict in words first, then the explanation, then the three choices. */
+.result { background: #fff; border-radius: 16px; padding: 14px; border-top: 6px solid var(--muted); align-self: stretch;
+  max-width: 100%; }
+.result .verdict { display: block; font: 400 21px/1.25 "MoMo Trust Display", "MoMo Trust Sans", sans-serif;
+  margin-bottom: 6px; }
+.result.giong_chieu_lua { border-top-color: var(--red); }
+.result.giong_chieu_lua .verdict { color: var(--red); }
+.result.giong_binh_thuong { border-top-color: var(--ok); }
+.result.giong_binh_thuong .verdict { color: #0F7A40; }
+.result.chua_du_can_cu { border-top-color: #C99A12; }
+.result.chua_du_can_cu .verdict { color: #7A5B00; }
+.result h3 { font-size: 15px; margin: 12px 0 4px; }
+.result ul { margin: 4px 0; padding-left: 20px; }
+#end { display: grid; gap: 8px; margin-top: 10px; }
+#end button { width: 100%; }
+
+/* "Gợi ý dùng thử" panel. */
+details.card > summary { cursor: pointer; font-weight: 700; font-size: 17px; list-style: none; display: flex;
+  align-items: center; justify-content: space-between; min-height: 28px; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary::after { content: "⌄"; color: var(--pink); font-size: 20px; }
+details.card[open] > summary::after { content: "⌃"; }
+.tryout { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.tryout:first-of-type { border-top: 0; }
+.tryout b { display: block; }
+.tryout .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.tryout .row button { flex: 1 1 auto; }
+.tryout .hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.demo-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.demo-list li { padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+.demo-list li a { font-weight: 700; display: inline-block; min-height: 24px; }
+
+/* Technical details: a switch in the header; per turn a grey block. */
+.switch { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: var(--ink); font-size: 14px;
+  min-height: 36px; cursor: pointer; }
+.switch input { appearance: none; width: 40px; height: 24px; border-radius: 12px; background: #CFCFD8; position: relative;
+  margin: 0; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; transition: left .15s; }
+.switch input:checked { background: var(--pink); }
+.switch input:checked::after { left: 19px; }
+.tech { align-self: stretch; background: #F4F4F7; border: 1px dashed #C9C9D3; border-radius: 12px; padding: 8px 10px;
+  font-size: 13px; color: #4A454A; overflow-wrap: anywhere; }
+.tech b { color: var(--ink); }
+.tech table { margin: 4px 0; }
+.tech td { border: 0; padding: 1px 8px 1px 0; font-size: 13px; }
+
+/* Login. */
+.login-card { margin-top: 8px; }
+.notice { border-radius: 12px; padding: 10px 12px; background: var(--red-bg); color: #6E1A20; font-size: 14px; }
+
+/* Staff page: a desktop layout with tables; on a phone the tables scroll sideways. */
+body.wide .topbar .row, body.wide main, body.wide footer.demo { max-width: 1200px; }
+body.wide .topbar .sub { max-width: 1200px; }
+body.wide .card { padding: 16px 20px; }
+table { border-collapse: collapse; margin: 8px 0; display: block; overflow-x: auto; max-width: 100%; }
+td, th { border-bottom: 1px solid var(--line); padding: 6px 10px; font-size: 14px; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+body.wide button { min-height: 36px; padding: 6px 12px; font-size: 14px; border-radius: 10px; }
+body:not(.tech-on) .tech { display: none; }
+.warn.do { color: var(--red); font-weight: 700; }
+.cluster { border-top: 1px solid var(--line); padding: 8px 0; }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; background: #EFEFF3; }
+.tag.dang_bi_bao_cao { background: var(--amber-bg); color: #6B4A00; }
+.tag.da_xac_nhan { background: var(--red-bg); color: #8A1C24; }
 details { margin: 6px 0; }
 label.inline { display: inline; margin: 0 0 0 6px; }
-#send.hidden + #goi_y_anh { display: none; }  /* the screenshot hint goes with the input row */
+
+@media (min-width: 900px) {
+  .topbar { padding-top: 20px; }
+}

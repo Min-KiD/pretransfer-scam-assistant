@@ -6,9 +6,10 @@
 <title>Trang nhân viên</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button>
-  <button id="reset">Khôi phục dữ liệu mẫu</button> <a href="/logout">Đăng xuất</a></header>
+<body class="wide">
+<header class="topbar"><div class="row"><h1>Trang nhân viên</h1>
+  <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload">Tải lại</button>
+  <button id="reset">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div></header>
 <main>
   <section class="card">
     <h2>Hàng chờ báo cáo</h2>
@@ -53,6 +54,7 @@
     <div id="d_body"></div>
   </section>
 </main>
+<footer class="demo">Bản demo dự thi MoMo Tech Contest 2026, không phải ứng dụng MoMo.</footer>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));

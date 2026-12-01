@@ -3,55 +3,98 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chuyển tiền mẫu</title>
+<title>Chuyển tiền · Kiểm tra trước khi chuyển</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>Chuyển tiền (mẫu)</b> <span id="who" class="muted"></span>
-  <a id="staff_link" class="hidden" href="staff.html">Trang nhân viên</a> <a href="/logout">Đăng xuất</a></header>
+<header class="topbar">
+  <div class="row"><h1>Chuyển tiền đến ngân hàng</h1><span id="who" class="pill hidden"></span></div>
+  <div class="sub">
+    <label class="switch"><input type="checkbox" id="tech_sw"> Xem chi tiết kỹ thuật</label>
+    <span id="staff_link" class="pill hidden"><a href="staff.html">Trang nhân viên</a></span>
+    <span class="pill"><a href="/logout">Đăng xuất</a></span>
+  </div>
+</header>
 <main>
+  <details id="tryouts" class="card">
+    <summary>Gợi ý dùng thử</summary>
+    <p class="muted">Chọn một tình huống: trang điền sẵn tài khoản và số tiền, rồi đặt câu chuyện vào ô trả lời khi trợ
+      lý bắt đầu hỏi. Bạn vẫn tự bấm gửi và tự trả lời các câu tiếp theo.</p>
+    <div id="tryout_list"></div>
+  </details>
+
   <section id="transfer" class="card">
-    <h2>Chuyển tiền</h2>
-    <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" placeholder="vd. 000123450007"></label>
+    <h2>Người nhận và số tiền</h2>
+    <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" inputmode="numeric"
+      placeholder="Nhập số tài khoản"></label>
     <datalist id="mau"></datalist>
-    <label>Số tiền (đ) <input id="so_tien" type="number" min="1000" step="1000" value="30000"></label>
-    <button id="btn_check">Tiếp tục</button>
-    <div class="muted">Tài khoản thử (dữ liệu tự dựng), bấm để điền:
-      <ul id="mau_list"></ul>
-      Khi một người kiểm tra và được kết luận "giống chiêu lừa", người đó được nhắc lại ở lần sau, người khác được hỏi
-      nhanh vài câu. Khi hai người khác nhau cùng được kết luận như vậy, tài khoản chuyển sang "đang bị báo cáo" cho
-      mọi người.
-    </div>
-    <div id="check_result"></div>
+    <label>Số tiền chuyển (đ) <input id="so_tien" class="amount" type="number" inputmode="numeric" min="1000" step="1000"
+      value="30000"></label>
+    <p id="tryout_note" class="muted hidden"></p>
+    <button id="btn_check" class="primary block">Tiếp tục</button>
+    <details>
+      <summary class="muted">Tài khoản thử (dữ liệu tự dựng), bấm để điền</summary>
+      <ul id="mau_list" class="demo-list"></ul>
+      <p class="muted small">Khi một người kiểm tra và được kết luận "giống chiêu lừa", người đó được nhắc lại ở lần sau,
+        người khác được hỏi nhanh vài câu. Khi hai người khác nhau cùng được kết luận như vậy, tài khoản chuyển sang
+        "đang bị báo cáo" cho mọi người.</p>
+    </details>
   </section>
 
+  <section id="check_result" class="card hidden"></section>
+
   <section id="chat" class="card hidden">
-    <h2>Kiểm tra nhanh</h2>
-    <div id="warn"></div>
+    <div class="chat-head"><div class="av"></div><div><b>Kiểm tra nhanh</b>
+      <span class="muted">Vài câu hỏi trước khi bạn chuyển</span></div></div>
+    <div id="warn" class="hidden"></div>
     <div id="log"></div>
-    <details id="why"><summary>Vì sao hỏi câu này</summary><div id="why_body"></div></details>
     <form id="send">
+      <label class="file" title="Gửi ảnh">Ảnh<input id="img" type="file" accept="image/*"></label>
       <input id="msg" autocomplete="off" placeholder="Nhập câu trả lời...">
-      <label class="file">Gửi ảnh <input id="img" type="file" accept="image/*"></label>
-      <button>Gửi</button>
+      <button class="primary" id="send_btn">Gửi</button>
     </form>
+    <div id="attach" class="attach hidden"><img id="attach_img" alt=""><span id="attach_name"></span>
+      <button type="button" class="ghost" id="attach_x">Bỏ ảnh</button></div>
     <p id="goi_y_anh" class="muted">Bạn có thể gửi ảnh chụp đoạn chat với người nhận: chụp phần có lời đề nghị chuyển tiền, số tài khoản, số điện thoại hoặc đường link.</p>
-    <button id="stop" type="button">Dừng, tôi muốn chuyển</button>
+    <button id="stop" type="button" class="block">Dừng, tôi muốn chuyển</button>
     <div id="end" class="hidden">
-      <button data-nut="dung_lai">Dừng lại</button>
+      <button data-nut="dung_lai" class="primary">Dừng lại</button>
       <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
       <button data-nut="van_chuyen">Vẫn chuyển</button>
     </div>
     <p id="done_note" class="muted"></p>
   </section>
 </main>
+<footer class="demo">Bản demo dự thi MoMo Tech Contest 2026, không phải ứng dụng MoMo.</footer>
+
+<div id="sheet" class="sheet-bg hidden">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet_title">
+    <h2 id="sheet_title">Xác nhận chuyển tiền</h2>
+    <div class="state do"><span class="title">Đã xác nhận lừa đảo</span><span id="sheet_text"></span></div>
+    <div class="actions"><button id="sheet_no" class="primary">Quay lại</button><button id="sheet_yes">Vẫn chuyển</button></div>
+  </div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
-let sid = null, rcv = null, names = {};  // rcv: the receiver of the open check
-// The customer sees the questions and, at the end, the conclusion, its signs and what to check. The model's guess,
-// the screenshot reading and the conclusion's internals are for testing only: open the page with ?debug=1.
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let sid = null, rcv = null, names = {}, done = false;  // rcv: the receiver of the open check
+let pending = null, pendingImg = null;  // the try-out whose story goes into the input when its chat opens
+// "Xem chi tiết kỹ thuật": the model's guess, the screenshot reading, which model answered and how long each call took.
+// Off by default for customers; remembered in this browser; ?debug=1 still turns it on.
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
-if (!DEBUG) $("why").classList.add("hidden");
+$("tech_sw").checked = DEBUG || localStorage.getItem("ky_thuat") === "1";
+document.body.classList.toggle("tech-on", $("tech_sw").checked);
+$("tech_sw").onchange = () => {
+  localStorage.setItem("ky_thuat", $("tech_sw").checked ? "1" : "0");
+  document.body.classList.toggle("tech-on", $("tech_sw").checked);
+};
+const VERDICT = {giong_chieu_lua: "Giống chiêu lừa", giong_binh_thuong: "Giống giao dịch bình thường",
+  chua_du_can_cu: "Chưa đủ căn cứ để kết luận"};
+const NHAN = {moi: "người nhận mới", quen: "người nhận quen", dang_bi_bao_cao: "đang bị người dùng báo cáo",
+  da_xac_nhan: "đã được xác nhận lừa đảo"};
+const KIND = {chat: "Trò chuyện", reader: "Đọc ảnh", ocr: "Đối chiếu OCR", dien_bang: "Điền bảng câu chuyện",
+  ket_luan: "Viết lời kết luận"};
+
 // The demo accounts (GET /demo/accounts): two hand-made ones, then one demo-world account per behaviour.
 fetch("/demo/accounts").then(r => r.ok ? r.json() : []).then(list => {
   for (const x of list) {
@@ -67,9 +110,62 @@ fetch("/demo/accounts").then(r => r.ok ? r.json() : []).then(list => {
 });
 fetch("/me").then(r => r.ok ? r.json() : null).then(u => {
   if (!u) return;
-  $("who").textContent = `Đăng nhập: ${u.ten}`;
+  $("who").textContent = u.ten;
+  $("who").classList.remove("hidden");
   if (u.vai === "nhan_vien") $("staff_link").classList.remove("hidden");
 });
+
+// "Gợi ý dùng thử" (web/samples/tryouts.json): a button only fills the fields and the input; sending stays the
+// customer's, through the same form as typing.
+if (matchMedia("(min-width: 900px)").matches) $("tryouts").open = true;
+fetch("samples/tryouts.json").then(r => r.ok ? r.json() : []).then(list => {
+  for (const t of list) {
+    const d = document.createElement("div");
+    d.className = "tryout";
+    d.innerHTML = `<b>${t.id}. ${esc(t.tieu_de)}</b><span class="muted">${esc(t.mong_doi)}</span>
+      <div class="row"><button type="button" class="primary use">Dùng tình huống này</button>${t.anh
+        ? `<button type="button" class="use_img">Dùng ảnh mẫu</button>
+           <a class="small" href="samples/${esc(t.anh)}" download>Tải ảnh</a>` : ""}</div>
+      <p class="hint">Nếu trợ lý hỏi thêm: ${esc(t.neu_duoc_hoi)}</p>`;
+    d.querySelector(".use").onclick = () => useTryout(t);
+    if (t.anh) d.querySelector(".use_img").onclick = () => useSample(t);
+    $("tryout_list").appendChild(d);
+  }
+});
+function chatOpenFor(so_tk) { return sid && !done && rcv === so_tk && !$("chat").classList.contains("hidden"); }
+function useTryout(t) {
+  if (chatOpenFor(t.so_tk)) { $("msg").value = t.cau_chuyen; $("msg").focus(); return; }
+  $("so_tk").value = t.so_tk;
+  $("so_tien").value = t.so_tien;
+  pending = t;
+  pendingImg = null;
+  note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện sẽ nằm sẵn trong ô trả lời.`);
+  $("transfer").scrollIntoView({behavior: "smooth", block: "start"});
+}
+function useSample(t) {
+  if (chatOpenFor(t.so_tk)) { attachSample(t.anh); return; }
+  if ($("so_tk").value !== t.so_tk) useTryout(t);
+  if (t.anh_luc === "sau") return;  // this sample answers the assistant's question: attach it once the chat is open
+  pendingImg = t.anh;
+  note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện và ảnh mẫu sẽ nằm sẵn ở ô trả lời.`);
+}
+function note(text) { $("tryout_note").textContent = text; $("tryout_note").classList.remove("hidden"); }
+async function attachSample(name) {  // the sample becomes the file input's file, as if the customer had picked it
+  const blob = await (await fetch(`samples/${name}`)).blob();
+  const dt = new DataTransfer();
+  dt.items.add(new File([blob], name, {type: blob.type || "image/png"}));
+  $("img").files = dt.files;
+  showAttach();
+}
+function showAttach() {
+  const f = $("img").files[0];
+  $("attach").classList.toggle("hidden", !f);
+  if (!f) return;
+  $("attach_img").src = URL.createObjectURL(f);
+  $("attach_name").textContent = f.name;
+}
+$("img").onchange = showAttach;
+$("attach_x").onclick = () => { $("img").value = ""; showAttach(); };
 
 const BUSY = "Hệ thống đang bận, bạn thử lại sau ít phút nhé.";
 async function api(path, body, form) {
@@ -86,68 +182,89 @@ async function api(path, body, form) {
   }
   return r.json();
 }
-function say(role, text) {
+function add(el) { $("log").appendChild(el); $("log").scrollTop = 1e9; return el; }
+function say(role, text, imgUrl) {
   const d = document.createElement("div");
   d.className = "bubble " + role;
-  d.textContent = text;
-  $("log").appendChild(d);
-  $("log").scrollTop = 1e9;
-}
-function sayList(title, items) {
-  if (!items || !items.length) return;
-  const d = document.createElement("div");
-  d.className = "bubble assistant";
-  const p = document.createElement("p");
-  p.textContent = title;
-  const ul = document.createElement("ul");
-  for (const x of items) {
-    const li = document.createElement("li");
-    li.textContent = x;
-    ul.appendChild(li);
+  if (imgUrl) {
+    const im = document.createElement("img");
+    im.className = "thumb";
+    im.src = imgUrl;
+    im.alt = "Ảnh bạn gửi";
+    d.appendChild(im);
   }
-  d.append(p, ul);
-  $("log").appendChild(d);
-  $("log").scrollTop = 1e9;
+  if (text) d.appendChild(document.createTextNode(text));
+  return add(d);
 }
-function showTurn(t) {
+function list(title, items) {
+  if (!items || !items.length) return "";
+  return `<h3>${esc(title)}</h3><ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`;
+}
+// While a turn runs (a screenshot turn takes about 6 s): a "đang trả lời" bubble and every control off.
+async function turn(run) {
+  const typing = say("assistant typing", "Đang trả lời");
+  for (const el of [$("send_btn"), $("msg"), $("img"), $("stop")]) el.disabled = true;
+  const t0 = performance.now();
+  try { showTurn(await run(), (performance.now() - t0) / 1000); }
+  catch (e) { say("assistant", e.message); }
+  finally {
+    typing.remove();
+    for (const el of [$("send_btn"), $("msg"), $("img"), $("stop")]) el.disabled = false;
+  }
+}
+function showTurn(t, secs) {
   names = t.ten_kich_ban || names;
-  say("assistant", t.text);
-  if (t.ket_luan) {
-    sayList("Dấu hiệu của tình huống này:", t.ket_luan.dau_hieu);
-    sayList("Trước khi chuyển, bạn nên:", t.ket_luan.viec_can_kiem_tra);
+  if (t.ket_luan) {  // the result card: the verdict in words, the explanation, then the signs and what to check
+    const k = t.ket_luan;
+    const d = document.createElement("div");
+    d.className = "result " + k.muc;
+    d.innerHTML = `<span class="verdict">${esc(VERDICT[k.muc] || "")}</span><p>${esc(t.text)}</p>${
+      list("Dấu hiệu của tình huống này", k.dau_hieu)}${list("Trước khi chuyển, bạn nên", k.viec_can_kiem_tra)}`;
+    add(d);
+  } else {
+    say("assistant", t.text);
   }
   if (t.canh_bao_do_thi && !$("warn").classList.contains("do")) {  // this session's clues (M4): one fixed sentence
-    $("warn").className = "warn vang";
-    $("warn").textContent = t.loi_do_thi;
+    showState({cls: "do_thi", title: "Trùng thông tin với tài khoản lừa đảo", text: t.loi_do_thi});
   }
-  if (DEBUG) showInternals(t);
+  add(techTurn(t, secs));
   if (t.done) {
+    done = true;
     $("send").classList.add("hidden");
     $("stop").classList.add("hidden");
     $("end").classList.remove("hidden");
   }
 }
-function showInternals(t) {
-  const dist = Object.entries(t.phan_phoi).map(([k, p]) =>
-    `<tr><td>${names[k] || k}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("");
-  let extra = "";
-  if (t.kind === "xac_nhan") {
-    extra = `<p>Câu xác nhận số tài khoản: ${t.vi_sao.y_nghia}.</p>`;
-  } else if (t.vi_sao) {
-    extra = `<p>Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${t.vi_sao.ten}</b>.</p>`;
-  } else if (t.ket_luan) {
+function techTurn(t, secs) {
+  const d = document.createElement("div");
+  d.className = "tech";
+  const rows = [];
+  if (t.kind === "xac_nhan") rows.push(`Câu xác nhận số tài khoản: ${esc(t.vi_sao.y_nghia)}.`);
+  else if (t.vi_sao) rows.push(`Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${esc(t.vi_sao.ten)}</b>.`);
+  else if (t.ket_luan) {
     const k = t.ket_luan;
-    extra = `<p>Kết luận <b>${k.muc}</b>, tình huống do mô hình chọn: ${names[k.top]}. Căn cứ trong bảng câu chuyện: ${
-      k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`).join("; ") || "chưa có"}</p>`;
+    rows.push(`Kết luận <b>${esc(VERDICT[k.muc] || k.muc)}</b>; tình huống mô hình chọn: ${esc(names[k.top] || k.top)}.
+      Căn cứ trong bảng câu chuyện: ${esc(k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`)
+      .join("; ") || "chưa có")}.`);
   }
   if (t.doc_anh) {
-    const a = t.doc_anh;
-    extra = `<p>Đọc từ ảnh: trường ${a.truong.join(", ") || "không có"}; chuỗi ${Object.entries(a.chuoi)
-      .filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "không có"}${
-      a.khong_chac.length ? `; chưa chắc: ${a.khong_chac.join(", ")}` : ""}${
-      a.mau_thuan.length ? `; mâu thuẫn: ${a.mau_thuan.join("; ")}` : ""}.</p>` + extra;
+    const a = t.doc_anh, fix = Object.entries(a.ocr_sua || {}).flatMap(([k, m]) =>
+      Object.entries(m).map(([x, y]) => `${k} ${x} → ${y}`));
+    rows.push(`Đọc từ ảnh: trường ${esc(a.truong.join(", ") || "không có")}; chuỗi ${esc(Object.entries(a.chuoi)
+      .filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "không có")}${
+      a.khong_chac.length ? `; chưa chắc: ${esc(a.khong_chac.join(", "))}` : ""}${
+      a.mau_thuan.length ? `; mâu thuẫn: ${esc(a.mau_thuan.join("; "))}` : ""}; OCR sửa: ${esc(fix.join(", ") || "không")}.`);
   }
-  $("why_body").innerHTML = extra + (dist ? `<p>Phân phối kịch bản (5 cao nhất):</p><table>${dist}</table>` : "");
+  for (const c of t.ky_thuat || []) {
+    const before = c.du_phong_sau.map(f => `${esc(f.model)}: ${esc(f.reason)}`).join(", ");
+    rows.push(`${esc(KIND[c.loai] || c.loai)}: ${c.mo_hinh ? `<b>${esc(c.mo_hinh)}</b>` : "không mô hình nào trả lời"}${
+      before ? ` (dự phòng sau ${before})` : ""} · ${c.giay.toFixed(1)} s`);
+  }
+  if (secs) rows.push(`Cả lượt: ${secs.toFixed(1)} s.`);
+  const dist = Object.entries(t.phan_phoi || {}).map(([k, p]) =>
+    `<tr><td>${esc(names[k] || k)}</td><td>${(100 * p).toFixed(1)}%</td></tr>`).join("");
+  d.innerHTML = rows.map(r => `<div>${r}</div>`).join("") + (dist ? `<table>${dist}</table>` : "");
+  return d;
 }
 const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";
 function warnText(c) {  // the receiver's label in one sentence
@@ -155,70 +272,124 @@ function warnText(c) {  // the receiver's label in one sentence
     : c.vang_nhat ? c.loi_vang_nhat  // light yellow (U2): the reporter's own sentence, or the neutral reminder
     : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.") : "";
 }
+function stateOf(c) {  // the warning card: a word and an icon per state, the sentence is warnText's
+  const text = warnText(c);
+  if (!text) return null;
+  if (c.canh_bao === "do") return {cls: "do", title: "Đã xác nhận lừa đảo", text};
+  if (c.vang_nhat) return c.khach_da_bao ? {cls: "vang_nhat", title: "Lần kiểm tra trước của bạn", text}
+    : {cls: "nhac", title: "Lưu ý", text};
+  if (c.do_thi) return {cls: "do_thi", title: "Trùng thông tin với tài khoản lừa đảo", text};
+  return {cls: "vang", title: "Có người báo cáo", text};
+}
+function showState(s) {
+  const w = $("warn");
+  w.className = s ? "state " + s.cls : "hidden";
+  w.innerHTML = s ? `<span class="title">${esc(s.title)}</span>${esc(s.text)}` : "";
+}
+function askRed() {  // the red receiver's "Bỏ qua, chuyển" asks once more
+  return new Promise(res => {
+    $("sheet_text").textContent = RED_SKIP;
+    $("sheet").classList.remove("hidden");
+    $("sheet_yes").onclick = () => { $("sheet").classList.add("hidden"); res(true); };
+    $("sheet_no").onclick = () => { $("sheet").classList.add("hidden"); res(false); };
+  });
+}
+function techCheck(c) {
+  return `<div class="tech">Nhãn: ${esc(c.nhan)}; cảnh báo: ${esc(c.canh_bao ?? "không")}; đồ thị: ${c.do_thi ? "có" : "không"};
+    vàng nhạt: ${c.vang_nhat ? (c.khach_da_bao ? "có, từ lần kiểm tra của bạn" : "có, lời nhắc nhẹ") : "không"}; trò chuyện:
+    ${esc(c.tro_chuyen)}${c.quen_voi_khach ? "; quen với bạn" : ""}.</div>`;
+}
 $("btn_check").onclick = async () => {
   $("chat").classList.add("hidden");
   $("end").classList.add("hidden");
   $("send").classList.remove("hidden");
   $("stop").classList.remove("hidden");
   $("done_note").textContent = "";
+  $("tryout_note").classList.add("hidden");
+  $("btn_check").disabled = true;
   let c;
   try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
-  catch (e) { $("check_result").textContent = e.message; return; }
+  catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
+  finally { $("btn_check").disabled = false; }
   showReceiver(c, c.khong_nhac);
 };
+function box(html) {
+  $("check_result").innerHTML = html;
+  $("check_result").classList.remove("hidden");
+}
+function receiverCard(c, strip) {
+  const bank = (c.ngan_hang || "").replace(/\s+/g, "").slice(0, 3).toUpperCase() || "?";
+  const facts = c.ho_so ? `<p class="facts">${esc(c.ho_so.cau.join(" "))}</p>` : "";  // facts only, never a reassurance
+  return `<div class="receiver"><div class="bank"><div class="dot">${esc(bank)}</div><div><b>${
+    esc(c.chu_tk || "Chưa có thông tin chủ tài khoản")}</b><span>${esc(c.so_tk)}${c.ngan_hang ? ` - ${esc(c.ngan_hang)}` : ""
+    }</span></div></div><div class="strip">${esc(strip)}</div></div>${facts}`;
+}
 function showReceiver(c, quiet) {
-  const who = c.chu_tk ? `${c.chu_tk} - ${c.ngan_hang}` : "chưa có thông tin chủ tài khoản";
-  const box = $("check_result");
-  const facts = c.ho_so ? `<p class="muted">${c.ho_so.cau.join(" ")}</p>` : "";  // facts only, never a reassurance
   if (c.tro_chuyen === "khong") {
-    box.innerHTML = `<p>${who}. Người nhận quen. <button id="go">Chuyển</button></p>${facts}`;
+    box(receiverCard(c, "Người nhận quen") + `<button id="go" class="primary block">Chuyển</button>` + techCheck(c));
     $("go").onclick = () => doneTransfer(c.so_tk);
     return;
   }
   if (quiet) {  // "Không nhắc lại" holds for this customer: one quiet line, no invitation, no chat
-    box.innerHTML = `<p class="muted">${who}. ${warnText(c) || "Người nhận mới."} Bạn đã chọn không nhắc lại với tài
-      khoản này. <a href="#" id="again">Kiểm tra lại</a> <button id="skip">Chuyển</button></p>`;
-    $("again").onclick = (e) => { e.preventDefault(); showReceiver(c, false); };
+    box(receiverCard(c, "Bạn đã chọn không nhắc lại với tài khoản này") + `<p class="muted">${
+      esc(warnText(c) || "Người nhận mới.")}</p><div class="actions"><button id="again">Kiểm tra lại</button>
+      <button id="skip" class="primary">Chuyển</button></div>` + techCheck(c));
+    $("again").onclick = () => showReceiver(c, false);
     $("skip").onclick = () => skipCheck(c, false);
     return;
   }
   const opt = c.co_the_khong_nhac
-    ? ` <label class="inline"><input type="checkbox" id="no_remind"> Không nhắc lại với tài khoản này</label>` : "";
+    ? `<label class="check"><input type="checkbox" id="no_remind"> Không nhắc lại với tài khoản này</label>` : "";
   if (c.tro_chuyen === "moi_kiem_tra") {
-    box.innerHTML = `<p>${who}.</p>${facts}<p class="invite">${c.loi_moi} <button id="yes">Kiểm tra</button> <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
+    box(receiverCard(c, "Người nhận mới") + `<p class="invite">${esc(c.loi_moi)}</p>
+      <button id="yes" class="primary block">Kiểm tra</button><button id="skip" class="block">Bỏ qua, chuyển</button>${opt}`
+      + techCheck(c));
     $("yes").onclick = () => begin(c);
-  } else {  // yellow or red: the chat opens as before, with a way past it
-    box.innerHTML = `<p>${who}. <button id="skip">Bỏ qua, chuyển</button>${opt}</p>${facts}`;
+  } else {  // yellow, red, light yellow: the chat opens as before, with a way past it
+    const s = stateOf(c);
+    box(receiverCard(c, s ? s.title : "Người nhận mới") + `<button id="skip" class="block">Bỏ qua, chuyển</button>${opt}`
+      + techCheck(c));
     begin(c);
   }
-  $("skip").onclick = () => {
-    if (c.canh_bao === "do" && !confirm(RED_SKIP)) return;
+  $("skip").onclick = async () => {
+    if (c.canh_bao === "do" && !(await askRed())) return;
     skipCheck(c, !!($("no_remind") && $("no_remind").checked));
   };
 }
 async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is recorded for staff
   try { await api("/transfer/skip", {so_tk: c.so_tk, so_tien: +$("so_tien").value, khong_nhac: noRemind}); }
-  catch (e) { $("check_result").textContent = e.message; return; }
+  catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
   $("chat").classList.add("hidden");
-  $("check_result").innerHTML = "<p>Đã chuyển (mẫu).</p>";
+  box("<p>Đã chuyển (giao dịch mẫu).</p>");
 }
-async function doneTransfer(so_tk) {  // a completed (mock) transfer: next time this receiver is familiar for you
-  try { await api("/transfer/done", {so_tk, so_tien: +$("so_tien").value}); }
-  catch (e) { $("check_result").textContent = e.message; return false; }
-  $("check_result").innerHTML = "<p>Đã chuyển (mẫu).</p>";
+// A completed (mock) transfer. Familiar next time only after "Vẫn chuyển" on a check of yours that ended "giống giao
+// dịch bình thường" (nguon sau_binh_thuong, app/world.py); a skip or any other transfer changes nothing for next time.
+async function doneTransfer(so_tk) {
+  let r;
+  try { r = await api("/transfer/done", {so_tk, so_tien: +$("so_tien").value}); }
+  catch (e) { box(`<p>${esc(e.message)}</p>`); return false; }
+  box("<p>Đã chuyển (giao dịch mẫu).</p>" + (r.nguon === "sau_binh_thuong"
+    ? `<p class="muted">Lần sau chuyển cho người nhận này, trang sẽ không hỏi lại.</p>` : ""));
   return true;
 }
 async function begin(c) {
-  $("warn").className = c.canh_bao ? "warn " + c.canh_bao : "";
-  $("warn").textContent = warnText(c);
+  showState(stateOf(c));
   $("chat").classList.remove("hidden");
   rcv = c.so_tk;
+  done = false;
+  sid = null;
   $("log").innerHTML = "";
-  try {
+  $("img").value = "";
+  showAttach();
+  await turn(async () => {
     const t = await api("/sessions", {so_tk: c.so_tk, so_tien: +$("so_tien").value});
     sid = t.session_id;
-    showTurn(t);
-  } catch (e) { say("assistant", e.message); }
+    return t;
+  });
+  if (pending && pending.so_tk === c.so_tk) $("msg").value = pending.cau_chuyen;
+  if (pendingImg && pending && pending.so_tk === c.so_tk) await attachSample(pendingImg);
+  pending = pendingImg = null;
+  $("chat").scrollIntoView({behavior: "smooth", block: "start"});
 }
 $("send").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -227,21 +398,19 @@ $("send").onsubmit = async (ev) => {
   const f = new FormData();
   f.append("text", text);
   if (file) f.append("image", file);
-  say("user", text + (file ? ` [ảnh: ${file.name}]` : ""));
+  say("user", text, file ? URL.createObjectURL(file) : null);
   $("msg").value = ""; $("img").value = "";
-  try { showTurn(await api(`/sessions/${sid}/messages`, null, f)); }
-  catch (e) { say("assistant", e.message); }
+  showAttach();
+  await turn(() => api(`/sessions/${sid}/messages`, null, f));
 };
-$("stop").onclick = async () => {  // the first press asks for one more answer; the next one concludes
-  try { showTurn(await api(`/sessions/${sid}/stop`, {})); }
-  catch (e) { say("assistant", e.message); }
-};
+$("stop").onclick = () => turn(() => api(`/sessions/${sid}/stop`, {}));  // first press asks once more, next concludes
 document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
   let r;
   try { r = await api(`/sessions/${sid}/decision`, {nut: b.dataset.nut}); }
   catch (e) { $("done_note").textContent = e.message; return; }
   $("end").classList.add("hidden");
-  $("done_note").textContent = `Đã ghi báo cáo #${r.report_id}. Nhãn tài khoản nhận hiện là: ${r.nhan_tai_khoan}.`;
+  $("done_note").textContent = `Đã ghi lựa chọn của bạn (báo cáo #${r.report_id}). Tài khoản nhận hiện là ${
+    NHAN[r.nhan_tai_khoan] || "người nhận mới"}.`;
   if (b.dataset.nut === "van_chuyen") doneTransfer(rcv);
 });
 </script>

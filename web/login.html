@@ -3,28 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Đăng nhập</title>
+<title>Đăng nhập · Kiểm tra trước khi chuyển tiền</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>Chuyển tiền (mẫu)</b></header>
+<header class="topbar"><div class="row"><h1>Kiểm tra trước khi chuyển tiền</h1></div></header>
 <main>
-  <section class="card">
+  <section class="card login-card">
     <h2>Đăng nhập</h2>
     <form id="login">
       <label>Tên đăng nhập <input id="ten" autocomplete="username" autocapitalize="none" required></label>
       <label>Mật khẩu <input id="mat_khau" type="password" autocomplete="current-password" required></label>
-      <button>Đăng nhập</button>
+      <button class="primary block">Đăng nhập</button>
     </form>
-    <p id="loi" class="warn do hidden"></p>
-    <div class="muted">Tài khoản thử, dùng chung một mật khẩu do ban tổ chức gửi:
-      <ul>
-        <li><b>user1</b>, <b>user2</b>, <b>user3</b>: khách hàng, dùng trang chuyển tiền</li>
-        <li><b>admin</b>: nhân viên, dùng trang nhân viên</li>
-      </ul>
-    </div>
+    <p id="loi" class="notice hidden"></p>
+  </section>
+  <section class="card">
+    <h2>Tài khoản thử</h2>
+    <p class="muted">Dùng chung một mật khẩu do ban tổ chức gửi.</p>
+    <ul class="demo-list">
+      <li><b>user1</b>, <b>user2</b>, <b>user3</b>: khách hàng, dùng trang chuyển tiền</li>
+      <li><b>admin</b>: nhân viên, dùng trang nhân viên</li>
+    </ul>
   </section>
 </main>
+<footer class="demo">Bản demo dự thi MoMo Tech Contest 2026, không phải ứng dụng MoMo.</footer>
 <script>
 const $ = (id) => document.getElementById(id);
 $("login").onsubmit = async (ev) => {

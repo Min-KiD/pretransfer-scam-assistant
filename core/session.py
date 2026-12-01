@@ -398,7 +398,7 @@ def add_image(state: dict, image: bytes) -> dict:
     elif paying and paying in accs:
         state["image_compared"] = True
     return {"truong": sorted(fields), "chuoi": strings, "khong_chac": t["khong_chac"],
-            "mau_thuan": list(state["image_conflicts"])}
+            "mau_thuan": list(state["image_conflicts"]), "ocr_sua": repairs}
 
 
 def start(state: dict, scen: dict[str, Scenario], opening: str | None = None) -> dict:

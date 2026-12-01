@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import threading
 import time
 import uuid
@@ -58,6 +59,7 @@ app = FastAPI(title="Trợ lý hỏi lại trước khi chuyển tiền", lifesp
 SCEN, SCEN_ISSUES = load()
 db = DB()
 WEB = Path(__file__).resolve().parent.parent / "web"
+mimetypes.add_type("font/ttf", ".ttf")  # web/fonts: the slim image has no MIME table, so .ttf would be text/plain
 DEMO_ACCOUNTS = W.examples(W.read_world())  # the page's list of demo accounts (U3b), from the demo world's file
 
 
@@ -190,9 +192,17 @@ class SessionIn(BaseModel):
     ten_khop: Literal["co", "khong"] | None = None
 
 
-def _turn_out(sid: str, turn: dict, state: dict) -> dict:
+def _call_view(c: dict) -> dict:
+    """One model call for "Xem chi tiết kỹ thuật": the kind, the model that answered (None: none did), the ones that
+    failed or were skipped before it with a short reason, and the seconds. Names and codes only (core.session.record)."""
+    return {"loai": c["kind"], "mo_hinh": c["model"], "du_phong_sau": c["failed"], "giay": c["seconds"]}
+
+
+def _turn_out(sid: str, turn: dict, state: dict, since: int) -> dict:
+    """since: how many model calls the session had before this turn; the ones after it are this turn's ky_thuat."""
     out = {"session_id": sid, "text": turn["text"], "kind": turn["kind"], "done": state["done"],
-           "so_cau_da_hoi": len(state["asked"]), "phan_phoi": turn.get("phan_phoi", {}), "ten_kich_ban": scen_names()}
+           "so_cau_da_hoi": len(state["asked"]), "phan_phoi": turn.get("phan_phoi", {}), "ten_kich_ban": scen_names(),
+           "ky_thuat": [_call_view(c) for c in state["calls"][since:]]}
     if turn["kind"] == "cau_hoi":  # the chat model's current guess (free asking: no field, no entropy)
         g = turn["du_doan"]
         out["vi_sao"] = {"du_doan": g, "ten": SCEN[g].ten if g in SCEN else "chưa đủ căn cứ"}
@@ -270,7 +280,7 @@ def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, so_tk, body.so_tien, state, khach=user["ten"])
     _save_report(sid, so_tk, body.so_tien, state)
-    return _with_graph_warning(_turn_out(sid, turn, state), so_tk, state, [body.tin_mo_dau or ""])
+    return _with_graph_warning(_turn_out(sid, turn, state, 0), so_tk, state, [body.tin_mo_dau or ""])
 
 
 def _session(sid: str) -> dict:
@@ -302,13 +312,14 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
         raise HTTPException(400, "cần chữ hoặc ảnh")
     if data and len(data) > 8 * 1024 * 1024:
         raise HTTPException(413, "ảnh quá 8 MB")
+    n0 = len(state["calls"])
     turn = S.answer(state, SCEN, text, image=data)
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
     _save_report(sid, row["so_tk"], row["so_tien"], state)
     texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
-    return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+    return _with_graph_warning(_turn_out(sid, turn, state, n0), row["so_tk"], state, texts)
 
 
 @app.post("/sessions/{sid}/stop", dependencies=[Depends(own_session)])
@@ -319,12 +330,13 @@ def stop(sid: str):
     state = row["state"]
     if state["done"]:
         raise HTTPException(409, "phiên đã kết luận")
+    n0 = len(state["calls"])
     turn = S.stop(state, SCEN)
     db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
     _save_report(sid, row["so_tk"], row["so_tien"], state)
     texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
-    return _with_graph_warning(_turn_out(sid, turn, state), row["so_tk"], state, texts)
+    return _with_graph_warning(_turn_out(sid, turn, state, n0), row["so_tk"], state, texts)
 
 
 def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
