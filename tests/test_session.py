@@ -165,6 +165,14 @@ def test_template_conclusion_for_not_enough(stub, monkeypatch):
     assert infer.GENERIC_CHECKS[0] in c["loi"]
 
 
+def test_template_conclusion_lists_the_usual_signs_except_under_looks_ordinary():
+    signs, checks = ["dấu hiệu một"], ["việc một"]
+    for muc, shown in (("giong_chieu_lua", True), ("chua_du_can_cu", True), ("giong_binh_thuong", False)):
+        text = session.template_conclusion(infer.Conclusion(muc, "ship", 0.9, {}, signs, checks), "Tên")
+        assert ("Dấu hiệu thường gặp của kiểu tình huống này: dấu hiệu một." in text) is shown, muc
+        assert "Trước khi chuyển, bạn nên: việc một." in text
+
+
 def test_reader_failure_continues_as_text(stub, monkeypatch):
     monkeypatch.setattr(reader, "READERS", [broken])
     stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "Qua kênh nào?")]

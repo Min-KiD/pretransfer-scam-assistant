@@ -221,8 +221,9 @@ class DB:
 
     def report_clues(self) -> list[dict]:
         """Every report without its content: what the account graph (M4) and the report rule (U2) need, cheap at
-        thousands of reports."""
-        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc, khach FROM reports "
+        thousands of reports; san_kho_phan_biet: the look-alike floor lowered it (the scam scenario's id, else None)."""
+        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc, khach, "
+                      "json_extract(noi_dung, '$.ket_luan.san_kho_phan_biet') AS san_kho_phan_biet FROM reports "
                       "ORDER BY id")
         for r in rows:
             r["sdt"], r["link"] = json.loads(r["sdt"]), json.loads(r["link"])

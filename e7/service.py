@@ -14,7 +14,8 @@ Rules:
   counts as its own). Staff-cleared (`nhan_vien_go`) and `quen` accounts are never touched. When staff remove a red
   label, every graph yellow that no longer qualifies is recalled.
 - The multi-hop PPR score and the Louvain groups only order and group the staff view.
-- The customer gets a boolean and one fixed sentence (GRAPH_WARNING); clue values, scores and evidence go to staff only.
+- The customer gets a boolean and one fixed sentence (SESSION_GRAPH_WARNING for this session's clues, GRAPH_WARNING
+  for a graph-yellow receiver); clue values, scores and evidence go to staff only.
   Staff see full account numbers and raw clues (graph alerts' `sdt`/`link`, the groups' phones and links; evidence
   lines mask the clue, not the red account); customers never do (tests/test_m4.py,
   test_customer_json_has_no_other_number_and_no_internal_word).
@@ -115,8 +116,13 @@ STAFF_GRAPH_CONFIG = GraphRiskConfig(
     time_decay_per_day=0.015,
 )
 
+# A graph yellow comes from the account's own saved reports: their clues are shared with a red account's reports.
 GRAPH_WARNING = ("Tài khoản này dùng chung số điện thoại hoặc đường link với một tài khoản đã bị xác nhận lừa đảo. "
                  "Bạn nên kiểm tra kỹ trước khi chuyển.")
+# A session warning only knows that a phone number or link the customer typed, or a screenshot showed, appears in a
+# red account's reports; not that it belongs to the receiving account.
+SESSION_GRAPH_WARNING = ("Số điện thoại hoặc đường link trong câu chuyện của bạn từng xuất hiện trong báo cáo về một "
+                         "tài khoản đã bị xác nhận lừa đảo. Bạn nên kiểm tra kỹ trước khi chuyển.")
 RED, YELLOW, BY_GRAPH, CLEARED_BY = "da_xac_nhan", "dang_bi_bao_cao", "do_thi_tu_dong", "nhan_vien_go"
 DAY = 86400.0
 
@@ -339,7 +345,8 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
     """`/staff/clusters`: every graph-yellow account pending review (`cho_duyet_tu_do_thi`), every light-yellow
     account (`cho_duyet_vang_nhat`, U2), Louvain groups of
     reports ordered by the multi-hop red-only PPR score (ordering only, it labels nothing), the reports that ended
-    in `chua_du_can_cu` (possible new tricks), and the filtered hubs."""
+    in `chua_du_can_cu` (possible new tricks) except those the look-alike floor lowered (the model chose an ordinary
+    scenario there; core.session.LOOK_ALIKE_TEXT), and the filtered hubs."""
     accounts = db.accounts()
     acc_by_id = {a["so_tk"]: a for a in accounts}
     alerts = {a["so_tk"]: a for a in db.graph_alerts()}
@@ -387,6 +394,7 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
     out.sort(key=lambda g: (-g["diem_do_thi"], -g["giong_chieu_lua"], -g["so_bao_cao"]))
     visible = [g for g in out if g["giong_chieu_lua"] or g["diem_do_thi"] >= config.flag_threshold
                or not all(b["muc"] == "chua_du_can_cu" for b in g["bao_cao"])]
-    new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps if r["muc"] == "chua_du_can_cu"]
+    new = [{"id": r["id"], "so_tk": r["so_tk"], "tao_luc": r["tao_luc"]} for r in reps
+           if r["muc"] == "chua_du_can_cu" and not r.get("san_kho_phan_biet")]
     return {"cum": visible, "co_the_la_chieu_moi": new, "cho_duyet_tu_do_thi": pending,
             "cho_duyet_vang_nhat": light_yellow_pending(db), "hub_da_loc": risk.filtered_hubs}

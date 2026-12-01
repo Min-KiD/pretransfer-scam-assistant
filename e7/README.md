@@ -19,8 +19,9 @@ Everything else is offline experiment code the app never imports:
 
 ## Regenerating the numbers
 
-Run from the repository root with the app's environment (`requirements.lock`). Everything is deterministic: the
-same command writes the same bytes. `data/` is git-ignored; nothing below is committed. Times are on a laptop CPU.
+Run from the repository root with the app's environment (`requirements.lock`). Every step except step 5 is
+deterministic: the same command writes the same bytes. `data/` is git-ignored; nothing below is committed. Times are
+on a laptop CPU.
 
 1. **Synthetic world** (standard library and the scenario catalogue only; about 2 s, 35 MB):
 
@@ -66,7 +67,9 @@ same command writes the same bytes. `data/` is git-ignored; nothing below is com
    ```
 
    Writes `data/E7_eval/results.json` and `data/E7_eval/report.md` (`python -m e7.report` renders the report again
-   from the JSON). `--no-flow` skips the customer-session and staff-queue replay of `flow_eval.py`.
+   from the JSON). `--no-flow` skips the customer-session and staff-queue replay of `flow_eval.py`. Unlike the other
+   steps, the output is not the same bytes on every run: it records run times (`fit_ms`, `infer_ms`, the `CPU ms`
+   column), and some of its scores depend on the installed scikit-learn and networkx versions (EXPERIMENTS.md, E7).
 
 6. **Demo world** (reads `data/E7/base` and `data/E7T/base/transfers.jsonl`; about 2 s):
 
