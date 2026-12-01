@@ -154,7 +154,7 @@ function showInternals(t) {
 const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";
 function warnText(c) {  // the receiver's label in one sentence
   return c.canh_bao === "do" ? "Tài khoản này đã được xác nhận lừa đảo."
-    : c.vang_nhat ? c.loi_vang_nhat  // this customer's own earlier check (U2)
+    : c.vang_nhat ? c.loi_vang_nhat  // light yellow (U2): the reporter's own sentence, or the neutral reminder
     : c.canh_bao === "vang" ? (c.do_thi ? c.loi_do_thi : "Tài khoản này đang bị người dùng khác báo cáo.") : "";
 }
 $("btn_check").onclick = async () => {
