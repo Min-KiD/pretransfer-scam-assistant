@@ -1,9 +1,10 @@
-"""E7 Node-Level Risk Classifiers (G0 -> G3) & Subgraph/Cluster Graph Classifiers (G4).
+"""E7 Node-Level Risk Classifiers (G0 -> G3) & Subgraph/Cluster Graph Classifiers (G4). Offline only (e7/eval.py).
 
 All arms run cleanly on CPU with strict leakage prevention and PU-safe training:
 - Node-level arms:
-  * g0a_lookup          : Current DB lookup only
-  * g0b_union_find      : Current /staff/clusters naive Union-Find (exposes Shopee hub explosion)
+  * g0a_lookup          : Label lookup only (confirmed seeds)
+  * g0b_union_find      : Naive Union-Find over all shared clues, as the first /staff/clusters design did (exposes
+                          Shopee hub explosion)
   * g0c_neighbor_count  : Raw 1-hop confirmed scam neighbor count (no hub filter)
   * g1a_weighted_lp     : Hub-penalized Hard-Clamp Label Propagation (Zhu et al., ICML 2003)
   * g1b_ppr             : Hub-penalized Fading-Ink Personalized PageRank (PU-native core method)
@@ -12,11 +13,13 @@ All arms run cleanly on CPU with strict leakage prevention and PU-safe training:
   * g3_tabular_only     : Ablation — Tier-2 report features ONLY (no graph at all)
   * g3_hybrid_cs        : Seed-free Ego-Graph + Tier-2 Report ML -> Correct & Smooth + Monotonic PPR Fusion
                           (avoids PU 1-seed-per-ring sign inversion!)
-- Subgraph / Cluster Graph Classification arms (true Graph Classification on /staff/clusters):
-  * g4_naive_uf_count   : Current /staff/clusters naive Union-Find ranked by scam report count
-  * g4_hubcut_max_ppr   : Hub-filtered clusters ranked by max PPR node score
-  * g4_cluster_wl       : 1-WL Weisfeiler-Lehman Subtree Kernel + FRAUDAR camouflage-resistant density
-                          + temporal burstiness + scenario consensus -> classifier
+- Subgraph / Cluster Graph Classification arms (run_g4_cluster_classification):
+  * g4_naive_uf_count   : Naive Union-Find (no hub filter) ranked by scam report count, the first /staff/clusters design
+  * g4_hubcut_uf_ppr    : Hub-filtered Union-Find ranked by max PPR node score
+  * g4_louvain_max_ppr  : Hub-filtered weighted Louvain communities ranked by max PPR node score
+  * g4_louvain_wl       : Louvain communities classified via 1-WL Weisfeiler-Lehman Subtree Kernel + FRAUDAR
+                          camouflage-resistant density + temporal burstiness + scenario consensus -> classifier
+The app's /staff/clusters now groups by Louvain and orders by red-only PPR (e7/service.py build_staff_clusters).
 """
 from __future__ import annotations
 
@@ -1086,7 +1089,7 @@ def run_g4_cluster_classification(
             vals.append(max(sc, default=0.0))
         return np.array(vals, dtype=np.float64)
 
-    # ---- Baseline 1: g4_naive_uf_count (current app/main.py /staff/clusters) ----
+    # ---- Baseline 1: g4_naive_uf_count (the first /staff/clusters design) ----
     t0 = time.perf_counter()
     va_naive = annotate_cluster_ground_truth(
         _eligible(extract_clusters(va_g, remove_hubs=False), train_cutoff), gt_by_account, train_pos_seeds,

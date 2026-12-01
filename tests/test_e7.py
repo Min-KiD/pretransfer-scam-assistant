@@ -1,4 +1,5 @@
-"""Self-contained unit & integration tests inside `e7/` (offline evaluation: needs requirements-eval.txt)."""
+"""Offline benchmark code of the first graph design in `e7/` (graph_engine solvers, gen_graph, eval, models); needs
+requirements-eval.txt (scikit-learn) and skips without it."""
 from __future__ import annotations
 
 import json
@@ -8,7 +9,7 @@ import pytest
 
 pytest.importorskip("sklearn", reason="e7's offline evaluation: pip install -r requirements-eval.txt")
 
-from e7.eval import _precision_at_k, _recall_at_fpr, run_single_seed  # noqa: E402
+from e7.eval import _precision_at_k, _recall_at_fpr, run_dataset  # noqa: E402
 from e7.gen_graph import GenPreset, generate_dataset, save_dataset  # noqa: E402
 from e7.graph_engine import (  # noqa: E402
     GraphRiskConfig,
@@ -107,7 +108,20 @@ def test_solvers_and_wl_subtrees_and_end_to_end(tmp_path):
     m2 = save_dataset(generate_dataset(small, seed=99), tmp_path / "r2")
     assert json.loads(m1.read_text())["sha256"] == json.loads(m2.read_text())["sha256"]
 
-    out = run_single_seed(small, seed=99)
+    data = generate_dataset(small, seed=99)  # e7-synth-v1: no staff confirmation in days 56-70
+    with pytest.raises(ValueError, match="never on gt_\\* fields"):
+        run_dataset(data, label="tiny")  # never falls back to tuning on gt_*
+    # stand-in for staff reviews: every scam account first reported on days 56-69 is confirmed the next day
+    first: dict[str, int] = {}
+    for r in data["reports"]:
+        first[r["so_tk"]] = min(first.get(r["so_tk"], 99), int(r["day"]))
+    scam = {a["so_tk"] for a in data["accounts"] if a.get("gt_is_scam")}
+    data["label_events"] = sorted(
+        data["label_events"] + [{"so_tk": s, "label": "da_xac_nhan", "by": "nhan_vien", "day": d + 1}
+                                for s, d in first.items() if 56 <= d < 70 and s in scam],
+        key=lambda e: (e["day"], e["so_tk"], e["label"]))
+    out = run_dataset(data, label="tiny")
+    assert out["val_label_source"] == "staff_labels_d56_70_no_gt"
     n_arms = {r["arm"]: r for r in out["node_metrics"]}
     c_arms = {r["arm"]: r for r in out["cluster_metrics"]}
     assert n_arms["g1b_ppr"]["honest_shop_fpr"] <= n_arms["g0b_union_find"]["honest_shop_fpr"]

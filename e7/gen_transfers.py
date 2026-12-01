@@ -1,13 +1,18 @@
-"""Mock transfer history for the synthetic account world of e7/gen_graph.py (task U3a).
+"""Experiment U3, rejected (EXPERIMENTS.md, U3): the app does not import this module; the offline world builder
+app/build_world.py reads the transfers file it writes.
 
-    python -m e7.gen_transfers [--src ../e7-data-v2/data/E7] [--out data/E7T] [preset ...]
+Mock transfer history for the synthetic account world (e7-synth-v2 data).
+
+    python -m e7.gen_transfers [--src DIR] [--out DIR] [preset ...]   (defaults: DEFAULT_SRC, DEFAULT_OUT)
 
 Writes `<out>/<preset>/transfers.jsonl`, one row per transfer:
     {"id", "day", "t", "from", "to", "amount", "gt_kind"}
 `day` is the integer day (1..90) and `t` the fraction of that day, so the absolute time is `day - 1 + t`, the same
 clock as a report's `tao_luc` (day d covers [d - 1, d)). No transfer touches an account before its `created_day`.
 
-Flows (all parameters in PARAMS, fixed before the money rule was run; see the U3 report for any later bug fix):
+Flows (all parameters in PARAMS, fixed before the money rule was first run and not changed after it; the two bugs
+found later, a time that rounded to t = 1.0 and bait paid by a hijacked account before its take-over day, were fixed
+in the code, not in PARAMS):
 - ordinary background: each normal_personal pays 2-6 regular counterparties repeatedly from its created_day on, plus
   one-off payments to accounts it never paid before (mostly merchants, so merchants get fan-in from first-time
   senders); merchants pay suppliers; accounts created late have short histories by construction;
@@ -34,7 +39,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from e7.gen_graph import ROOT, load_dataset
+from e7.gen_graph import ROOT, load_dataset, require_v2
 
 PRESETS = ("base", "s2_high_heterophily", "holdout_mixed")
 DEFAULT_SRC = ROOT.parent / "e7-data-v2" / "data" / "E7"
@@ -353,6 +358,7 @@ def main() -> None:
     args = ap.parse_args()
     for name in args.presets:
         data = load_dataset(args.src / name)
+        require_v2(data, "e7.gen_transfers")
         transfers = generate_transfers(data)
         write_transfers(args.out / name / "transfers.jsonl", transfers)
         print(json.dumps({"preset": name, "seed": data["seed"], **summary(data, transfers)}), flush=True)

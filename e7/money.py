@@ -1,4 +1,6 @@
-"""Money-flow facts and one fixed warning rule over the transfer history (task U3a). Reads no `gt_` field.
+"""Experiment U3, rejected (EXPERIMENTS.md, U3): the app does not import this module.
+
+Money-flow facts and one fixed warning rule over the transfer history. Reads no `gt_` field.
 
 Times are absolute days on the reports' `tao_luc` clock: a transfer row {"day", "t"} happened at `day - 1 + t`. Every
 query at time `day` sees only transfers strictly before it.

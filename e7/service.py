@@ -1,19 +1,35 @@
-"""The account graph (M4) inside the app: graph warnings for customers, graph yellows, the staff graph view.
+"""The account graph inside the app (EXPERIMENTS.md, M4): graph warnings for customers, graph yellows, the staff view.
 
-Rules (docs/tasks/M4-release-fix.md):
-- Only staff make an account red (`da_xac_nhan`). The system alone raises an account at most to yellow
-  (`dang_bi_bao_cao`), and a graph yellow carries `dat_boi = "do_thi_tu_dong"` so its wording differs from the
-  yellow of users' reports (`bao_cao_tu_dong`).
+Rules:
+- Only staff make an account red (`da_xac_nhan`: the staff label route in app/main.py; the demo world's red accounts
+  are loaded as staff-confirmed). The system alone raises an account at most to yellow (`dang_bi_bao_cao`), and a
+  graph yellow carries `dat_boi = "do_thi_tu_dong"` so its wording differs from the yellow of users' reports
+  (`bao_cao_tu_dong`).
 - Risk comes from red accounts only, one step: a rare, non-public phone number or link domain shared directly with a
   red account (e7/one_step.py). Never through a yellow or unconfirmed account, never from a staff-cleared one.
 - Clues of the current session (screenshot strings, chat text) give a warning for this session only: returned in the
   payload, nothing written.
 - A graph yellow is written only from saved reports: the clue shared with a red account must be carried by saved
-  reports of at least 2 different customers about this account (a report without a customer counts as its own; U2).
-  Staff-cleared (`nhan_vien_go`) and `quen` accounts are never touched. When staff remove a red label, every graph
-  yellow that no longer qualifies is recalled.
+  reports of at least 2 different customers about this account (ONE_STEP.min_sessions; a report without a customer
+  counts as its own). Staff-cleared (`nhan_vien_go`) and `quen` accounts are never touched. When staff remove a red
+  label, every graph yellow that no longer qualifies is recalled.
 - The multi-hop PPR score and the Louvain groups only order and group the staff view.
 - The customer gets a boolean and one fixed sentence (GRAPH_WARNING); clue values, scores and evidence go to staff only.
+  Staff see full account numbers and raw clues (graph alerts' `sdt`/`link`, the groups' phones and links; evidence
+  lines mask the clue, not the red account); customers never do (tests/test_m4.py,
+  test_customer_json_has_no_other_number_and_no_internal_word).
+
+Trust model: a reporter is a logged-in customer here (`khach`; one customer's reports count once), and would be a
+verified wallet user in a real wallet. Nothing goes above yellow without staff: every graph yellow waits in the staff
+list (`cho_duyet_tu_do_thi`) and every report behind a report yellow is in the staff report queue. So two logins can
+make an honest account yellow by typing a red account's phone number into sessions about it (tests/test_m4.py,
+test_persistent_yellow_needs_saved_reports_of_two_customers), and the clues of any saved report dilute an account's
+score from the first report on (tests/test_one_step.py shows when that takes a red-linked account below the
+threshold).
+
+Cost: every session warning (session start and each message), every promotion (after a saved report or a staff
+confirmation) and every recall rebuilds the clue index from all saved reports (`build_clue_index`), O(reports). That
+is fine for the demo world; a wallet would need an incremental index.
 """
 from __future__ import annotations
 
@@ -41,7 +57,11 @@ from e7.one_step import (
     session_score,
 )
 
-# Common Vietnamese public platforms & customer hotlines (subdomain-matched)
+# Common Vietnamese public platforms & customer hotlines (subdomain-matched). This list also holds the four hubs that
+# the synthetic world plants but leaves out of its own public list to test hidden hubs (tiktok.com, chotot.com,
+# 19002345, 18006789; the other extra entries do not occur in that data). The replay e7/onestep_replay.py filters
+# with the dataset's own list (`public_entities.json`), so ONE_STEP's threshold was measured with those four hubs
+# unfiltered (the hub cap and rarity weight applied to them as to any clue).
 DEFAULT_PUBLIC_ENTITIES: tuple[tuple[str, str], ...] = (
     ("domain", "shopee.vn"),
     ("domain", "shp.ee"),
@@ -75,11 +95,16 @@ DEFAULT_PUBLIC_ENTITIES: tuple[tuple[str, str], ...] = (
 )
 PUBLIC = PublicFilter(DEFAULT_PUBLIC_ENTITIES)
 
-# The rule that warns and labels. Threshold: the highest of the three presets' day 56-70 thresholds in the offline
-# replay (base 0.1034, s2_high_heterophily 0.1667, holdout_mixed 0.0883; e7/onestep_replay.py, experiments/M4).
+# The rule that warns and labels. Threshold: e7/onestep_replay.py was run on the three presets of the synthetic world
+# (base, s2_high_heterophily, holdout_mixed). On each, a threshold was set from days 56-70 alone, as e7/flow_eval.py
+# does: the (1 - 2%) quantile of the session scores of accounts neither red nor yellow at entry nor by day 70, floor
+# 0.05, no `gt_*` field read. The app takes the largest of the three, which came from s2_high_heterophily.
+# holdout_mixed's threshold was computed and compared in that choice; it was not the binding value, but holdout_mixed
+# is no longer unseen for this rule. Per-preset thresholds and the day 71-90 results: EXPERIMENTS.md, M4.
 ONE_STEP = OneStepRule(threshold=0.1667, min_sessions=2, hub_cap=45, rarity_power=2.0, decay_per_day=0.015)
 
-# Staff view only (ordering and grouping): the teammate's red-only PPR at his E7_ver2 operating point.
+# Staff view only (ordering and grouping): red-only PPR at the first graph design's operating point (EXPERIMENTS.md,
+# E7).
 STAFF_GRAPH_CONFIG = GraphRiskConfig(
     hub_degree_cap=45,
     rarity_power=2.0,
@@ -147,7 +172,8 @@ def light_yellow_reporters(db: Any, so_tk: str) -> set[str]:
 
 
 def is_light_yellow_for(db: Any, so_tk: str, khach: str | None) -> bool:
-    """Whether so_tk is light yellow for this logged-in customer (U1's "không nhắc lại" uses it)."""
+    """Whether so_tk is light yellow for this logged-in customer. The app reads light_yellow_reporters directly
+    (app/main.py); tests use this shortcut."""
     return bool(khach) and f"khach:{khach}" in light_yellow_reporters(db, normalise_account(so_tk))
 
 
@@ -179,6 +205,9 @@ def light_yellow_pending(db: Any) -> list[dict[str, Any]]:
 _PHONE_RE = re.compile(
     r"(?<!\d)(?:(?:\+?84|0)(?:[35789](?:[\s.\-]?\d){8}|2\d(?:[\s.\-]?\d){8})|1[89]00(?:[\s.\-]?\d){4,6})(?!\d)"
 )
+# A link that starts with http://, https:// or www. is always caught, whatever its top-level domain. A bare domain
+# counts only with one of the listed top-level domains, so "file.txt" or "3.5tr" give nothing; the price is that a
+# bare scam domain on another one ("lua-dao.ru", even with a path) is missed unless typed with a scheme or www.
 _URL_RE = re.compile(
     r"(?:https?://|www\.)[^\s<>\"'(),;]+|"
     r"(?<![@\w.-])[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9-]{1,63})*"

@@ -1,6 +1,8 @@
-"""Offline replay of the money-flow rule (e7/money.py) next to M4 (task U3a).
+"""Experiment U3, rejected (EXPERIMENTS.md, U3): the app does not import this module.
 
-    python -m e7.money_replay [--src ../e7-data-v2/data/E7] [--transfers data/E7T] [--out experiments/U3] [preset ...]
+Offline replay of the money-flow rule (e7/money.py) next to M4. Needs e7-synth-v2 data.
+
+    python -m e7.money_replay [--src DIR] [--transfers DIR] [--out DIR] [preset ...]   (defaults: main() below)
 
 Sessions are the saved reports, in time order, with labels, clues and transfers as they stood at that moment. The
 label and clue part is the replay of e7/onestep_replay.py (same causality: staff labels of day k apply from day k+1,
@@ -12,8 +14,10 @@ label. Money scores use the transfers strictly before the session's `tao_luc` an
 
 T is picked on days 56-70 under the two-customer public rule: among {1, 200k, 500k, 1M, 2M} the candidates that raise
 the share of ordinary sessions warned at the moment of the transfer by at most 0.5 point, the one with the largest
-gain in scam sessions warned at that moment, ties to the larger T. One T for the app: the largest of the presets'
-picks. Days 71-90 are scored with that T. `gt_*` fields are read only to pick T on days 56-70 and to score.
+gain in scam sessions warned at that moment, ties to the larger T. One T across presets (the one the rule would have
+shipped with; `T_app` in the output): the largest of the presets' picks. Days 71-90 are scored with that T. `gt_*`
+fields are read only to pick T on days 56-70 and to score. The rule did not meet its decision rule and is not in the
+app.
 """
 from __future__ import annotations
 
@@ -23,7 +27,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from e7.gen_graph import ROOT, load_dataset
+from e7.gen_graph import ROOT, load_dataset, require_v2
 from e7.gen_transfers import DEFAULT_OUT as DEFAULT_TRANSFERS, DEFAULT_SRC, PRESETS, abs_time, generate_transfers, \
     load_transfers
 from e7.money import TransferIndex, build_index, money_score, money_source, money_warns
@@ -189,6 +193,7 @@ def breakdowns(sessions: list[dict], T: int, data: dict, transfers: list[dict]) 
 
 def run_preset(data_dir: Path, transfers_path: Path, tau: float) -> dict[str, Any]:
     data = load_dataset(data_dir)
+    require_v2(data, "e7.money_replay")
     transfers = load_transfers(transfers_path)
     tix = build_index(transfers, data["accounts"])
     stress_tix = build_index(generate_transfers(data, STRESS), data["accounts"])
