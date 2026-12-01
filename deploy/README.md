@@ -26,8 +26,8 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
 
 ## App box, from a fresh Ubuntu VM (about 15 minutes, estimated; the image build took 2 minutes in the rehearsal)
 
-This path builds the images on the box from the code, as the rehearsals did. The live app box runs the same images
-prebuilt instead: see the next section.
+This path builds the images on the box from the code, as the rehearsals did. The live app box instead runs images
+built from the same Dockerfiles ahead of time: see the next section.
 
 1. Firewall: allow TCP 22, 80, 443 and 2222 in. Nothing else.
 2. Docker:
@@ -66,11 +66,11 @@ checks the app inside compose.
 
 ## App box from prebuilt images (how the live app box is run)
 
-The live deployment uses this path, not the build above. The images are the same two (`Dockerfile`,
-`deploy/tunnel/Dockerfile`), built by `.github/workflows/images.yml` when a `submission` tag is pushed, stored on
-Docker Hub as `pretransfer_app` and `pretransfer_tunnel`, and pulled by digest: the box runs exactly the image the
-digest names, whatever later happens to the tag. The box holds no code, only `docker-compose.yml`, `deploy/Caddyfile`
-and `.env`.
+The live deployment uses this path, not the build above. The images are built from the same two Dockerfiles
+(`Dockerfile`, `deploy/tunnel/Dockerfile`), by `.github/workflows/images.yml` when a `submission` tag is pushed,
+stored on Docker Hub as `pretransfer_app` and `pretransfer_tunnel`, and pulled by digest: the box runs exactly the
+image the digest names, whatever later happens to the tag. The box holds no code, only `docker-compose.yml`,
+`deploy/Caddyfile` and `.env`.
 
 1. Steps 1, 2 and 4 above (firewall, Docker, tunnel key).
 2. Files: `docker-compose.yml` and `deploy/Caddyfile` of the tagged commit (from the submission archive, or
@@ -90,7 +90,8 @@ compose ps -q app)`. Anywhere: `docker buildx imagetools inspect "$APP_IMAGE" --
 
 The workflow needs, in the repository's Actions settings, the variable `DOCKERHUB_USERNAME` (the Docker Hub
 namespace) and the secret `DOCKERHUB_TOKEN` (an access token with read and write access). A tag named `rehearsal*`
-runs it as a dry run from any branch.
+runs the same workflow from any branch as a trial build, to test this path before the submission tag; it does push
+real images to Docker Hub, under the rehearsal tag's name.
 
 ## GPU box (about 75 minutes from a fresh box to the first local answer in the rehearsal; see below)
 
@@ -118,10 +119,10 @@ the script installs them.
 
 The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's own Python 3.12 (14 GB; about 70
 minutes on the rehearsal server, whose link gave about 4 MB/s: a pod's link is usually much faster, so expect less),
-downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (64 MB, its sha256 checked; any other file stops
-the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start reuses all
-of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run step 4
-again: finished downloads stay in the package cache.
+downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (66,127,776 bytes, its sha256 checked; any other
+file stops the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start
+reuses all of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run
+step 4 again: finished downloads stay in the package cache.
 Right after `running` the script sends one chat completion to vLLM and one phone screenshot (the first
 `web/samples/*.png`, in the request format of `core/ocr_check.py`) to the OCR service, so the first visitor does not
 wait for first-request work; each logs one `warm-up:` line, and a failed one changes nothing else.

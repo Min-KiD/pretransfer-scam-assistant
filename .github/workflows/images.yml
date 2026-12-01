@@ -1,7 +1,8 @@
 # Builds the app box's two images and pushes them to Docker Hub (deploy/README.md, "App box from prebuilt images").
 #
-# Runs on a pushed tag: `submission*` for the release, `rehearsal*` for a dry run from any branch (a tag push runs
-# the workflow file of the tagged commit). Each image is labelled with the commit it was built from
+# Runs on a pushed tag: `submission*` for the release; `rehearsal*` for a trial build of the same workflow from any
+# branch, to test the path before the submission tag (it does push real images, under the rehearsal tag's name). A
+# tag push runs the workflow file of the tagged commit. Each image is labelled with the commit it was built from
 # (org.opencontainers.image.revision). The job summary lists the APP_IMAGE and TUNNEL_IMAGE lines, pinned by digest,
 # for the app box's .env.
 #
