@@ -167,8 +167,8 @@ def light_yellow_pending(db: Any) -> list[dict[str, Any]]:
             ly_do = (f"Nhân viên đã gỡ; sau đó {len(who)} khách có phiên kết luận \"giống chiêu lừa\". "
                      "Không tự gắn vàng lại.")
         else:
-            ly_do = (f"{len(who)} khách có phiên kết luận \"giống chiêu lừa\"; chỉ khách đó thấy cảnh báo. Cần "
-                     f"{REPORT_CUSTOMERS} khách khác nhau để gắn vàng cho mọi người.")
+            ly_do = (f"{len(who)} khách có phiên kết luận \"giống chiêu lừa\"; khách đó được nhắc lại, chưa gắn vàng "
+                     f"cho mọi người (cần {REPORT_CUSTOMERS} khách khác nhau).")
         out.append({"so_tk": so_tk, "chu_tk": (acc or {}).get("chu_tk"), "nhan": (acc or {}).get("nhan", "moi"),
                     "dat_boi": (acc or {}).get("dat_boi"), "so_khach": len(who),
                     "khach": sorted(w.removeprefix("khach:") for w in who if w.startswith("khach:")), "ly_do": ly_do})

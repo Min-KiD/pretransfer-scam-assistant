@@ -1,4 +1,4 @@
-"""SQLite storage, one file (design doc 8): sessions, messages, reports, account_labels."""
+"""SQLite storage, one file (design doc 8): sessions, messages, reports, account_labels, graph_alerts, skips, no_remind."""
 from __future__ import annotations
 
 import json
@@ -28,7 +28,15 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE TABLE IF NOT EXISTS graph_alerts (
   so_tk TEXT PRIMARY KEY, diem REAL NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL,
   bang_chung TEXT NOT NULL, tao_luc REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS skips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, khach TEXT NOT NULL, so_tk TEXT NOT NULL, nhan TEXT NOT NULL, canh_bao TEXT,
+  so_tien INTEGER, tao_luc REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS no_remind (
+  khach TEXT NOT NULL, so_tk TEXT NOT NULL, muc INTEGER NOT NULL, tao_luc REAL NOT NULL, PRIMARY KEY (khach, so_tk));
 """
+# skips (U1): every transfer a customer made without the check, with the account's label and warning at that moment.
+# no_remind (U1): the customer's "Không nhắc lại với tài khoản này", with how bad the account looked then (muc, see
+# app.main.muc_of); it ends when the account looks worse.
 # Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
@@ -190,3 +198,22 @@ class DB:
 
     def delete_graph_alert(self, so_tk: str):
         self.x("DELETE FROM graph_alerts WHERE so_tk=?", (so_tk,))
+
+    # skips and "do not remind" (U1)
+    def add_skip(self, khach: str, so_tk: str, nhan: str, canh_bao: str | None, so_tien: int):
+        self.x("INSERT INTO skips (khach, so_tk, nhan, canh_bao, so_tien, tao_luc) VALUES (?,?,?,?,?,?)",
+               (khach, so_tk, nhan, canh_bao, so_tien, time.time()))
+
+    def skips(self) -> list[dict]:
+        return self.q("SELECT * FROM skips ORDER BY id DESC")
+
+    def set_no_remind(self, khach: str, so_tk: str, muc: int):
+        self.x("INSERT INTO no_remind VALUES (?,?,?,?) ON CONFLICT(khach, so_tk) DO UPDATE SET muc=excluded.muc, "
+               "tao_luc=excluded.tao_luc", (khach, so_tk, muc, time.time()))
+
+    def no_remind(self, khach: str, so_tk: str) -> dict | None:
+        r = self.q("SELECT * FROM no_remind WHERE khach=? AND so_tk=?", (khach, so_tk))
+        return r[0] if r else None
+
+    def delete_no_remind(self, khach: str, so_tk: str):
+        self.x("DELETE FROM no_remind WHERE khach=? AND so_tk=?", (khach, so_tk))

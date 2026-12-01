@@ -199,12 +199,12 @@ def test_one_customer_light_yellow_two_customers_yellow_for_everyone(client, db)
     u1, u2, u3 = (as_user(client, f"user{i}") for i in (1, 2, 3))
     scam_session(u1)
     assert db.account(ACC)["nhan"] == "moi"
-    c = check(u1)  # the customer who made the report is warned again and the chat opens
-    assert (c["vang_nhat"], c["canh_bao"], c["tro_chuyen"], c["loi_vang_nhat"]) == (
-        True, "vang", "bat_luon", app.main.LIGHT_YELLOW_TEXT)
-    c = check(u2)  # another customer sees what the label alone gives
-    assert (c["vang_nhat"], c["canh_bao"], c["tro_chuyen"], c.get("loi_vang_nhat")) == (
-        False, None, "moi_kiem_tra", None)
+    c = check(u1)  # the customer who made the report gets their own sentence, a light band and the chat
+    assert (c["vang_nhat"], c["khach_da_bao"], c["canh_bao"], c["tro_chuyen"], c["loi_vang_nhat"]) == (
+        True, True, "vang_nhat", "bat_luon", app.main.LIGHT_YELLOW_TEXT)
+    c = check(u2)  # another customer: a neutral reminder and the chat, no band, never "being reported"
+    assert (c["vang_nhat"], c["khach_da_bao"], c["canh_bao"], c["tro_chuyen"], c["loi_vang_nhat"], c["nhan"]) == (
+        True, False, None, "bat_luon", app.main.LIGHT_YELLOW_OTHERS_TEXT, "moi")
     assert is_light_yellow_for(db, ACC, "user1") and not is_light_yellow_for(db, ACC, "user2")
     assert not is_light_yellow_for(db, ACC, None)
     a = light(client)[ACC]  # staff see it, with the reason
@@ -215,8 +215,18 @@ def test_one_customer_light_yellow_two_customers_yellow_for_everyone(client, db)
     acc = db.account(ACC)
     assert (acc["nhan"], acc["dat_boi"]) == ("dang_bi_bao_cao", "bao_cao_tu_dong")
     c = check(u3)
-    assert (c["canh_bao"], c["tro_chuyen"], c["vang_nhat"]) == ("vang", "bat_luon", False)
+    assert (c["canh_bao"], c["tro_chuyen"], c["vang_nhat"], c["khach_da_bao"]) == ("vang", "bat_luon", False, False)
     assert ACC not in light(client) and not is_light_yellow_for(db, ACC, "user1")
+
+
+def test_setting_khong_shows_other_customers_nothing(client, db, monkeypatch):
+    monkeypatch.setattr(settings, "LIGHT_YELLOW_OTHERS", "khong")
+    u1, u2 = as_user(client, "user1"), as_user(client, "user2")
+    scam_session(u1)
+    assert check(u1)["khach_da_bao"] is True
+    c = check(u2)
+    assert (c["vang_nhat"], c["canh_bao"], c["tro_chuyen"], c.get("loi_vang_nhat")) == (
+        False, None, "moi_kiem_tra", None)
 
 
 def test_staff_clear_resets_the_count_and_reports_never_raise_it_again(client, db):
@@ -225,11 +235,45 @@ def test_staff_clear_resets_the_count_and_reports_never_raise_it_again(client, d
     scam_session(u1)
     assert client.post(f"/staff/accounts/{ACC}/label", json={"hanh_dong": "go"}).status_code == 200
     assert check(u1)["vang_nhat"] is False and ACC not in light(client)  # the count starts again
+    assert check(u2)["vang_nhat"] is False  # and the others' reminder is gone too
     scam_session(u2)
     scam_session(u3)  # two customers after the clear: no yellow for everyone
     acc = db.account(ACC)
     assert (acc["nhan"], acc["dat_boi"]) == ("moi", "nhan_vien_go")
-    assert check(u2)["vang_nhat"] is True and check(u1)["vang_nhat"] is False
+    c1, c2 = check(u1), check(u2)
+    assert (c2["vang_nhat"], c2["khach_da_bao"]) == (True, True) and (c1["vang_nhat"], c1["khach_da_bao"]) == (
+        True, False)  # user1's old report was before the clear: now only the others' reminder
     assert is_light_yellow_for(db, ACC, "user3")
     a = light(client)[ACC]
     assert (a["so_khach"], a["khach"]) == (2, ["user2", "user3"]) and "đã gỡ" in a["ly_do"]
+
+
+def skip(client, khong_nhac):
+    return client.post("/transfer/skip", json={"so_tk": ACC, "so_tien": 30000, "khong_nhac": khong_nhac}).json()
+
+
+def test_do_not_remind_ranks_light_yellow_between_new_and_yellow(client, db):
+    u1, u2 = as_user(client, "user1"), as_user(client, "user2")
+    assert skip(u1, True)["khong_nhac"] is True  # ticked while the account was new (0)
+    assert check(u1)["khong_nhac"] is True
+    scam_session(u1)
+    c = check(u1)  # light yellow (1) is worse than new: the mark ends
+    assert (c["vang_nhat"], c["khong_nhac"]) == (True, False)
+    assert skip(u1, True)["khong_nhac"] is True  # ticked again at light yellow
+    assert check(u1)["khong_nhac"] is True
+    scam_session(u2)  # yellow for everyone (2): worse again
+    c = check(u1)
+    assert (c["canh_bao"], c["vang_nhat"], c["khong_nhac"]) == ("vang", False, False)
+
+
+def test_staff_reset_puts_light_yellow_back_to_the_seed(client, db):
+    u1 = as_user(client, "user1")
+    before = light(client)
+    sid = start(u1, "shipper lạ nhắn trước")["session_id"]
+    stop(u1, sid)
+    stop(u1, sid)
+    assert check(u1)["vang_nhat"] is True and ACC in light(client)
+    assert client.post("/staff/reset").status_code == 200
+    assert check(u1)["vang_nhat"] is False and light(client) == before
+    u1.post(f"/sessions/{sid}/decision", json={"nut": "van_chuyen"})  # the button after the reset
+    assert check(u1)["vang_nhat"] is False and light(client) == before  # brings no report back

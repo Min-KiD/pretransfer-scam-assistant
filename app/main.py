@@ -38,6 +38,7 @@ from e7.service import (
 
 from . import auth
 from .db import DB
+from .seed import seed
 
 
 @asynccontextmanager
@@ -67,22 +68,30 @@ class TransferIn(BaseModel):
     so_tien: int
 
 
-# Light yellow (U2, e7/service.py): a customer whose own session about this account ended giong_chieu_lua is warned
-# again; the brief's other customers see nothing. light_yellow_view is the only place that decides it.
+# Light yellow (U2, e7/service.py): giong_chieu_lua sessions about the account from one customer so far. That customer
+# gets their own sentence; others get a neutral reminder with the chat open (settings.LIGHT_YELLOW_OTHERS = nhac_nhe,
+# the default) or nothing (khong). Never the yellow band nor "đang bị báo cáo": that needs 2 different customers.
 LIGHT_YELLOW_TEXT = "Lần trước bạn kiểm tra, giao dịch tới tài khoản này có dấu hiệu giống chiêu lừa."
+LIGHT_YELLOW_OTHERS_TEXT = ("Tài khoản này vừa có một lượt kiểm tra đáng chú ý. Mình hỏi nhanh vài câu trước khi bạn "
+                            "chuyển nhé.")
 
 
 def light_yellow_view(own: bool) -> dict:
-    """What /transfer/check adds for a light-yellow account. own: this customer made one of its reports. Others:
-    nothing (vang_nhat false, the label's own warning and chat). A neutral reminder for others would go here."""
+    """The one place deciding what the receiver view adds for a light-yellow account. own: this customer made one of
+    its reports (khach_da_bao, which picks the sentence). vang_nhat true is level 1 for "Không nhắc lại" (muc_of):
+    canh_bao "vang_nhat" (a light band) for the reporter, none for others, never "vang"."""
     if own:
-        return {"vang_nhat": True, "canh_bao": "vang", "tro_chuyen": "bat_luon", "loi_vang_nhat": LIGHT_YELLOW_TEXT}
-    return {"vang_nhat": False}
+        return {"vang_nhat": True, "khach_da_bao": True, "canh_bao": "vang_nhat", "tro_chuyen": "bat_luon",
+                "loi_vang_nhat": LIGHT_YELLOW_TEXT}
+    if settings.LIGHT_YELLOW_OTHERS == "nhac_nhe":
+        return {"vang_nhat": True, "khach_da_bao": False, "canh_bao": None, "tro_chuyen": "bat_luon",
+                "loi_vang_nhat": LIGHT_YELLOW_OTHERS_TEXT}
+    return {}
 
 
-@app.post("/transfer/check")
-def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
-    so_tk = normalise_account(body.so_tk)
+def _receiver(so_tk_raw: str, khach: str) -> dict:
+    """What the customer `khach` is shown about a receiver before paying; a skip records the same label and warning."""
+    so_tk = normalise_account(so_tk_raw)
     if not so_tk:
         raise HTTPException(400, "số tài khoản trống")
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
@@ -90,11 +99,52 @@ def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
     out = {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
            "nhan": acc["nhan"], "canh_bao": WARNING[acc["nhan"]], "tro_chuyen": CHAT[acc["nhan"]],
            "loi_moi": "Lần đầu chuyển cho người này. Kiểm tra nhanh 30 giây?" if acc["nhan"] == "moi" else None,
-           "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None, "vang_nhat": False}
+           "do_thi": graph, "loi_do_thi": GRAPH_WARNING if graph else None, "vang_nhat": False,
+           "khach_da_bao": False}
     reporters = light_yellow_reporters(db, so_tk)
     if reporters:
-        out |= light_yellow_view(f"khach:{user['ten']}" in reporters)
+        out |= light_yellow_view(f"khach:{khach}" in reporters)
     return out
+
+
+def muc_of(view: dict) -> int:
+    """How bad a receiver looks to the customer, for "Không nhắc lại": new 0, the customer's own light yellow (U2,
+    field `vang_nhat` of the view) 1, yellow 2, red 3."""
+    return {"do": 3, "vang": 2}.get(view["canh_bao"], 1 if view.get("vang_nhat") else 0)
+
+
+@app.post("/transfer/check")
+def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
+    view = _receiver(body.so_tk, user["ten"])
+    # "Không nhắc lại với tài khoản này" (U1), per customer: offered for new and yellow receivers, never red; while it
+    # holds the page shows one quiet line; it ends by itself once the receiver looks worse than when it was ticked.
+    view["co_the_khong_nhac"] = view["tro_chuyen"] != "khong" and view["canh_bao"] != "do"
+    mark = db.no_remind(user["ten"], view["so_tk"])
+    if mark and muc_of(view) > mark["muc"]:
+        db.delete_no_remind(user["ten"], view["so_tk"])
+        mark = None
+    view["khong_nhac"] = mark is not None and view["co_the_khong_nhac"]
+    return view
+
+
+class SkipIn(BaseModel):
+    so_tk: str
+    so_tien: int
+    khong_nhac: bool = False  # "Không nhắc lại với tài khoản này" ticked (never kept for a red receiver)
+
+
+@app.post("/transfer/skip")
+def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
+    """The customer transfers without the check (the transfer itself is a mock): recorded for staff with the
+    receiver's label at that moment. A skip never changes a label."""
+    view = _receiver(body.so_tk, user["ten"])
+    if view["tro_chuyen"] == "khong":
+        raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
+    db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
+    keep = body.khong_nhac and view["canh_bao"] != "do"
+    if keep:
+        db.set_no_remind(user["ten"], view["so_tk"], muc_of(view))
+    return {"da_ghi": True, "khong_nhac": keep}
 
 
 class SessionIn(BaseModel):
@@ -276,7 +326,10 @@ def decision(sid: str, body: DecisionIn):
     state = row["state"]
     if not state["done"]:
         raise HTTPException(409, "phiên chưa kết luận")
-    rid = _save_report(sid, row["so_tk"], row["so_tien"], state)  # a session concluded before U2 has none yet
+    if "dung_som" in state["conclusion"]:  # concluded under U2: its report was saved then (gone after a staff reset)
+        rid = db.report_id(sid)
+    else:  # concluded before U2: no report yet
+        rid = _save_report(sid, row["so_tk"], row["so_tien"], state)
     db.set_choice(sid, body.nut)
     return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
@@ -351,6 +404,31 @@ def set_label(so_tk: str, body: LabelIn):
         db.set_label(so_tk, "moi", "nhan_vien_go")
         recalled = reconcile_auto_yellow_accounts(db)
     return {**db.account(so_tk), "do_thi_chuyen_vang": promoted, "do_thi_go_vang": recalled}
+
+
+@app.get("/staff/skips", dependencies=[Depends(auth.staff_user)])
+def staff_skips():
+    """Transfers made without the check (U1), per account, newest first inside: first the accounts with a skip made
+    while the account was red (the customer may be a victim), then by the number of skips."""
+    per: dict[str, dict] = {}
+    for s in db.skips():  # newest first
+        a = per.get(s["so_tk"])
+        if a is None:
+            acc = db.account(s["so_tk"]) or {"chu_tk": None, "nhan": "moi"}
+            a = per[s["so_tk"]] = {"so_tk": s["so_tk"], "chu_tk": acc["chu_tk"], "nhan": acc["nhan"], "so_luot": 0,
+                                   "co_luot_do": False, "luot": []}
+        a["so_luot"] += 1
+        a["co_luot_do"] = a["co_luot_do"] or s["canh_bao"] == "do"
+        a["luot"].append({k: s[k] for k in ("khach", "nhan", "canh_bao", "so_tien", "tao_luc")})
+    return sorted(per.values(), key=lambda a: (not a["co_luot_do"], -a["so_luot"], -a["luot"][0]["tao_luc"]))
+
+
+@app.post("/staff/reset", dependencies=[Depends(auth.staff_user)])
+def staff_reset():
+    """"Khôi phục dữ liệu mẫu" (U1): labels, reports, graph alerts, skips and "do not remind" marks back to the seed
+    (app/seed.py). Sessions and messages stay, so a chat open during the reset still finishes; the usage log and the
+    backups are files the reset does not touch."""
+    return {"bao_cao_mau": seed(db, reset=True, keep_sessions=True)}
 
 
 @app.get("/healthz")
