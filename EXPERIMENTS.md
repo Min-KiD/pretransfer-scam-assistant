@@ -647,7 +647,9 @@ Paired scams called ordinary by only one of two models, shared half then other h
 F-unknown 1 and 11; Run C 0 and 0 against Run B 0 and 11; Run C 0 and 0 against T6 `gemini-3.5-flash-lite` 1 and 16.
 So the fine-tuned model's lead on scams called ordinary comes entirely from the cases whose table it never saw. The
 shared half is mostly ordinary and easier for every model, the untrained one included (184 of 231 right against
-144 of 244), so a high score there cannot be read as a sign of memorised tables, nor ruled out as one.
+144 of 244), so a high score there cannot be read as a sign of memorised tables, nor ruled out as one. The other
+side: on the 244 other cases Q-unknown (Run C epoch 2) has 201 right against 207 for `gemini-3.5-flash-lite`, and
+flags 4 of 59 ordinary cases against 1; these counts are too small to tell the two apart.
 `python results/score.py --pair A B` prints the paired counts.
 
 - **Q-known and the E13 row are the same condition run twice.** The difference (417 against 420 right, 3 against 1
