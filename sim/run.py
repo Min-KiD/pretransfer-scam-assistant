@@ -149,13 +149,16 @@ def run_tinh_toan(case, scen, budget, min_questions=0):
 # ---------------------------------------------------------------- tu_do
 
 
-def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim_fn=None):
+def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim_fn=None, name_match="case"):
     """image_block (E10 part D): text inserted before the question count, ending in a newline, e.g. the JSON read from
     the user's screenshot; empty keeps the E2/E5 prompt byte for byte. image: the screenshot bytes, attached to every
-    assistant call. victim_fn(case, scen, history) replaces the text-only simulated user."""
+    assistant call. victim_fn(case, scen, history) replaces the text-only simulated user. name_match "unknown" (E17):
+    the assistant's account line says "chưa rõ có khớp", as the app sends it; the simulated user still gets the case."""
     catalog = "\n".join(f"- {s.id}: {s.ten} - {s.mo_ta}" for s in scen.values())
     schema = free_schema(list(scen))
     victim_fn = victim_fn or victim_reply
+    seen = case if name_match == "case" else {**case, "tai_khoan": {**case["tai_khoan"], "ten_khop_tu_xung": None}}
+    account = account_line(seen)
     history = [{"role": "user", "text": case["tin_mo_dau"]}]
     preds, calls, victim, asked, turns = [], [], [], 0, []
     t0 = time.perf_counter()
@@ -163,7 +166,7 @@ def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim
         budget.check()
         last = asked >= K
         instr = INSTRUCTION_LAST if last else INSTRUCTION_ASK
-        r = llm.generate(FREE_PROMPT.format(catalog=catalog, chua_du=CHUA_DU, account=account_line(case), asked=asked,
+        r = llm.generate(FREE_PROMPT.format(catalog=catalog, chua_du=CHUA_DU, account=account, asked=asked,
                                             instruction=instr, history=history_text(history), image_block=image_block),
                          schema=schema, model=model, image=image)
         calls.append(r)
