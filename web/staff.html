@@ -64,7 +64,7 @@ const facts = (a) => a.ho_so ? ` <small class="muted">(${esc(a.ho_so.cau.join(" 
 // Codes from the API in words, verdicts as coloured tags for scanning; amounts as "30.000 đ".
 const MUC = {giong_chieu_lua: "Giống chiêu lừa", chua_du_can_cu: "Chưa đủ căn cứ", giong_binh_thuong: "Giống bình thường"};
 const NUT = {dung_lai: "Dừng lại", kiem_tra_them: "Sẽ kiểm tra thêm", van_chuyen: "Vẫn chuyển"};
-const NHAN = {moi: "Mới", dang_bi_bao_cao: "Đang bị báo cáo", da_xac_nhan: "Đã xác nhận lừa đảo"};
+const NHAN = {moi: "Mới", dang_bi_bao_cao: "Đang bị nghi ngờ lừa đảo", da_xac_nhan: "Đã xác nhận lừa đảo"};
 const muc = (m) => `<span class="tag ${esc(m)}">${esc(MUC[m] || m)}</span>`;
 const nut = (n) => n ? esc(NUT[n] || n) : "Chưa chọn";
 const nhan = (n) => `<span class="tag ${esc(n)}">${esc(NHAN[n] || n)}</span>`;

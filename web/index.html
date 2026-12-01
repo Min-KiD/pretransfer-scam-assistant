@@ -90,7 +90,7 @@ $("tech_sw").onchange = () => {
 };
 const VERDICT = {giong_chieu_lua: "Giống chiêu lừa", giong_binh_thuong: "Giống giao dịch bình thường",
   chua_du_can_cu: "Chưa đủ căn cứ để kết luận"};
-const NHAN = {moi: "người nhận mới", quen: "người nhận quen", dang_bi_bao_cao: "đang bị người dùng báo cáo",
+const NHAN = {moi: "người nhận mới", quen: "người nhận quen", dang_bi_bao_cao: "đang bị nghi ngờ lừa đảo",
   da_xac_nhan: "đã được xác nhận lừa đảo"};
 const KIND = {chat: "Trò chuyện", reader: "Đọc ảnh", ocr: "Đối chiếu OCR", dien_bang: "Điền bảng câu chuyện",
   ket_luan: "Viết lời kết luận"};
@@ -181,6 +181,7 @@ $("img").onchange = showAttach;
 $("attach_x").onclick = () => { $("img").value = ""; showAttach(); };
 
 const BUSY = "Hệ thống đang bận, bạn thử lại sau ít phút nhé.";
+const IMAGE_TOO_BIG = "ảnh quá 8 MB";  // the app's refusal of an image over MAX_IMAGE_BYTES (app/main.py)
 async function api(path, body, form) {
   let r;
   try {
@@ -191,6 +192,9 @@ async function api(path, body, form) {
   if (!r.ok) {  // the body may not be JSON (a proxy error page): one plain sentence, never a parser message
     let detail = null;
     try { detail = (await r.json()).detail; } catch (e) {}
+    // a 413 without the app's JSON is the proxy's body limit (deploy/Caddyfile, 10 MB); a message is at most 2,000
+    // characters (#msg), so only an attached image can pass it: the app's sentence for an image over 8 MB
+    if (r.status === 413 && typeof detail !== "string" && form && form.get("image")) detail = IMAGE_TOO_BIG;
     throw new Error(typeof detail === "string" && r.status < 500 ? detail : BUSY);
   }
   return r.json();
@@ -308,7 +312,7 @@ function stateOf(c) {  // the warning card: a word and an icon per state, the se
   if (c.vang_nhat) return c.khach_da_bao ? {cls: "vang_nhat", title: "Lần kiểm tra trước của bạn", text}
     : {cls: "nhac", title: "Lưu ý", text};
   if (c.do_thi) return {cls: "do_thi", title: "Trùng thông tin với tài khoản lừa đảo", text};
-  return {cls: "vang", title: "Có người báo cáo", text};
+  return {cls: "vang", title: "Tài khoản bị nghi ngờ", text};
 }
 function showState(s) {
   const w = $("warn");

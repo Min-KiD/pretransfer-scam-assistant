@@ -33,7 +33,7 @@ SKIP, TO_FAMILIAR, AFTER_NORMAL, AFTER_WARNING, OTHER = "bo_qua", "quen", "sau_b
 # The hand-made demo accounts (core.lookup.SEED_ACCOUNTS) on the page's "Tài khoản thử" list, before the world's
 # examples (demo_world.json "vi_du").
 HAND_MADE = [
-    {"so_tk": "000123450007", "mo_ta": "đang bị người dùng báo cáo: cảnh báo vàng, luôn hỏi"},
+    {"so_tk": "000123450007", "mo_ta": "đang bị nghi ngờ lừa đảo: cảnh báo vàng, luôn hỏi"},
     {"so_tk": "000123450010", "mo_ta": "nhân viên đã xác nhận lừa đảo: cảnh báo đỏ, luôn hỏi"},
 ]
 
