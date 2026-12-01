@@ -167,7 +167,7 @@ repository; each section of `EXPERIMENTS.md` gives its command.
 
 | Item | Content |
 |---|---|
-| Pre-existing assets | Of the team's own: none (no code, data or weights from before the contest). Third-party assets are the rows below and [`NOTICE.md`](NOTICE.md) |
+| Pre-existing assets | Of the team's own: none (no code, data or weights from before the contest; the first commit is dated 22 Nov 2026). Third-party assets are the rows below and [`NOTICE.md`](NOTICE.md) |
 | Fonts | MoMo Trust Sans and MoMo Trust Display, SIL Open Font License (`web/fonts/`) |
 | Open models | `Qwen/Qwen3-4B-Instruct-2507` (Apache-2.0), fine-tuned by the team; PP-OCRv6. Tried in experiments only: Qwen3-VL 2B and 4B, Qwen3.5 4B, Qwen3 8B and 14B, Gemma 4 E4B, GLM-OCR, MinerU 2.5 Pro, PaddleOCR-VL 1.6, PhoBERT-base-v2, multilingual-e5 |
 | Closed models and APIs | In the product: `gemini-3.5-flash-lite`, `claude-haiku-5-5`, Jev (optional). In experiments: other Gemini, OpenAI and Claude models as references and to write synthetic stories and test cases; a Claude model as the teacher for the fine-tune; `gemini-nano-banana-2.1` for synthetic screenshots |

@@ -581,8 +581,8 @@ schema enforced) was labelled E14 in the branch that brought it in; it is E15 he
 - **`gpt-6-luna`** returns less junk but takes 24 s per image and "corrects" look-alike characters in scam links,
   which the prompt forbids. The reader stays `gemini-3.5-flash-lite`.
 
-Run / report: the runner and per-image rows are not in the archive. `gpt-6-luna`'s price was read from price-tracker
-sites, not from the provider.
+Run / report: the runner was not found in any branch; the per-image rows are not in the archive. `gpt-6-luna`'s
+price was read from price-tracker sites, not from the provider.
 
 What this does not show: one run per configuration; 117 strings, so one string is 0.9 points.
 
