@@ -3,6 +3,10 @@
 #
 #   docker compose up -d --build        # settings from .env (APP_ENV_FILE to use another file)
 #
+# Or run prebuilt images instead of building: APP_IMAGE and TUNNEL_IMAGE in .env name them (pinned by digest), then
+#   docker compose pull && docker compose up -d --no-build
+# (deploy/README.md, "App box from prebuilt images").
+#
 # Published ports: 80 and 443 (Caddy) and TUNNEL_PORT (2222, ssh for the GPU box's key only). The chat model and the
 # OCR service arrive on the tunnel container's ports 8000 and 8100, which are not published: only containers of this
 # compose network (app, watcher) reach them, at the fixed addresses below, whatever pod the GPU box is.
@@ -23,7 +27,7 @@ x-app-env: &app-env
 services:
   app:
     build: .
-    image: pretransfer-app
+    image: ${APP_IMAGE:-pretransfer-app}
     env_file: ${APP_ENV_FILE:-.env}
     environment:
       <<: *app-env
@@ -35,7 +39,7 @@ services:
     logging: *logging
 
   watcher:
-    image: pretransfer-app
+    image: ${APP_IMAGE:-pretransfer-app}
     command: python deploy/watcher.py
     # Only what deploy/watcher.py reads (Config.from_env, plus TZ for its local time), no env_file: the watcher holds
     # no model key or password. Empty = the watcher's default.
@@ -70,7 +74,7 @@ services:
 
   tunnel:
     build: deploy/tunnel
-    image: pretransfer-tunnel
+    image: ${TUNNEL_IMAGE:-pretransfer-tunnel}
     ports: ["${TUNNEL_PORT:-2222}:2222"]
     environment:
       TUNNEL_PUBKEY: ${TUNNEL_PUBKEY:?set TUNNEL_PUBKEY in .env, the public half of the GPU box's tunnel key}
