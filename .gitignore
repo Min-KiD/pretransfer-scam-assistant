@@ -48,5 +48,7 @@ deploy/gpu/gpu.env
 .vscode/
 .superpowers/
 
-# Private working log between Minh and the planning agent
+# Private working logs: decisions between Minh and the planning agent (findings.md) and the live deployment
+# (deployment.md: hosts, IP addresses, pod ids)
 findings.md
+deployment.md
