@@ -53,8 +53,13 @@ input[type=text], input[type=number], input[type=password], input:not([type]) {
   color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
 input:focus { outline: none; border-bottom-color: var(--pink); }
 input.amount { font: 400 30px/1.2 "MoMo Trust Display", "MoMo Trust Sans", sans-serif; padding: 6px 2px; }
+.money-field { display: flex; align-items: baseline; gap: 6px; border-bottom: 1px solid var(--line); }
+.money-field:focus-within { border-bottom-color: var(--pink); }
+.money-field input.amount { border: 0; flex: 1; min-width: 0; }
+.money-field .unit { font: 400 24px "MoMo Trust Display", "MoMo Trust Sans", sans-serif; color: var(--ink); }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--pink); vertical-align: middle; margin: 0 6px 0 0; }
 label.check { display: flex; align-items: center; color: var(--ink); font-size: 15px; min-height: 44px; margin: 4px 0; }
+.tryout > span { display: block; }
 
 /* Buttons: primary pink full width, secondary soft pink, both at least 44 px high. */
 button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
@@ -197,6 +202,13 @@ body:not(.tech-on) .tech { display: none; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; background: #EFEFF3; }
 .tag.dang_bi_bao_cao { background: var(--amber-bg); color: #6B4A00; }
 .tag.da_xac_nhan { background: var(--red-bg); color: #8A1C24; }
+.tag.giong_chieu_lua, .tag.chua_du_can_cu, .tag.giong_binh_thuong { font-weight: 700; white-space: nowrap; }
+.tag.giong_chieu_lua { background: var(--red-bg); color: #8A1C24; }
+.tag.giong_chieu_lua::before { content: "✕ "; }
+.tag.chua_du_can_cu { background: var(--amber-bg); color: #6B4A00; }
+.tag.chua_du_can_cu::before { content: "? "; }
+.tag.giong_binh_thuong { background: var(--ok-bg); color: #0F5F33; }
+.tag.giong_binh_thuong::before { content: "✓ "; }
 details { margin: 6px 0; }
 label.inline { display: inline; margin: 0 0 0 6px; }
 

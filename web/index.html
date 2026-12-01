@@ -28,8 +28,8 @@
     <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" inputmode="numeric"
       placeholder="Nhập số tài khoản"></label>
     <datalist id="mau"></datalist>
-    <label>Số tiền chuyển (đ) <input id="so_tien" class="amount" type="number" inputmode="numeric" min="1000" step="1000"
-      value="30000"></label>
+    <label>Số tiền chuyển <span class="money-field"><input id="so_tien" class="amount" inputmode="numeric"
+      autocomplete="off" value="30.000"><span class="unit">đ</span></span></label>
     <p id="tryout_note" class="muted hidden"></p>
     <button id="btn_check" class="primary block">Tiếp tục</button>
     <details>
@@ -123,6 +123,7 @@ fetch("samples/tryouts.json").then(r => r.ok ? r.json() : []).then(list => {
     const d = document.createElement("div");
     d.className = "tryout";
     d.innerHTML = `<b>${t.id}. ${esc(t.tieu_de)}</b><span class="muted">${esc(t.mong_doi)}</span>
+      <span class="muted small">Tài khoản ${esc(t.so_tk)} · ${money(t.so_tien)}</span>
       <div class="row"><button type="button" class="primary use">Dùng tình huống này</button>${t.anh
         ? `<button type="button" class="use_img">Dùng ảnh mẫu</button>
            <a class="small" href="samples/${esc(t.anh)}" download>Tải ảnh</a>` : ""}</div>
@@ -132,11 +133,23 @@ fetch("samples/tryouts.json").then(r => r.ok ? r.json() : []).then(list => {
     $("tryout_list").appendChild(d);
   }
 });
+// Amounts read "30.000 đ" everywhere; the field keeps the dots as you type, the API still gets a whole number.
+const money = (v) => `${String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} đ`;
+const amount = () => +$("so_tien").value.replace(/\D/g, "");
+function setAmount(v) { $("so_tien").value = v ? money(v).slice(0, -2) : ""; }
+$("so_tien").addEventListener("input", () => {
+  const el = $("so_tien"), pos = el.selectionStart ?? el.value.length;
+  const digitsBefore = el.value.slice(0, pos).replace(/\D/g, "").length;
+  setAmount(amount());
+  let i = 0, seen = 0;  // put the caret back after the same number of digits
+  while (i < el.value.length && seen < digitsBefore) if (/\d/.test(el.value[i++])) seen++;
+  el.setSelectionRange(i, i);
+});
 function chatOpenFor(so_tk) { return sid && !done && rcv === so_tk && !$("chat").classList.contains("hidden"); }
 function useTryout(t) {
   if (chatOpenFor(t.so_tk)) { $("msg").value = t.cau_chuyen; $("msg").focus(); return; }
   $("so_tk").value = t.so_tk;
-  $("so_tien").value = t.so_tien;
+  setAmount(t.so_tien);
   pending = t;
   pendingImg = null;
   note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện sẽ nằm sẵn trong ô trả lời.`);
@@ -308,7 +321,7 @@ $("btn_check").onclick = async () => {
   $("tryout_note").classList.add("hidden");
   $("btn_check").disabled = true;
   let c;
-  try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: +$("so_tien").value}); }
+  try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: amount()}); }
   catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
   finally { $("btn_check").disabled = false; }
   showReceiver(c, c.khong_nhac);
@@ -357,7 +370,7 @@ function showReceiver(c, quiet) {
   };
 }
 async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is recorded for staff
-  try { await api("/transfer/skip", {so_tk: c.so_tk, so_tien: +$("so_tien").value, khong_nhac: noRemind}); }
+  try { await api("/transfer/skip", {so_tk: c.so_tk, so_tien: amount(), khong_nhac: noRemind}); }
   catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
   $("chat").classList.add("hidden");
   box("<p>Đã chuyển (giao dịch mẫu).</p>");
@@ -366,7 +379,7 @@ async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is 
 // dịch bình thường" (nguon sau_binh_thuong, app/world.py); a skip or any other transfer changes nothing for next time.
 async function doneTransfer(so_tk) {
   let r;
-  try { r = await api("/transfer/done", {so_tk, so_tien: +$("so_tien").value}); }
+  try { r = await api("/transfer/done", {so_tk, so_tien: amount()}); }
   catch (e) { box(`<p>${esc(e.message)}</p>`); return false; }
   box("<p>Đã chuyển (giao dịch mẫu).</p>" + (r.nguon === "sau_binh_thuong"
     ? `<p class="muted">Lần sau chuyển cho người nhận này, trang sẽ không hỏi lại.</p>` : ""));
@@ -382,7 +395,7 @@ async function begin(c) {
   $("img").value = "";
   showAttach();
   await turn(async () => {
-    const t = await api("/sessions", {so_tk: c.so_tk, so_tien: +$("so_tien").value});
+    const t = await api("/sessions", {so_tk: c.so_tk, so_tien: amount()});
     sid = t.session_id;
     return t;
   });
