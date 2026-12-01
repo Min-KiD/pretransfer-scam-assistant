@@ -69,6 +69,10 @@ const muc = (m) => `<span class="tag ${esc(m)}">${esc(MUC[m] || m)}</span>`;
 const nut = (n) => n ? esc(NUT[n] || n) : "Chưa chọn";
 const nhan = (n) => `<span class="tag ${esc(n)}">${esc(NHAN[n] || n)}</span>`;
 const money = (v) => v == null ? "-" : `${String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} đ`;
+let NAMES = {};
+// The account-graph floor lowered an ordinary guess to "chưa đủ căn cứ": say so, with the chat model's own guess.
+const floor = (on, g) => on ? `<br><span class="tag floor">Hạ do cảnh báo đồ thị</span> <small class="muted">Lời đoán gốc: ${
+  esc(NAMES[g] || g || "không có")}</small>` : "";
 async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
   const r = await fetch(path, body === undefined ? {}
     : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -79,9 +83,12 @@ async function load() {
   const r = await call("/staff/clusters");
   const q = await call("/staff/queue");
   const left = await call("/staff/abandoned");
+  // Scenario names for the floor tag's original guess (du_doan is a key): any report's detail carries the list.
+  if (q.length && !Object.keys(NAMES).length) NAMES = (await call(`/staff/reports/${q[0].id}`)).ten_kich_ban || {};
   $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
-    <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}</td>
+    <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
+      floor(b.san_do_thi, b.du_doan)}</td>
     <td>${esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
     <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
     : "<p class='muted'>Chưa có báo cáo.</p>";
@@ -136,7 +143,7 @@ async function openReport(id) {
   $("d_body").innerHTML = `
     ${n.the_gioi ? "<p class='muted'>Báo cáo có sẵn của thế giới mẫu: không có hội thoại.</p>" : ""}
     <p>Tài khoản: ${esc(r.ho_so.cau.join(" "))}</p>
-    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
+    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
     <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3><table>${rows}</table>
     ${t.khong_chac.length ? `<p>Không chắc: ${t.khong_chac.join(", ")}</p>` : ""}

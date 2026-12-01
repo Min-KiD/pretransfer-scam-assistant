@@ -259,6 +259,9 @@ function techTurn(t, secs) {
     rows.push(`Kết luận <b>${esc(VERDICT[k.muc] || k.muc)}</b>; tình huống mô hình chọn: ${esc(names[k.top] || k.top)}.
       Căn cứ trong bảng câu chuyện: ${esc(k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`)
       .join("; ") || "chưa có")}.`);
+    if (k.san_do_thi) rows.push(`Hạ do cảnh báo đồ thị: lời đoán gốc của mô hình là <b>${
+      esc(names[k.du_doan] || k.du_doan)}</b> (${esc(VERDICT.giong_binh_thuong)}), kết luận hạ xuống ${
+      esc(VERDICT[k.muc] || k.muc)}.`);
   }
   if (t.doc_anh) {
     const a = t.doc_anh, fix = Object.entries(a.ocr_sua || {}).flatMap(([k, m]) =>

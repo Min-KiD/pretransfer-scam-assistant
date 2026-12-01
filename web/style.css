@@ -209,6 +209,8 @@ body:not(.tech-on) .tech { display: none; }
 .tag.chua_du_can_cu::before { content: "? "; }
 .tag.giong_binh_thuong { background: var(--ok-bg); color: #0F5F33; }
 .tag.giong_binh_thuong::before { content: "✓ "; }
+.tag.floor { background: var(--graph-bg); color: var(--graph); font-weight: 700; margin-top: 4px; }
+.tag.floor::before { content: "⇄ "; }
 details { margin: 6px 0; }
 label.inline { display: inline; margin: 0 0 0 6px; }
 

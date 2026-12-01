@@ -213,6 +213,7 @@ def _turn_out(sid: str, turn: dict, state: dict, since: int) -> dict:
         c = state["conclusion"]
         out["ket_luan"] = {k: c[k] for k in ("muc", "top", "ten", "nhom", "top_p", "dau_hieu", "viec_can_kiem_tra",
                                              "can_cu", "thieu")}
+        out["ket_luan"] |= {"du_doan": c.get("du_doan"), "san_do_thi": bool(c.get("san_do_thi"))}  # for ky_thuat
     if "doc_anh" in turn:
         out["doc_anh"] = turn["doc_anh"]
     return out
@@ -228,13 +229,32 @@ def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str]
     return sorted(phones), sorted(domains)
 
 
-def _with_graph_warning(out: dict, so_tk: str, state: dict, texts: list[str]) -> dict:
-    """M4, this session only: the clues of this session shared with a staff-confirmed account. Nothing is written;
-    the customer gets a boolean and one fixed sentence, never the clue, the other account or a score."""
+def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:
+    """M4, this session only: the clues of this session shared with a staff-confirmed account. No label is written;
+    once true, the session's state keeps it (do_thi_da_canh_bao) for the floor at the conclusion (_graph_floor)."""
     warn = session_warning(db, so_tk, *_session_clues(so_tk, state, texts))
+    if warn:
+        state["do_thi_da_canh_bao"] = True
+    return warn
+
+
+def _with_graph_warning(out: dict, warn: bool) -> dict:
+    """The customer gets a boolean and one fixed sentence, never the clue, the other account or a score."""
     out["canh_bao_do_thi"] = warn
     out["loi_do_thi"] = GRAPH_WARNING if warn else None
     return out
+
+
+def _graph_floor(so_tk: str):
+    """For core.session's conclusion (asked only on an ordinary guess): the account-graph warning holds for this
+    session if it was shown at an earlier turn, holds now with every clue of the session (the last message and
+    screenshot included), or the receiver is yellow from the account graph. Yellow from customers' reports and light
+    yellow do not count. The verdict then ends chua_du_can_cu (core.session.GRAPH_FLOOR_TEXT)."""
+    def holds(state: dict) -> bool:
+        texts = [m["text"] for m in state["history"] if m["role"] == "user"]
+        return (bool(state.get("do_thi_da_canh_bao")) or is_graph_yellow(db.account(so_tk))
+                or _graph_warning(so_tk, state, texts))
+    return holds
 
 
 # New sessions per visitor IP in the last hour (settings.SESSIONS_PER_IP_HOUR). In memory: a restart forgets it.
@@ -274,13 +294,14 @@ def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.
     state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)
     sid = uuid.uuid4().hex[:12]
     state["so_tk"], state["sid"] = so_tk, sid  # sid: the usage log's session id
-    turn = S.start(state, SCEN, body.tin_mo_dau)
+    turn = S.start(state, SCEN, body.tin_mo_dau, graph_floor=_graph_floor(so_tk))
     if body.tin_mo_dau:  # rows are written once the turn has an answer, so a retried request leaves no duplicate
         db.add_message(sid, "user", body.tin_mo_dau)
     db.add_message(sid, "assistant", turn["text"])
+    warn = _graph_warning(so_tk, state, [body.tin_mo_dau or ""])
     db.save_session(sid, so_tk, body.so_tien, state, khach=user["ten"])
     _save_report(sid, so_tk, body.so_tien, state)
-    return _with_graph_warning(_turn_out(sid, turn, state, 0), so_tk, state, [body.tin_mo_dau or ""])
+    return _with_graph_warning(_turn_out(sid, turn, state, 0), warn)
 
 
 def _session(sid: str) -> dict:
@@ -313,13 +334,13 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
     if data and len(data) > 8 * 1024 * 1024:
         raise HTTPException(413, "ảnh quá 8 MB")
     n0 = len(state["calls"])
-    turn = S.answer(state, SCEN, text, image=data)
+    turn = S.answer(state, SCEN, text, image=data, graph_floor=_graph_floor(row["so_tk"]))
     db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
     db.add_message(sid, "assistant", turn["text"])
+    warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
     _save_report(sid, row["so_tk"], row["so_tien"], state)
-    texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
-    return _with_graph_warning(_turn_out(sid, turn, state, n0), row["so_tk"], state, texts)
+    return _with_graph_warning(_turn_out(sid, turn, state, n0), warn)
 
 
 @app.post("/sessions/{sid}/stop", dependencies=[Depends(own_session)])
@@ -331,12 +352,12 @@ def stop(sid: str):
     if state["done"]:
         raise HTTPException(409, "phiên đã kết luận")
     n0 = len(state["calls"])
-    turn = S.stop(state, SCEN)
+    turn = S.stop(state, SCEN, graph_floor=_graph_floor(row["so_tk"]))
     db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
+    warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
     db.save_session(sid, row["so_tk"], row["so_tien"], state)
     _save_report(sid, row["so_tk"], row["so_tien"], state)
-    texts = [m["text"] for m in db.messages(sid) if m["role"] == "user"]
-    return _with_graph_warning(_turn_out(sid, turn, state, n0), row["so_tk"], state, texts)
+    return _with_graph_warning(_turn_out(sid, turn, state, n0), warn)
 
 
 def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
@@ -400,7 +421,8 @@ def queue():
     """Every report, in the order staff should read them: by the chat verdict (giống chiêu lừa, chưa đủ căn cứ,
     giống bình thường), inside each by the Jev score, highest first, then the reports without a score, oldest first.
     jev_khac: Jev's pick is a scenario of the other definite group than the verdict (None when there is no pick or
-    the verdict is chưa đủ căn cứ, which no pick can match)."""
+    the verdict is chưa đủ căn cứ, which no pick can match). san_do_thi: the account-graph floor lowered an ordinary
+    guess to chưa đủ căn cứ (the queue sorts by the lowered verdict); du_doan: the chat model's own last guess."""
     def key(r):
         return (QUEUE_GROUPS.index(r["muc"]), r["jev_diem"] is None, -(r["jev_diem"] or 0.0), r["tao_luc"])
 
@@ -408,10 +430,12 @@ def queue():
     for r in sorted(db.reports(), key=key):
         pick = SCEN.get(r["jev_chon"]) if r["jev_chon"] else None
         khac = JEV_GROUP[pick.nhom] != r["muc"] if pick and r["muc"] in JEV_GROUP.values() else None
+        c = r["noi_dung"].get("ket_luan") or {}
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
-                    "jev_khac": khac, "dung_som": bool(r["dung_som"])})
+                    "jev_khac": khac, "dung_som": bool(r["dung_som"]), "san_do_thi": bool(c.get("san_do_thi")),
+                    "du_doan": c.get("du_doan")})
     return out
 
 
