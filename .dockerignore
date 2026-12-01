@@ -4,6 +4,7 @@
 !requirements.lock
 !app/*.py
 !app/demo_reports.json
+!app/demo_world.json
 !core/*.py
 !e7/*.py
 !scenarios/*.yaml

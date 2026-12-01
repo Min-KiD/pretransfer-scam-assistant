@@ -1,4 +1,5 @@
-"""SQLite storage, one file (design doc 8): sessions, messages, reports, account_labels, graph_alerts, skips, no_remind."""
+"""SQLite storage, one file (design doc 8): sessions, messages, reports, account_labels, graph_alerts, skips, no_remind,
+transfers, khach_tk."""
 from __future__ import annotations
 
 import json
@@ -18,7 +19,7 @@ REPORTS = """CREATE TABLE IF NOT EXISTS reports (
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS account_labels (
   so_tk TEXT PRIMARY KEY, ngan_hang TEXT, chu_tk TEXT, loai TEXT, nhan TEXT NOT NULL,
-  dat_boi TEXT NOT NULL, cap_nhat REAL NOT NULL);
+  dat_boi TEXT NOT NULL, cap_nhat REAL NOT NULL, mo_luc REAL);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL, tao_luc REAL NOT NULL, khach TEXT);
 CREATE TABLE IF NOT EXISTS messages (
@@ -33,7 +34,16 @@ CREATE TABLE IF NOT EXISTS skips (
   so_tien INTEGER, tao_luc REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS no_remind (
   khach TEXT NOT NULL, so_tk TEXT NOT NULL, muc INTEGER NOT NULL, tao_luc REAL NOT NULL, PRIMARY KEY (khach, so_tk));
+CREATE TABLE IF NOT EXISTS transfers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, tu TEXT NOT NULL, den TEXT NOT NULL, so_tien INTEGER NOT NULL,
+  tao_luc REAL NOT NULL, loai TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS transfers_den ON transfers (den, tao_luc);
+CREATE INDEX IF NOT EXISTS transfers_tu ON transfers (tu, den);
+CREATE TABLE IF NOT EXISTS khach_tk (khach TEXT PRIMARY KEY, so_tk TEXT NOT NULL);
 """
+# U3b: transfers between accounts, loai `the_gioi` (the demo world, app/demo_world.json) or `demo` (a mock transfer a
+# logged-in customer completed in the app); khach_tk: each login's own account in the demo world; account_labels.mo_luc:
+# when the account was opened (NULL: unknown, e.g. the hand-made demo accounts). Added in place to an older file.
 # skips (U1): every transfer a customer made without the check, with the account's label and warning at that moment.
 # no_remind (U1): the customer's "Không nhắc lại với tài khoản này", with how bad the account looked then (muc, see
 # app.main.muc_of); it ends when the account looks worse.
@@ -66,10 +76,12 @@ class DB:
             for table in KHACH_TABLES:
                 if "khach" not in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN khach TEXT")
+            if "mo_luc" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(account_labels)")}:
+                self.conn.execute("ALTER TABLE account_labels ADD COLUMN mo_luc REAL")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
-                    "INSERT INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
-                    [(*a, time.time()) for a in SEED_ACCOUNTS])
+                    "INSERT INTO account_labels (so_tk, ngan_hang, chu_tk, loai, nhan, dat_boi, cap_nhat) "
+                    "VALUES (?,?,?,?,?, 'du_lieu_mau', ?)", [(*a, time.time()) for a in SEED_ACCOUNTS])
 
     def _nullable_nut(self, cols):
         """A file made before U2 has reports.nut NOT NULL: rebuild the table with the same rows and every column
@@ -217,3 +229,24 @@ class DB:
 
     def delete_no_remind(self, khach: str, so_tk: str):
         self.x("DELETE FROM no_remind WHERE khach=? AND so_tk=?", (khach, so_tk))
+
+    # transfers (U3b)
+    def add_transfer(self, tu: str, den: str, so_tien: int, loai: str = "demo"):
+        self.x("INSERT INTO transfers (tu, den, so_tien, tao_luc, loai) VALUES (?,?,?,?,?)",
+               (tu, den, so_tien, time.time(), loai))
+
+    def transfer_facts(self, so_tk: str, since: float, tu: str | None = None) -> dict:
+        """Transfers into so_tk since `since` (count, distinct senders), whether any transfer ever touched it, and how
+        many times `tu` paid it."""
+        with self.lock:
+            n, senders = self.conn.execute("SELECT COUNT(*), COUNT(DISTINCT tu) FROM transfers WHERE den=? AND "
+                                           "tao_luc>=?", (so_tk, since)).fetchone()
+            seen = self.conn.execute("SELECT EXISTS(SELECT 1 FROM transfers WHERE den=?) OR "
+                                     "EXISTS(SELECT 1 FROM transfers WHERE tu=?)", (so_tk, so_tk)).fetchone()[0]
+            paid = self.conn.execute("SELECT COUNT(*) FROM transfers WHERE tu=? AND den=?",
+                                     (tu, so_tk)).fetchone()[0] if tu else 0
+        return {"nhan": n, "nguoi_gui": senders, "co_giao_dich": bool(seen), "da_chuyen": paid}
+
+    def own_account(self, khach: str) -> str | None:
+        r = self.q("SELECT so_tk FROM khach_tk WHERE khach=?", (khach,))
+        return r[0]["so_tk"] if r else None

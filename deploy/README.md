@@ -50,8 +50,8 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
    | `JEV`, `TYPESAFE_API_KEY` | `on` and the key for the staff-queue score; else leave `JEV` empty |
 
    Leave `LOCAL_LLM_URL`, `OCR_URL`, `APP_DB` and `USAGE_LOG` empty: compose sets them.
-6. Start: `docker compose up -d --build` (the first build takes about 2 minutes). The app seeds the demo accounts and
-   the five demo reports on its first start.
+6. Start: `docker compose up -d --build` (the first build takes about 2 minutes). The app seeds the demo accounts,
+   the five demo reports and the demo world (`app/demo_world.json`, about 300 synthetic accounts) on its first start.
 7. Read the tunnel's host key for the GPU box: `docker compose logs tunnel | grep "host key"`.
 8. Check: `curl https://$APP_DOMAIN/healthz` answers with the model chains; once the GPU box is up, `local.skipped`
    is false and `ocr.ok` is true.
@@ -148,14 +148,18 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 403 there), all with `DEMO_PASSWORD`; the login page lists the names, never the password. Logins last 14 days; 10
 wrong passwords from one IP block that IP for 10 minutes (in memory: a restart forgets it). `/healthz` needs no login.
 
-**Demo data and what visitors change.** The app's first start adds the demo accounts (the page's "Tài khoản thử" list)
-and five demo reports for the staff pages. Visitors share one database: a session that ends "giống chiêu lừa" makes
-its report and turns that account to "đang bị báo cáo" (yellow) for every later visitor; reports that share a phone
-number or link put the related accounts on the staff graph. A "Bỏ qua, chuyển" is listed on the staff page under
-"Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the
-account looks worse. The staff page's "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips and
-"do not remind" marks of the seed; `python -m app.seed --reset` does the same and also deletes every session and
-message.
+**Demo data and what visitors change.** The app's first start adds the demo accounts and five demo reports for the
+staff pages, and the demo world: about 300 synthetic accounts with their transfers, reports and staff-confirmed red
+labels (`app/demo_world.json`, made offline by `python -m app.build_world` from the E7 synthetic data; no real
+person or account). Its yellow accounts come from the app's own rules at seeding. The page's "Tài khoản thử" list
+(`GET /demo/accounts`) names one account per behaviour; `user1`-`user3` each own one world account, so a receiver
+they paid in the world, or paid once in the app, is "familiar" for them. Visitors share one database: "giống chiêu
+lừa" sessions from two different customers turn an account to "đang bị báo cáo" (yellow) for every later visitor;
+reports that share a phone number or link put the related accounts on the staff graph. A "Bỏ qua, chuyển" is listed
+on the staff page under "Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài khoản này" holds
+per customer until the account looks worse. The staff page's "Khôi phục dữ liệu mẫu" puts back the labels, reports,
+graph alerts, skips, "do not remind" marks and transfers of the seed, the demo world loaded again (about 0.2 s);
+`python -m app.seed --reset` does the same and also deletes every session and message.
 
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and

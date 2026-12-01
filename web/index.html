@@ -47,26 +47,24 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let sid = null, names = {};
+let sid = null, rcv = null, names = {};  // rcv: the receiver of the open check
 // The customer sees the questions and, at the end, the conclusion, its signs and what to check. The model's guess,
 // the screenshot reading and the conclusion's internals are for testing only: open the page with ?debug=1.
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
 if (!DEBUG) $("why").classList.add("hidden");
-const SAMPLE = [  // the demo accounts' labels at the start (python -m app.seed --reset puts them back)
-  ["000123450001", "người nhận quen: chuyển luôn, không hỏi"],
-  ["000123450004", "người nhận mới: mời kiểm tra nhanh 30 giây"],
-  ["000123450007", "đang bị người dùng báo cáo: cảnh báo vàng, luôn hỏi"],
-  ["000123450010", "nhân viên đã xác nhận lừa đảo: cảnh báo đỏ, luôn hỏi"]];
-for (const [n, what] of SAMPLE) {
-  const li = document.createElement("li");
-  const a = document.createElement("a");
-  a.href = "#";
-  a.textContent = n;
-  a.onclick = (e) => { e.preventDefault(); $("so_tk").value = n; };
-  li.append(a, ` — ${what}`);
-  $("mau_list").appendChild(li);
-}
-$("mau").innerHTML = SAMPLE.map(([n]) => `<option value="${n}">`).join("");
+// The demo accounts (GET /demo/accounts): two hand-made ones, then one demo-world account per behaviour.
+fetch("/demo/accounts").then(r => r.ok ? r.json() : []).then(list => {
+  for (const x of list) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = x.so_tk;
+    a.onclick = (e) => { e.preventDefault(); $("so_tk").value = x.so_tk; };
+    li.append(a, ` — ${x.mo_ta}`);
+    $("mau_list").appendChild(li);
+  }
+  $("mau").innerHTML = list.map(x => `<option value="${x.so_tk}">`).join("");
+});
 fetch("/me").then(r => r.ok ? r.json() : null).then(u => {
   if (!u) return;
   $("who").textContent = `Đăng nhập: ${u.ten}`;
@@ -171,8 +169,10 @@ $("btn_check").onclick = async () => {
 function showReceiver(c, quiet) {
   const who = c.chu_tk ? `${c.chu_tk} - ${c.ngan_hang}` : "chưa có thông tin chủ tài khoản";
   const box = $("check_result");
+  const facts = c.ho_so ? `<p class="muted">${c.ho_so.cau.join(" ")}</p>` : "";  // facts only, never a reassurance
   if (c.tro_chuyen === "khong") {
-    box.innerHTML = `<p>${who}. Người nhận quen. <button>Chuyển</button></p>`;
+    box.innerHTML = `<p>${who}. Người nhận quen. <button id="go">Chuyển</button></p>${facts}`;
+    $("go").onclick = () => doneTransfer(c.so_tk);
     return;
   }
   if (quiet) {  // "Không nhắc lại" holds for this customer: one quiet line, no invitation, no chat
@@ -185,10 +185,10 @@ function showReceiver(c, quiet) {
   const opt = c.co_the_khong_nhac
     ? ` <label class="inline"><input type="checkbox" id="no_remind"> Không nhắc lại với tài khoản này</label>` : "";
   if (c.tro_chuyen === "moi_kiem_tra") {
-    box.innerHTML = `<p>${who}.</p><p class="invite">${c.loi_moi} <button id="yes">Kiểm tra</button> <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
+    box.innerHTML = `<p>${who}.</p>${facts}<p class="invite">${c.loi_moi} <button id="yes">Kiểm tra</button> <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
     $("yes").onclick = () => begin(c);
   } else {  // yellow or red: the chat opens as before, with a way past it
-    box.innerHTML = `<p>${who}. <button id="skip">Bỏ qua, chuyển</button>${opt}</p>`;
+    box.innerHTML = `<p>${who}. <button id="skip">Bỏ qua, chuyển</button>${opt}</p>${facts}`;
     begin(c);
   }
   $("skip").onclick = () => {
@@ -202,10 +202,17 @@ async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is 
   $("chat").classList.add("hidden");
   $("check_result").innerHTML = "<p>Đã chuyển (mẫu).</p>";
 }
+async function doneTransfer(so_tk) {  // a completed (mock) transfer: next time this receiver is familiar for you
+  try { await api("/transfer/done", {so_tk, so_tien: +$("so_tien").value}); }
+  catch (e) { $("check_result").textContent = e.message; return false; }
+  $("check_result").innerHTML = "<p>Đã chuyển (mẫu).</p>";
+  return true;
+}
 async function begin(c) {
   $("warn").className = c.canh_bao ? "warn " + c.canh_bao : "";
   $("warn").textContent = warnText(c);
   $("chat").classList.remove("hidden");
+  rcv = c.so_tk;
   $("log").innerHTML = "";
   try {
     const t = await api("/sessions", {so_tk: c.so_tk, so_tien: +$("so_tien").value});
@@ -235,6 +242,7 @@ document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
   catch (e) { $("done_note").textContent = e.message; return; }
   $("end").classList.add("hidden");
   $("done_note").textContent = `Đã ghi báo cáo #${r.report_id}. Nhãn tài khoản nhận hiện là: ${r.nhan_tai_khoan}.`;
+  if (b.dataset.nut === "van_chuyen") doneTransfer(rcv);
 });
 </script>
 </body>

@@ -1,4 +1,5 @@
-# The app box's image (D2): the app, the demo seed (app/seed.py) and the watcher (deploy/watcher.py), one image.
+# The app box's image (D2): the app, the demo seed (app/seed.py) with its data (app/demo_reports.json and the demo
+# world app/demo_world.json, both copied with app/) and the watcher (deploy/watcher.py), one image.
 # Built by docker compose (docker-compose.yml); see deploy/README.md. Only what .dockerignore lets in is copied: no
 # .env, data, caches, experiments, test images or weights.
 FROM python:3.12-slim

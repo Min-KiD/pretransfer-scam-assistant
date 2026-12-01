@@ -56,6 +56,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+// The account's facts (U3b): age, money received in 30 days. Facts only: an old, busy account can be bought or rented.
+const facts = (a) => a.ho_so ? ` <small class="muted">(${esc(a.ho_so.cau.join(" "))})</small>` : "";
 async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
   const r = await fetch(path, body === undefined ? {}
     : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
@@ -87,7 +89,7 @@ async function load() {
     </div>`).join("") : "<p class='muted'>Không có tài khoản nào.</p>";
   $("graph_alerts").innerHTML = r.cho_duyet_tu_do_thi.length ? r.cho_duyet_tu_do_thi.map(a => `
     <div class="cluster">
-      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>${facts(a)}
         <span class="muted">[đồ thị gắn vàng, điểm ${a.diem_do_thi}]</span>
         <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
         <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button></p>
@@ -95,7 +97,7 @@ async function load() {
     </div>`).join("") : "<p class='muted'>Không có tài khoản nào chờ.</p>";
   $("clusters").innerHTML = r.cum.length ? r.cum.map(c => `
     <div class="cluster">
-      <p>${c.tai_khoan.map(a => `<b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>` +
+      <p>${c.tai_khoan.map(a => `<b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>${facts(a)}` +
         `${a.dat_boi === "do_thi_tu_dong" ? ` <span class="muted">[đồ thị tự gắn vàng, điểm ${a.diem_do_thi}]</span>` : (a.diem_do_thi > 0 ? ` <span class="muted">[điểm đồ thị ${a.diem_do_thi}]</span>` : "")}` +
         ` <button onclick="label('${a.so_tk}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
         <button onclick="label('${a.so_tk}','go')">Không phải lừa đảo</button>` +
@@ -121,6 +123,8 @@ async function openReport(id) {
   $("detail").classList.remove("hidden");
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
+    ${n.the_gioi ? "<p class='muted'>Báo cáo có sẵn của thế giới mẫu: không có hội thoại.</p>" : ""}
+    <p>Tài khoản: ${esc(r.ho_so.cau.join(" "))}</p>
     <p>Kết luận: <b>${k.muc}</b>${r.dung_som ? " (khách dừng sớm)" : ""}; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${r.nut ?? "chưa chọn"}</b>. Số tiền: ${n.so_tien ?? "-"}đ.</p>
     <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3><table>${rows}</table>
@@ -136,14 +140,14 @@ async function loadSkips() {
   const time = (t) => new Date(t * 1000).toLocaleString("vi-VN");
   $("skips").innerHTML = s.length ? s.map(a => `
     <div class="cluster">
-      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>:
+      <p><b>${a.so_tk}</b> ${esc(a.chu_tk || "")} <span class="tag ${a.nhan}">${a.nhan}</span>${facts(a)}:
         ${a.so_luot} lượt chuyển không kiểm tra${a.co_luot_do ? ' <span class="warn do">có lượt chuyển khi đã xác nhận lừa đảo: khách có thể là nạn nhân</span>' : ""}</p>
       <ul>${a.luot.map(x => `<li><small>${esc(x.khach)}, ${x.so_tien.toLocaleString("vi-VN")}đ, ${time(x.tao_luc)}, nhãn lúc đó: ${x.nhan}</small></li>`).join("")}</ul>
     </div>`).join("") : "<p class='muted'>Chưa có lượt nào.</p>";
 }
 $("reload").onclick = () => { load(); loadSkips(); };
 $("reset").onclick = async () => {
-  if (!confirm("Khôi phục dữ liệu mẫu? Nhãn tài khoản, báo cáo, lượt bỏ qua và lựa chọn \"không nhắc lại\" của mọi khách sẽ về như ban đầu.")) return;
+  if (!confirm("Khôi phục dữ liệu mẫu? Nhãn tài khoản, báo cáo, giao dịch, lượt bỏ qua và lựa chọn \"không nhắc lại\" của mọi khách sẽ về như ban đầu.")) return;
   const r = await call("/staff/reset", {});
   alert(`Đã khôi phục: ${r.bao_cao_mau} báo cáo mẫu.`);
   load(); loadSkips();

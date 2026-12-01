@@ -91,6 +91,7 @@ Since 26/11 the scenario library has 25 scenarios: 15 scam and 10 ordinary, six 
 | `E4` training screenshots | 4000 + 300 + 300 | Synthetic chat screenshots for the image-to-JSON model (M1), made by `e1/gen_train.py`: 7 app templates, 13 scenarios, random damage. `val_la` is held out (WhatsApp template, 2 unseen scenarios). Each image has labels and the exact JSON the model must output | Drive, `data/E4/` |
 | `E6` stories | 5500 | Simulated user stories with the true scenario, for the small text classifier (M3), old generator: 3300 for the 15 v1 scenarios (E6) + 2200 for the 10 new ones (T4). Frozen record | Drive, `data/E6/cases.jsonl` |
 | `T4b` stories | 5250 (25 x 210) | Same kind, new generator: only values the scenario lists, a purpose line the opening states, values in plain words. 190 train + 20 val per scenario | Drive, `data/E6/cases_v2.jsonl` |
+| Demo world | 300 accounts | Synthetic accounts for the sample app, with transfers, reports and staff-confirmed red labels: 6 scam rings, ordinary people and shops. Made by `python -m app.build_world` from the `E7` synthetic preset `base` (day 70) and its mock transfers; ground-truth roles left out. The app's seed loads it | git, `app/demo_world.json` |
 | App recording notes | 35 frames | Layout notes of a wallet's transfer flow, used to design the sample UI | Not shared by default; ask Minh |
 
 No real user data. All account numbers, phone numbers and names in generated sets are made up.

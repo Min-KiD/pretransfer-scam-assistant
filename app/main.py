@@ -37,6 +37,7 @@ from e7.service import (
 )
 
 from . import auth
+from . import world as W
 from .db import DB
 from .seed import seed
 
@@ -57,6 +58,7 @@ app = FastAPI(title="Trợ lý hỏi lại trước khi chuyển tiền", lifesp
 SCEN, SCEN_ISSUES = load()
 db = DB()
 WEB = Path(__file__).resolve().parent.parent / "web"
+DEMO_ACCOUNTS = W.examples(W.read_world())  # the page's list of demo accounts (U3b), from the demo world's file
 
 
 def scen_names() -> dict:
@@ -104,6 +106,12 @@ def _receiver(so_tk_raw: str, khach: str) -> dict:
     reporters = light_yellow_reporters(db, so_tk)
     if reporters:
         out |= light_yellow_view(f"khach:{khach}" in reporters)
+    # U3b: facts about the receiver, shown only (they never soften a warning); and "familiar" per customer: an
+    # unlabelled receiver this customer has paid before (in the demo world or in the app), unless light yellow.
+    out["ho_so"] = W.profile(db, so_tk, khach)
+    out["quen_voi_khach"] = bool(out["ho_so"]["ban_da_chuyen"]) and acc["nhan"] == "moi" and not out["vang_nhat"]
+    if out["quen_voi_khach"]:
+        out |= {"tro_chuyen": "khong", "loi_moi": None}
     return out
 
 
@@ -141,10 +149,30 @@ def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     if view["tro_chuyen"] == "khong":
         raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
     db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
+    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien)  # a completed (mock) transfer
     keep = body.khong_nhac and view["canh_bao"] != "do"
     if keep:
         db.set_no_remind(user["ten"], view["so_tk"], muc_of(view))
     return {"da_ghi": True, "khong_nhac": keep}
+
+
+@app.post("/transfer/done")
+def transfer_done(body: TransferIn, user: dict = Depends(auth.current_user)):
+    """A (mock) transfer the customer completed: to a familiar receiver, or "Vẫn chuyển" after the check. Written as a
+    transfer from the customer's own account (U3b), so next time the receiver is familiar for this customer, unless it
+    is yellow, red or light yellow by then."""
+    so_tk = normalise_account(body.so_tk)
+    if not so_tk:
+        raise HTTPException(400, "số tài khoản trống")
+    db.add_transfer(W.own_account(db, user["ten"]), so_tk, body.so_tien)
+    return {"da_ghi": True}
+
+
+@app.get("/demo/accounts", dependencies=[Depends(auth.current_user)])
+def demo_accounts():
+    """The page's "Tài khoản thử" list: the hand-made yellow and red accounts, then one demo-world account per
+    behaviour, each with what to expect."""
+    return DEMO_ACCOUNTS
 
 
 class SessionIn(BaseModel):
@@ -339,7 +367,10 @@ def clusters():
     """The account graph for staff (M4): every graph-yellow account waiting for a decision, groups of reports that
     share rare phone numbers or links (hubs and public numbers cut), ordered by a red-only multi-hop score that only
     orders, and the reports that ended in 'chưa đủ căn cứ' (possible new tricks)."""
-    return build_staff_clusters(db, SCEN)
+    out = build_staff_clusters(db, SCEN)
+    for a in out["cho_duyet_tu_do_thi"] + [a for c in out["cum"] for a in c["tai_khoan"]]:
+        a["ho_so"] = W.profile(db, a["so_tk"])  # facts next to each account (U3b), shown only
+    return out
 
 
 QUEUE_GROUPS = ("giong_chieu_lua", "chua_du_can_cu", "giong_binh_thuong")
@@ -384,6 +415,7 @@ def report(rid: int):
     if not r:
         raise HTTPException(404, "không có báo cáo này")
     r["tai_khoan"] = db.account(r["so_tk"])
+    r["ho_so"] = W.profile(db, r["so_tk"])
     r["ten_kich_ban"] = scen_names()
     return r
 
@@ -416,7 +448,7 @@ def staff_skips():
         if a is None:
             acc = db.account(s["so_tk"]) or {"chu_tk": None, "nhan": "moi"}
             a = per[s["so_tk"]] = {"so_tk": s["so_tk"], "chu_tk": acc["chu_tk"], "nhan": acc["nhan"], "so_luot": 0,
-                                   "co_luot_do": False, "luot": []}
+                                   "co_luot_do": False, "luot": [], "ho_so": W.profile(db, s["so_tk"])}
         a["so_luot"] += 1
         a["co_luot_do"] = a["co_luot_do"] or s["canh_bao"] == "do"
         a["luot"].append({k: s[k] for k in ("khach", "nhan", "canh_bao", "so_tien", "tao_luc")})
@@ -425,9 +457,9 @@ def staff_skips():
 
 @app.post("/staff/reset", dependencies=[Depends(auth.staff_user)])
 def staff_reset():
-    """"Khôi phục dữ liệu mẫu" (U1): labels, reports, graph alerts, skips and "do not remind" marks back to the seed
-    (app/seed.py). Sessions and messages stay, so a chat open during the reset still finishes; the usage log and the
-    backups are files the reset does not touch."""
+    """"Khôi phục dữ liệu mẫu" (U1): labels, reports, graph alerts, skips, "do not remind" marks and transfers back to
+    the seed (app/seed.py), the demo world (U3b) loaded again. Sessions and messages stay, so a chat open during the
+    reset still finishes; the usage log and the backups are files the reset does not touch."""
     return {"bao_cao_mau": seed(db, reset=True, keep_sessions=True)}
 
 
