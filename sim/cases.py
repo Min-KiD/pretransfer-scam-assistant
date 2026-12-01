@@ -52,7 +52,9 @@ def sample_table(s, rng: random.Random) -> dict:
     """One story table drawn from the values the scenario lists (T4b): a listed single-choice field draws among its
     listed values (probabilities renormalised), a listed multi-choice field can only hold listed values, each with its
     listed probability. A field the scenario does not list keeps the smoothed draw of `sim.perfect.sample_table`
-    (`core.infer` smoothing, which inference keeps). An empty multi-choice draw means unknown."""
+    (`core.infer` smoothing, which inference keeps). An empty multi-choice draw means unknown.
+    Two samplers on purpose: `sim.perfect.sample_table` is the old smoothed one, kept so the E2 and E10 part D cases
+    stay reproducible; this one makes every case since T4b."""
     t = {}
     for name, f in FIELDS.items():
         listed = s.truong.get(name)

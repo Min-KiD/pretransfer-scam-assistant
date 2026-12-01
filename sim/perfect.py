@@ -23,7 +23,9 @@ CHUA_DU = "chua_du_can_cu"
 
 def sample_table(s, rng: random.Random) -> dict:
     """One story table drawn field by field from the scenario's table. A multi-select draw with no value present is
-    an empty list, which the core treats as unknown (same as a user who cannot say)."""
+    an empty list, which the core treats as unknown (same as a user who cannot say).
+    The old smoothed sampler, kept so the E2 and E10 part D cases stay reproducible (sim/cases_d.py imports it).
+    New cases use sim.cases.sample_table, which draws only the values a scenario lists (T4b)."""
     t = {}
     for name, f in FIELDS.items():
         if f.multi:

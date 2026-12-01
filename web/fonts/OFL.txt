@@ -1,4 +1,9 @@
 Copyright 2024 The MoMo Trust Display Project Authors (https://github.com/typeassociates/MomoTrustDisplay)
+Copyright 2024 The Momo Trust Project Authors (https://github.com/typeassociates/MomoTrustSans)
+
+Both families in this folder (MoMo Trust Display: MomoTrustDisplay-Regular.ttf; MoMo Trust Sans:
+MomoTrustSans-Regular.ttf, MomoTrustSans-Medium.ttf, MomoTrustSans-Bold.ttf) carry this licence in their own name
+tables.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

@@ -16,8 +16,10 @@ Inputs: two kinds per case, `mo_dau` (opening message only) and `day_du` (openin
 assistant's questions). Train/val come from sim/e6_data.py (gemini-3.5-flash-lite wrote them). Test sets (never trained
 on): the 300 E5 cases (`sim`: opening; `sim:<model>`: opening + the user turns of that model's E5 session, so the
 classifier sees what that LLM saw) and the real narratives `data/narr/real/*.json` (`loi_ke`, label `kich_ban`, one
-kind). Prediction rows: {set, kind, id, label, probs (15, in SCEN order), ms}. ms = CPU time for that one text, batch 1.
-Weights go to .cache/e6/<model>/ (not committed).
+kind). Prediction rows: {set, kind, id, label, probs}; probs has one value per label of the catalogue (15 in SCEN order
+for v1, 25 in SCEN_V2 order for v2 and v3); val rows are written too, with set "val". CPU time is not in the rows: it
+is measured on 200 sampled texts (batch 1) and stored as cpu_ms_p50 / cpu_ms_mean in models.json.
+Weights go to .cache/e6/<model>/ (not committed). C0 is stored with pickle: load only a model.pkl trained here.
 
 Catalogue v2 (T4, C0 only): label space the 25 scenarios (SCEN_V2), train/val = every row of cases.jsonl except the
 ordinary rows whose story table carries a scam-type detail (`sim.cases.scam_details`, the rule the generator now
@@ -49,6 +51,7 @@ def scenarios():
     from core.scenarios import load
     scen, issues = load()
     assert not issues, issues
+    assert set(SCEN) <= set(scen) and len(scen) == 25, "catalogue v2 has the 15 v1 scenarios and 25 in all"
     return scen
 
 
@@ -58,7 +61,6 @@ SCEN = ["bao_nguoi_than_cap_cuu", "bt_chuyen_cho_nguoi_than", "bt_dat_coc_da_xem
         "dich_vu_lay_lai_tien", "gia_co_quan_nha_nuoc", "gia_cong_an", "gia_ngan_hang", "gia_shipper",
         "mao_danh_nguoi_quen"]
 SCEN_V2 = sorted(scenarios())
-assert set(SCEN) <= set(SCEN_V2) and len(SCEN_V2) == 25
 LABELS = {"v1": SCEN, "v2": SCEN_V2, "v3": SCEN_V2}
 CASES = {"v1": "cases.jsonl", "v2": "cases.jsonl", "v3": "cases_v2.jsonl"}
 
@@ -152,7 +154,7 @@ def c0_train(train, val, wdir=WDIR / "c0", k=None):
 
 
 def c0_predict(texts, wdir=WDIR / "c0"):
-    pipe = pickle.load(open(wdir / "model.pkl", "rb"))
+    pipe = pickle.load(open(wdir / "model.pkl", "rb"))  # pickle runs code on load: load only a file trained here
     return pipe.predict_proba(texts), (lambda t: pipe.predict_proba([t]))
 
 

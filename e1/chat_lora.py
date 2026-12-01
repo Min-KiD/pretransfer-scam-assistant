@@ -1,9 +1,20 @@
 """E13 part B: LoRA fine-tune of the text-only chat model Qwen3-4B-Instruct-2507 on teacher turns (--train, --val;
-default data/T5/train.jsonl and val.jsonl, the Sonnet teacher; data/T5/opus/ holds the Opus teacher's; never sim/cases
-or sim/cases_v2). Runs on the server in .venv-e4 (torch, transformers, peft); `check` needs only the tokenizer (CPU).
+never sim/cases or sim/cases_v2). The --train / --val defaults are data/T5/train.jsonl and val.jsonl, the Sonnet
+teacher's files of the abandoned Run A; the kept runs pass the Opus teacher's files in data/T5/opus/ explicitly.
+Runs on the GPU server in a venv with the packages of requirements-train.txt (torch, transformers, peft);
+`check` needs only the tokenizer (CPU).
+
+The two kept runs, exactly as the driver ran them (`scripts/e13_run.sh`, not in this archive; each command is one
+line, the paths relative to the repo root):
+  Run B: python -m e1.chat_lora train --base Qwen/Qwen3-4B-Instruct-2507 --train data/T5/opus/train_final.jsonl
+           --val data/T5/opus/val_all.jsonl --rank 16 --epochs 1 --out .cache/e13/lora/runB --max-len 4096 --gate-steps 0
+  Run C: python -m e1.chat_lora train --base Qwen/Qwen3-4B-Instruct-2507 --train data/T5/opus/train_final2.jsonl
+           --val data/T5/opus/val_all.jsonl --rank 16 --epochs 3 --out .cache/e13/lora/runC --max-len 4096 --gate-steps 0
+Every other setting is the default, and each run's meta.json records it: alpha 16 (alpha always equals --rank),
+lr 2e-4, grad-accum 16, batch 1, seed 3407. The meta files also record max_len 4096 for both runs. The shipped
+adapter is Run C epoch-2.
 
   python -m e1.chat_lora check [--base Qwen/Qwen3-4B-Instruct-2507]
-  python -m e1.chat_lora train --rank 16 --epochs 1 --out .cache/e13/lora/runA [--no-grad-ckpt] [--gate-steps 0]
   python -m e1.chat_lora train --rank 16 --out /tmp/x --no-grad-ckpt --max-steps 2   # speed/memory test, no save
 
 Every example is what sim.e5 sends to `vllm serve` (core.llm, provider "local"): no system message, one user turn
@@ -41,7 +52,7 @@ from pathlib import Path
 from e1.open_models import snapshot
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_TRAIN, DEFAULT_VAL = "data/T5/train.jsonl", "data/T5/val.jsonl"
+DEFAULT_TRAIN, DEFAULT_VAL = "data/T5/train.jsonl", "data/T5/val.jsonl"  # Run A (abandoned); see the docstring
 TARGET_MODULES = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 TMPL_KWARGS = {"enable_thinking": False}  # what core.llm sends to the local server
 IGNORE = -100
@@ -273,8 +284,10 @@ def main():
     for name in ("check", "train"):
         p = sub.add_parser(name)
         p.add_argument("--base", default="Qwen/Qwen3-4B-Instruct-2507", help="HF repo id (offline snapshot) or a dir")
-        p.add_argument("--train", default=DEFAULT_TRAIN, help="path relative to the repo root")
-        p.add_argument("--val", default=DEFAULT_VAL, help="path relative to the repo root")
+        p.add_argument("--train", default=DEFAULT_TRAIN,
+                       help="path relative to the repo root (default: Run A's file; Runs B and C pass data/T5/opus/)")
+        p.add_argument("--val", default=DEFAULT_VAL,
+                       help="path relative to the repo root (default: Run A's file; Runs B and C pass data/T5/opus/)")
     t = sub.choices["train"]
     t.add_argument("--out", required=True)
     t.add_argument("--rank", type=int, required=True)

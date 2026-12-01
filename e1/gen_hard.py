@@ -8,7 +8,7 @@
             over start / middle / end                                    (10)
 
 Ground truth comes from E1's generator (data/E1/gt/<base>__orig.json) or from the render itself.
-Also creates data/E1b/real/{images,gt}/ for the 'web' set (public real chat screenshots, collected by the planner tab).
+Also creates data/E1b/real/{images,gt}/ for the 'web' set (public real chat screenshots, collected by the team).
 
 Usage: python -m e1.gen_hard --e1 data/E1 --out data/E1b [--seed 20261121]
 """
@@ -282,7 +282,7 @@ def main():
     readme = out / "real" / "README.md"
     if not readme.exists():
         readme.write_text(
-            "Bộ `web`: ảnh chat thật đã đăng công khai, do tab kế hoạch thu; nguồn từng ảnh ghi ở `sources.md`.\n"
+            "Bộ `web`: ảnh chat thật đã đăng công khai, do nhóm thu; nguồn từng ảnh ghi ở `sources.md`.\n"
             "Chỉ dùng để chấm nội bộ: không commit, không đưa ảnh vào report.\n"
             "Mỗi ảnh `images/web_NN.<png|jpg|webp>` cần một file `gt/web_NN.json`: tối thiểu `image_id` và `strings`\n"
             "(account/phone/link/amount: danh sách {raw} hoặc chuỗi). `messages` để rỗng; thiếu `norm` thì code chấm\n"

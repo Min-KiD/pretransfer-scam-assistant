@@ -1,3 +1,14 @@
+> **History note (added 1 Dec 2026).** This folder records the first design of the account graph (E7), written in
+> Vietnamese while it was built. It is kept as a record, not as a description of the product. The product uses the
+> one-step rule in `e7/one_step.py` (M4); the personalised PageRank (PPR) flow described here only orders the staff
+> view. A review found that the one-step rule, given the same rarity weight and threshold as PPR, warns about as many
+> sessions (EXPERIMENTS.md, E7). The generator and the benchmark are in the archive (`e7/README.md`, steps 1 and 5);
+> with scikit-learn 1.5.1 and networkx 3.3, 252 of the 253 table cells of `result.md` come out again; with the
+> versions the archive pins (scikit-learn 1.9.1, networkx 3.7) the customer-flow tables are equal and the rows that
+> use scikit-learn models or Louvain communities differ (217 of 253; EXPERIMENTS.md, E7). The paths these files name
+> (`data/E7_ver2/`, `experiments/E7_ver2/`) are the first design's own; the commands in `e7/README.md` write to
+> `data/E7/` and `data/E7_eval/`.
+
 # Kết quả thí nghiệm E7 (`E7_ver2`) & Chốt phương pháp
 
 Báo cáo tổng hợp từ **11 kịch bản** `e7-synth-v2` (8.000 tài khoản / kịch bản, 90 ngày, hiệu chuẩn hoàn toàn bằng nhãn nhân viên D56–70 — **không chạm `gt_*`**). Số liệu đầy đủ từng kịch bản nằm tại `experiments/E7_ver2/report.md` và `experiments/E7_ver2/results.json`.

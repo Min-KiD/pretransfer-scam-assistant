@@ -1,7 +1,7 @@
 # What the user believes the transfer is for, in the user's own words, per scenario. Simulation input only:
 # the case generator draws one line per case and gives it to the story writer and the simulated user.
 # Never shown to the assistant and not part of the catalogue line (`id: ten - mo_ta`).
-# Written by the planner tab 2026-11-26 from each scenario's `mo_ta` and `cac_buoc`. A scam and its ordinary
+# Written on 2026-11-26 by the team's AI coding assistant from each scenario's `mo_ta` and `cac_buoc`. A scam and its ordinary
 # look-alike share some wording on purpose: the signals must separate them, not the purpose line.
 bao_nguoi_than_cap_cuu:
   - chuyển viện phí gấp vì vừa được báo con đang cấp cứu ở bệnh viện

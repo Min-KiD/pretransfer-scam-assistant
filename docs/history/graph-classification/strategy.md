@@ -1,3 +1,14 @@
+> **History note (added 1 Dec 2026).** This folder records the first design of the account graph (E7), written in
+> Vietnamese while it was built. It is kept as a record, not as a description of the product. The product uses the
+> one-step rule in `e7/one_step.py` (M4); the personalised PageRank (PPR) flow described here only orders the staff
+> view. A review found that the one-step rule, given the same rarity weight and threshold as PPR, warns about as many
+> sessions (EXPERIMENTS.md, E7). The generator and the benchmark are in the archive (`e7/README.md`, steps 1 and 5);
+> with scikit-learn 1.5.1 and networkx 3.3, 252 of the 253 table cells of `result.md` come out again; with the
+> versions the archive pins (scikit-learn 1.9.1, networkx 3.7) the customer-flow tables are equal and the rows that
+> use scikit-learn models or Louvain communities differ (217 of 253; EXPERIMENTS.md, E7). The paths these files name
+> (`data/E7_ver2/`, `experiments/E7_ver2/`) are the first design's own; the commands in `e7/README.md` write to
+> `data/E7/` and `data/E7_eval/`.
+
 # Chiến lược, Mô hình & Luồng tự động gắn nhãn vàng theo Đồ thị (E7 — bản v2)
 
 Tài liệu này giải thích **kiến trúc 2 luồng vận hành** (bao gồm **luồng tự động chuyển tài khoản mới sang VÀNG để cảnh báo và bật chat ngay**), **các mô hình thử nghiệm**, **đầu vào/đầu ra**, và **quy trình đánh giá không chạm `gt_*`**.

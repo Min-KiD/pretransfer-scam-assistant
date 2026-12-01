@@ -1,14 +1,15 @@
 """T4b report: coherent stories (listed values only, plain-word values, a purpose line the opening must state) and C0
-v3 trained on them -> experiments/T4b/report.md (English). Needs numpy and scikit-learn (anaconda python3).
+v3 trained on them, written to experiments/T4b/report.md (English). Needs numpy and scikit-learn
+(requirements-eval.txt).
 
   python3 -m e6.t4b_report
 
 The pilot gate note (experiments/T4b/pilot.md) was written by an earlier version of this script on the pilot B rows,
-which the planner then discarded.
+which the team then discarded.
 
 Purpose check: an opening "carries the purpose" when it contains one of the scenario's subject words (`SUBJECT`,
-whole-syllable match, with diacritics). It is a keyword proxy written by the code tab for T4b, the same kind of check
-the planner ran on `data/E6/cases.jsonl`; it is applied to the old file too, for comparison. `verbatim` counts openings
+whole-syllable match, with diacritics). It is a keyword proxy written for T4b, the same kind of check the team
+ran by hand on `data/E6/cases.jsonl`; it is applied to the old file too, for comparison. `verbatim` counts openings
 that copy the purpose line word for word (diacritics and punctuation ignored).
 """
 from __future__ import annotations
@@ -26,9 +27,9 @@ OUT = ROOT / "experiments/T4b"
 NEW_FILE, OLD_FILE = ROOT / "data/E6/cases_v2.jsonl", ROOT / "data/E6/cases.jsonl"
 COST = ROOT / "data/E6/cost_v2.json"
 # Spend of this brief not on the rows of cases_v2.jsonl: pilots A and B (in cost_v2.json, rows discarded, kept in
-# .cache/logs/t4b/) and a 30-story prompt try (not in cost_v2.json). Code tab, 2026-11-26.
-EXTRA_USD = {"prompt try, 6 calls, 30 stories (not kept)": 0.01204}
-PILOTS_USD = {"A": 0.10658, "B": 0.10937}
+# .cache/logs/t4b/) and a 30-story prompt try (not in cost_v2.json).
+EXTRA_USD = {"prompt try, 6 calls, 30 stories (not kept)": 0.01204}  # typed from .cache/logs/t4b/ on 2026-11-26
+PILOTS_USD = {"A": 0.10658, "B": 0.10937}  # typed from data/E6/cost_v2.json and .cache/logs/t4b/ on 2026-11-26
 CAP_USD = 2.75
 KINDS = ("mo_dau", "day_du")
 SUBJECT = {
@@ -124,7 +125,8 @@ def story_md(r) -> list[str]:
 
 def header(title, cmd, cost, total) -> list[str]:
     return [f"# {title}\n",
-            f"Brief: `docs/tasks/T4b-coherent-stories.md` (with the planner's decisions after the pilot). Report: "
+            f"Brief: `docs/tasks/T4b-coherent-stories.md` (not in this archive; with the team's decisions after the "
+            f"pilot). Report: "
             f"`{cmd}`.\n",
             f"**Spend: {total:.4f} USD** of the {CAP_USD} USD cap for this brief (`gemini-3.5-flash-lite`; "
             f"`data/E6/cost_v2.json` {cost['usd']:.5f} USD over {cost['calls']} calls, which includes the two "
@@ -211,6 +213,7 @@ def main():
                total)
     fk, fn = friend_answers(rows)
     L.append(f"Friend check on the whole file: users with `tu_xung: nguoi_ban` asked \"{WHO_Q}\" whose answer "
+             # "pilot B: 13/17" typed from experiments/T4b/pilot.md on 2026-11-26 (the pilot rows were discarded)
              f"contains {', '.join(repr(w) for w in FRIEND_WORDS)}: {fmt(rate(fk, fn))} (pilot B: 13/17). Openings "
              f"without any diacritic: {sum(map(no_diacritics, rows))} of {len(rows)} (the prompt asks for them).\n")
     L.append(f"Stories in `data/E6/cases_v2.jsonl`: {len(rows)} ({split['train']} train, {split['val']} val; "

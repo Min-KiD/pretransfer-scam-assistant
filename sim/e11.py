@@ -65,7 +65,8 @@ def main():
     think_max = max(t.get("tokens_thought") or 0 for r in by[NEW] for t in r["turns"])
 
     L = [f"# E11 - Chat with `{NEW}` (high thinking), {n} `v1` cases\n",
-         f"Brief: `docs/tasks/E11-chat-gemini-3.8-flash-high.md`. Go: Minh, 2026-11-25. Run: `python -m sim.e5 --models "
+         f"Brief: `docs/tasks/E11-chat-gemini-3.8-flash-high.md` (not in this archive). Go: the team, 2026-11-25. "
+         f"Run: `python -m sim.e5 --models "
          f"{NEW} --cap-usd 1.8 --project-after 30` (E5 protocol: `tu_do` prompt unchanged, simulated user "
          f"`{BASE}`, one run, 8 sessions in parallel). Report: `python -m sim.e11`.\n",
          f"**Spend (recorded): {spent:.3f} USD** for {n} sessions (assistant {spent - victim:.3f}, simulated user "
@@ -74,7 +75,7 @@ def main():
     if n < n_all:
         L.append(f"**Stopped by the projection rule after {n} sessions.** Projection: {spent / n:.4f} USD per session "
                  f"x {n_all} = {spent / n * n_all:.3f} USD, over the 1.8 USD cap, so by the brief the run stopped at "
-                 f"those {n} sessions (the runner started no session past them). The planner's estimate was 0.010-0.026 "
+                 f"those {n} sessions (the runner started no session past them). The team's estimate was 0.010-0.026 "
                  f"USD per session; the mean is {spent / n:.4f}, with a heavy tail: median {sorted(usd)[n // 2]:.4f}, "
                  f"the most expensive session {worst['usd'] + worst.get('victim_usd', 0):.4f} USD and "
                  f"{worst['seconds']:.0f} s (`{worst['case']}`), the longest single call {think_max} thinking tokens.\n")

@@ -4,8 +4,14 @@ The eval kernel (which owns `completion()`) cannot import the repo, so it talks 
 one request per line `{"id": .., "op": .., ...}`, one reply per line `{"id": .., "ok": true, ...}`. Requests run in
 threads, replies are written under a lock. Prompts are built with the objects of `sim/run.py`, never re-typed.
 
-Ops: "init" -> {"ids": [...], "n": 15}; "prompt" {case, history, asked}; "victim" {case, history};
-"spend" -> Gemini USD so far (all runs of this brief, persisted in data/T5/gemini_spend.json).
+Ops (9):
+- "init": returns {"ids": [...], "n": number of scenarios (25 in catalogue v2), "chua_du", "k", "issues"}.
+- "prompt" {case, history, asked}: the assistant prompt, its schema and the account line.
+- "victim" {case, history, cap_total}: the Gemini simulated user's reply.
+- "spend": Gemini USD so far (all runs of this brief, persisted in data/T5/gemini_spend.json).
+- "test_order" {seed}: the test cases of sim/cases_v2/ in the order `sim.e5 --order-seed` gives.
+- "plan" {viec_path} and "plan_extra" {used_ids}: the Part 4 and Part 9 sessions in run order.
+- "opening_prompt" {case} and "victim_prompt" {case, history}: the prompt the sim function would send, not sent.
 """
 from __future__ import annotations
 
@@ -54,6 +60,7 @@ from sim import cases as C  # noqa: E402
 
 _tl = threading.local()
 _orig_generate = llm.generate
+_patch_lock = threading.Lock()
 
 
 def _generate(prompt, *a, **k):
@@ -64,11 +71,12 @@ def _generate(prompt, *a, **k):
     return _orig_generate(prompt, *a, **k)
 
 
-llm.generate = _generate
-
-
 def capture(fn, *a):
-    """The prompt `fn(*a)` (a sim function that calls llm.generate once) would send, without sending it."""
+    """The prompt `fn(*a)` (a sim function that calls llm.generate once) would send, without sending it.
+    The first call installs the pass-through `_generate` on `llm.generate`; importing this module changes nothing."""
+    with _patch_lock:
+        if llm.generate is not _generate:
+            llm.generate = _generate
     _tl.cap = []
     try:
         fn(*a)

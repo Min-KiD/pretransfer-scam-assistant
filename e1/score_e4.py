@@ -132,7 +132,7 @@ def fmt(x, ci=True):
 def gt_audit(results, sets, M) -> list[str]:
     """Answers of the web set checked against the two strongest closed models (by web string match): a GT string that
     both models read differently, or a string both models return that the answer lacks (and is not in skipped/ignore).
-    Nothing is changed; the planner tab looks at the image and fixes the answer."""
+    Nothing is changed; a reviewer from the team looks at the image and fixes the answer."""
     from e1.score import NORMALIZERS
     closed = [c for (s, c), m in M.items() if s == "web" and c.startswith("J__") and m["images"] == m["total"]
               and any(k in c for k in ("gemini", "gpt", "claude"))]
@@ -140,7 +140,7 @@ def gt_audit(results, sets, M) -> list[str]:
     L = ["# E4 - Soát đáp án bộ `web`\n",
          f"So đáp án với hai model đóng đọc tốt nhất trên `web`: {', '.join(f'`{c}`' for c in top)}. Ghi một dòng khi "
          "cả hai cùng đọc khác đáp án (cả hai không có chuỗi đáp án), hoặc cả hai cùng trả một chuỗi mà đáp án không có "
-         "(không tính chuỗi trong `skipped`/`ignore`). Không tự sửa đáp án; tab kế hoạch xem ảnh rồi sửa.\n"]
+         "(không tính chuỗi trong `skipped`/`ignore`). Không tự sửa đáp án; người trong nhóm xem ảnh rồi sửa.\n"]
     if len(top) < 2:
         return L + ["Chưa đủ hai model đóng chạy hết bộ `web`.\n"]
     rows = {(r["config"], r["image_id"]): r for r in results if r["set"] == "web" and r["config"] in top}
@@ -232,10 +232,10 @@ def main():
                 + f" | {fmt((dk, ln), False)} | {fmt((pk, ln), False)} |")
         L.append("")
     L.append("## Model không chạy\n")
-    L.append("- `gemma-4-e4b` (16,0 GB) và `qwen3.5-9b` (19,3 GB): bỏ ngày 22/11 theo quyết định của Minh vì đĩa server "
+    L.append("- `gemma-4-e4b` (16,0 GB) và `qwen3.5-9b` (19,3 GB): nhóm bỏ ngày 22/11 vì đĩa server "
              "dùng chung chỉ còn khoảng 24 GB trống (98%). Lý do là dung lượng, không phải kết quả; hai model này chưa "
              "chạy ảnh nào.")
-    L.append("- `qwen3-vl-8b-fp8` (10,6 GB): cũng bỏ ngày 22/11 theo quyết định của Minh. Mốc \"model lớn\" trong báo "
+    L.append("- `qwen3-vl-8b-fp8` (10,6 GB): nhóm cũng bỏ ngày 22/11. Mốc \"model lớn\" trong báo "
              "cáo là các model đóng qua API (Gemini, GPT), nên không cần thêm model mở lớn. Model này cũng chưa chạy "
              "ảnh nào.\n")
     # VRAM and load time of the open models

@@ -7,6 +7,9 @@ and the same model, and code scores the result.
 
     python -m sim.run [--assistants tinh_toan,tinh_toan_min1,tu_do] [--workers 6] [--cap-usd 2] [--fresh]
 Sessions go to experiments/E2/sessions.jsonl (resumable), the report to experiments/E2/report.md.
+
+The file has three parts: running sessions (victim_reply, run_* and main), scoring them (score, bootstrap) and
+writing the E2 narrative report (report). Other experiments import the first two parts; the report is E2's only.
 """
 from __future__ import annotations
 
@@ -149,13 +152,16 @@ def run_tinh_toan(case, scen, budget, min_questions=0):
 # ---------------------------------------------------------------- tu_do
 
 
-def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim_fn=None):
+def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim_fn=None, name_match="case"):
     """image_block (E10 part D): text inserted before the question count, ending in a newline, e.g. the JSON read from
     the user's screenshot; empty keeps the E2/E5 prompt byte for byte. image: the screenshot bytes, attached to every
-    assistant call. victim_fn(case, scen, history) replaces the text-only simulated user."""
+    assistant call. victim_fn(case, scen, history) replaces the text-only simulated user. name_match "unknown" (E17):
+    the assistant's account line says "chưa rõ có khớp", as the app sends it; the simulated user still gets the case."""
     catalog = "\n".join(f"- {s.id}: {s.ten} - {s.mo_ta}" for s in scen.values())
     schema = free_schema(list(scen))
     victim_fn = victim_fn or victim_reply
+    seen = case if name_match == "case" else {**case, "tai_khoan": {**case["tai_khoan"], "ten_khop_tu_xung": None}}
+    account = account_line(seen)
     history = [{"role": "user", "text": case["tin_mo_dau"]}]
     preds, calls, victim, asked, turns = [], [], [], 0, []
     t0 = time.perf_counter()
@@ -163,7 +169,7 @@ def run_tu_do(case, scen, budget, model=None, image_block="", image=None, victim
         budget.check()
         last = asked >= K
         instr = INSTRUCTION_LAST if last else INSTRUCTION_ASK
-        r = llm.generate(FREE_PROMPT.format(catalog=catalog, chua_du=CHUA_DU, account=account_line(case), asked=asked,
+        r = llm.generate(FREE_PROMPT.format(catalog=catalog, chua_du=CHUA_DU, account=account, asked=asked,
                                             instruction=instr, history=history_text(history), image_block=image_block),
                          schema=schema, model=model, image=image)
         calls.append(r)
@@ -221,6 +227,8 @@ def score(rows, scen):
     out = {}
     for a in sorted({r["assistant"] for r in rows}):
         rs = [r for r in rows if r["assistant"] == a and "preds" in r]
+        if not rs:  # no scored session for this assistant: nothing to score, and no division by zero
+            continue
         per_k = {}
         for k in range(K + 1):
             kb = [float(r["preds"][k] == r["kich_ban"]) for r in rs]
@@ -254,6 +262,8 @@ def rule_line(s, a, b="tu_do"):
 
 
 def report(rows, scen, issues, cap, spent):
+    """The E2 report. Its fixed text (5 cases per scenario, the 70 cases of run 1, 14 scenarios) describes the E2 runs
+    on catalogue v1 only."""
     s = score(rows, scen)
     run1 = [r for r in load_rows(OUT / "run1/sessions.jsonl") if r["kich_ban"] in scen]
     s1 = score(run1, scen) if run1 else {}
@@ -412,7 +422,7 @@ def report(rows, scen, issues, cap, spent):
              "ngoài đời không, và có những câu chuyện không tự nhiên.\n"
              "- 5 tình huống mỗi kịch bản là ít: một tình huống sai đổi tỉ lệ của kịch bản đó 20 điểm %. Lần 1 và lần 2 "
              "khác nhau cả lời nạn nhân giả lập (model sinh lại mỗi lần), không chỉ ở khâu điền bảng.\n"
-             "- Bộ phát triển của prompt chỉ có 12 tin nhắn do tab code tự viết.\n"
+             "- Bộ phát triển của prompt chỉ có 12 tin nhắn do nhóm tự viết.\n"
              "- Ba trường tra cứu (nhãn, loại tài khoản, tên chủ tài khoản khớp hay không) được coi là đã biết từ đầu ở cả "
              "ba trợ lý. Trong app, `ten_khop_tu_xung` chỉ được code điền khi người kia tự xưng là một tổ chức.\n"
              "- Chưa có ảnh trong tình huống thử; chưa có tính cách \"bị dặn trước\" (để cho E4).\n")

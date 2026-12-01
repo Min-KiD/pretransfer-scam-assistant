@@ -82,7 +82,8 @@ def main():
     _, _, dropped = train_val("v2")
 
     L = ["# T4 - Catalogue v2: 25 scenarios, cleaner case generator, C0 retrained\n",
-         "Brief: `docs/tasks/T4-catalogue-v2.md`. Go: Minh, 2026-11-26. Report: `python -m e6.t4_report` (command in its "
+         "Brief: `docs/tasks/T4-catalogue-v2.md` (not in this archive). Go: the team, 2026-11-26. Report: "
+         "`python -m e6.t4_report` (command in its "
          "docstring). Rates as k/n [Wilson 95%].\n"]
     if before:
         L.append(f"**Spend (recorded): {cost['usd'] - before['usd']:.4f} USD** (`gemini-3.5-flash-lite`, "

@@ -41,7 +41,7 @@ def empty_preds():
 def normalize_gt(g: dict, set_name: str) -> dict:
     """Hand-made answers (web, gen) may lack messages, ignore, norm or some types: fill them in."""
     if set_name == "web":
-        g["variant"] = "web"  # planner files say "real"; one variant per set here
+        g["variant"] = "web"  # the hand-made gt files say "real"; one variant per set here
     g.setdefault("variant", set_name)
     g.setdefault("messages", [])
     g.setdefault("ignore", {"strings": [], "messages": []})
@@ -291,7 +291,7 @@ def main():
               "mâu thuẫn với đáp án; ảnh E1 cũng vậy). Bộ này không có đáp án phía gửi. Chi tiết từng ảnh: "
               "`e1/gen_review.json`.\n")
         if s == "web":
-            w(f"{len(sets[s])} ảnh chat thật đã đăng công khai, do tab kế hoạch thu (nguồn: `data/E1b/real/sources.md`, "
+            w(f"{len(sets[s])} ảnh chat thật đã đăng công khai, do nhóm thu (nguồn: `data/E1b/real/sources.md`, "
               "không commit). Đáp án chỉ có chuỗi, không có phía gửi; số tài khoản ngoài 8-14 chữ số và tên miền "
               "không đường dẫn vẫn chấm như thường (regex bỏ sót tính là sót).\n")
         w("Khớp chính xác từng ký tự sau chuẩn hóa như E1. Tên miền = phần trước `/` đầu tiên (hạ chữ thường); "
@@ -453,7 +453,10 @@ def main():
     if notes.exists():
         w(notes.read_text(encoding="utf-8").strip() + "\n")
     w("## Chạy lại\n")
-    w("```bash\n# laptop: sinh bộ khó (Playwright + Chrome), đồng bộ lên server, chạy tách rời\n"
+    w("```bash\n# scripts/e1b_server_run.sh, scripts/e1b_extra_run.sh, scripts/server_status.sh: not in this archive.\n"
+      "# Each ran `python -m e1.open_models run --model <name> --mode <T|J> --sets <sets>` per model on the GPU "
+      "server.\n"
+      "# máy local: sinh bộ khó (Playwright + Chrome), đồng bộ lên server, chạy tách rời\n"
       "python3 -m e1.gen_hard --e1 data/E1 --out data/E1b\n"
       "rsync -a --exclude __pycache__ e1 scripts \"$SERVER:pretransfer-scam-assistant/\" && "
       "rsync -a data/E1b \"$SERVER:pretransfer-scam-assistant/data/\"\n"
@@ -465,7 +468,7 @@ def main():
       "rsync -a \"$SERVER:pretransfer-scam-assistant/data/E1b/gen\" data/E1b/ && python3 -m e1.gen_apply\n"
       "rsync -a data/E1b/gen \"$SERVER:pretransfer-scam-assistant/data/E1b/\"\n"
       "ssh \"$SERVER\" 'cd pretransfer-scam-assistant && SETS=gen bash scripts/e1b_extra_run.sh --detach'\n"
-      "# bộ web (ảnh trong data/E1b/real do tab kế hoạch thu), rồi xóa weights\n"
+      "# bộ web (ảnh trong data/E1b/real do nhóm thu), rồi xóa weights\n"
       "rsync -a data/E1b/real \"$SERVER:pretransfer-scam-assistant/data/E1b/\"\n"
       "ssh \"$SERVER\" 'cd pretransfer-scam-assistant && SETS=web FINAL=1 bash scripts/e1b_extra_run.sh --detach'\n```\n")
 

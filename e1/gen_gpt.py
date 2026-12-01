@@ -2,7 +2,8 @@
 
 Same conversations, prompts and intended files as data/E1b/gen/gen_moi_00..04 (e1.gen_nb.jobs, seed 20261122), so
 each image can be set beside the Gemini (Nano Banana 2.1) image of the same id. The intended answers are not the
-ground truth (image models misspell digits): the sonnet tab reads the images against them before any larger batch.
+ground truth (image models misspell digits): a reviewer reads the images against them before any larger batch.
+No larger batch was made: the trial is kept for the record and its images are not used by any experiment.
 
 Image API `POST /v1/images/generations`, size 1024x1536 (the recommended portrait size; Gemini made 2K at 9:16),
 quality `high`, complexity left at its default (`high`), PNG. Cost from the response's `usage` at the list prices of
