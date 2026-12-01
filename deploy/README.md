@@ -26,6 +26,9 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
 
 ## App box, from a fresh Ubuntu VM (about 15 minutes, estimated; the image build took 2 minutes in the rehearsal)
 
+This path builds the images on the box from the code, as the rehearsals did. The live app box instead runs images
+built from the same Dockerfiles ahead of time: see the next section.
+
 1. Firewall: allow TCP 22, 80, 443 and 2222 in. Nothing else.
 2. Docker:
    ```sh
@@ -61,6 +64,35 @@ Caddy gets the certificate on the first request (Let's Encrypt; ZeroSSL if Let's
 sslip.io). If the box cannot reach its own public IP (no hairpin NAT), set `PUBLIC_URL=http://app:8000` so the watcher
 checks the app inside compose.
 
+## App box from prebuilt images (how the live app box is run)
+
+The live deployment uses this path, not the build above. The images are built from the same two Dockerfiles
+(`Dockerfile`, `deploy/tunnel/Dockerfile`), by `.github/workflows/images.yml` when a `submission` tag is pushed,
+stored on Docker Hub as `pretransfer_app` and `pretransfer_tunnel`, and pulled by digest: the box runs exactly the
+image the digest names, whatever later happens to the tag. The box holds no code, only `docker-compose.yml`,
+`deploy/Caddyfile` and `.env`.
+
+1. Steps 1, 2 and 4 above (firewall, Docker, tunnel key).
+2. Files: `docker-compose.yml` and `deploy/Caddyfile` of the tagged commit (from the submission archive, or
+   `git show submission:docker-compose.yml` in any clone) in one folder, the Caddyfile under `deploy/`.
+3. `.env` as in step 5 above, plus the two lines the workflow run prints in its summary:
+   ```sh
+   APP_IMAGE=<namespace>/pretransfer_app@sha256:...
+   TUNNEL_IMAGE=<namespace>/pretransfer_tunnel@sha256:...
+   ```
+4. Start: `docker compose pull && docker compose up -d --no-build`. Compose needs no build context for this.
+5. Steps 7 and 8 above.
+
+Which commit runs: each image carries the commit it was built from in its `org.opencontainers.image.revision` label.
+On the box: `docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' $(docker
+compose ps -q app)`. Anywhere: `docker buildx imagetools inspect "$APP_IMAGE" --format '{{ json .Image.Config.Labels
+}}'`.
+
+The workflow needs, in the repository's Actions settings, the variable `DOCKERHUB_USERNAME` (the Docker Hub
+namespace) and the secret `DOCKERHUB_TOKEN` (an access token with read and write access). A tag named `rehearsal*`
+runs the same workflow from any branch as a trial build, to test this path before the submission tag; it does push
+real images to Docker Hub, under the rehearsal tag's name.
+
 ## GPU box (about 75 minutes from a fresh box to the first local answer in the rehearsal; see below)
 
 Requirements: one NVIDIA GPU with at least 16 GB (rehearsed on a 16 GB card; 24 GB gives the OCR more room), driver
@@ -87,10 +119,10 @@ the script installs them.
 
 The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's own Python 3.12 (14 GB; about 70
 minutes on the rehearsal server, whose link gave about 4 MB/s: a pod's link is usually much faster, so expect less),
-downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (64 MB, its sha256 checked; any other file stops
-the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start reuses all
-of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run step 4
-again: finished downloads stay in the package cache.
+downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (66,127,776 bytes, its sha256 checked; any other
+file stops the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start
+reuses all of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run
+step 4 again: finished downloads stay in the package cache.
 Right after `running` the script sends one chat completion to vLLM and one phone screenshot (the first
 `web/samples/*.png`, in the request format of `core/ocr_check.py`) to the OCR service, so the first visitor does not
 wait for first-request work; each logs one `warm-up:` line, and a failed one changes nothing else.
@@ -137,14 +169,14 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 
 ## Running it
 
-| Task | Command (on the app box, in the checkout) |
+| Task | Command (on the app box, in the folder of `docker-compose.yml`) |
 |---|---|
 | status | `docker compose ps`, `curl https://$APP_DOMAIN/healthz` |
 | model calls and cost per day | `docker compose exec app python -m app.usage_report` |
 | logs | `docker compose logs -f --tail 100 app` (also `watcher`, `caddy`, `tunnel`); 5 x 20 MB kept per container |
 | Jev on or off | `JEV=on` or `JEV=` in `.env`, then `docker compose up -d` |
 | OCR cross-check off | a line `OCR_URL=` (empty) in `.env`, then `docker compose up -d`; on the GPU box `OCR=off` in `gpu.env` and restart `start.sh` frees its GPU memory |
-| new code | `git pull && docker compose up -d --build` |
+| new code | built on the box: `git pull && docker compose up -d --build`; prebuilt: the new digests in `APP_IMAGE` and `TUNNEL_IMAGE`, then `docker compose pull && docker compose up -d --no-build` |
 | demo reset | staff page, "Khôi phục dữ liệu mẫu" (keeps sessions, so open chats finish); or, deleting every session too, `docker compose exec app python -m app.seed --reset` |
 | change the password | new `DEMO_PASSWORD` in `.env`, then `docker compose up -d` (logged-in visitors stay logged in until `SESSION_SECRET` changes too) |
 | restore a backup | `docker compose stop app watcher`, copy the file over `/data/app.sqlite` (below), `docker compose start app watcher` |
@@ -175,7 +207,9 @@ every session and message.
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and
 `backups/app-YYYY-MM-DD.sqlite` (one copy a day from `BACKUP_HOUR`, the newest 8 kept). It survives
-`docker compose down`, `up` and rebuilds; only `docker compose down -v` deletes it. Copy a backup out:
+`docker compose down`, `up` and rebuilds; only `docker compose down -v` deletes it. `down -v` also deletes the
+tunnel's host key (`tunnel_hostkey` volume): the next start makes a new one, and a GPU box that pinned the old one in
+`TUNNEL_HOSTKEY` cannot connect until that setting is changed. Copy a backup out:
 `docker compose cp app:/data/backups/app-2026-12-01.sqlite .`
 
 ## Settings
@@ -205,6 +239,7 @@ App box (`.env`; also see `.env.example`):
 | `BACKUP_HOUR` | 3 | local hour from which the day's database copy is made |
 | `TZ` | `Asia/Ho_Chi_Minh` | time zone of the logs and the backup hour |
 | `APP_ENV_FILE` | `.env` | another settings file for compose (`--env-file` it as well) |
+| `APP_IMAGE`, `TUNNEL_IMAGE` | `pretransfer-app`, `pretransfer-tunnel` | the images compose runs; prebuilt ones as `<namespace>/pretransfer_app@sha256:...` (App box from prebuilt images) |
 
 GPU box (`deploy/gpu/gpu.env` or the environment, which wins):
 
