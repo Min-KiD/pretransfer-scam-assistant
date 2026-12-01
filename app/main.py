@@ -106,10 +106,11 @@ def _receiver(so_tk_raw: str, khach: str) -> dict:
     reporters = light_yellow_reporters(db, so_tk)
     if reporters:
         out |= light_yellow_view(f"khach:{khach}" in reporters)
-    # U3b: facts about the receiver, shown only (they never soften a warning); and "familiar" per customer: an
-    # unlabelled receiver this customer has paid before (in the demo world or in the app), unless light yellow.
+    # U3b: facts about the receiver, shown only (they never soften a warning); and "familiar" per customer
+    # (app/world.py familiar(): paid in the world's history or after the customer's own clean check), unless light
+    # yellow.
     out["ho_so"] = W.profile(db, so_tk, khach)
-    out["quen_voi_khach"] = bool(out["ho_so"]["ban_da_chuyen"]) and acc["nhan"] == "moi" and not out["vang_nhat"]
+    out["quen_voi_khach"] = acc["nhan"] == "moi" and not out["vang_nhat"] and W.familiar(db, so_tk, khach)
     if out["quen_voi_khach"]:
         out |= {"tro_chuyen": "khong", "loi_moi": None}
     return out
@@ -149,7 +150,7 @@ def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     if view["tro_chuyen"] == "khong":
         raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
     db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
-    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien)  # a completed (mock) transfer
+    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien, nguon=W.SKIP)  # never familiar
     keep = body.khong_nhac and view["canh_bao"] != "do"
     if keep:
         db.set_no_remind(user["ten"], view["so_tk"], muc_of(view))
@@ -158,14 +159,19 @@ def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
 
 @app.post("/transfer/done")
 def transfer_done(body: TransferIn, user: dict = Depends(auth.current_user)):
-    """A (mock) transfer the customer completed: to a familiar receiver, or "Vẫn chuyển" after the check. Written as a
-    transfer from the customer's own account (U3b), so next time the receiver is familiar for this customer, unless it
-    is yellow, red or light yellow by then."""
-    so_tk = normalise_account(body.so_tk)
-    if not so_tk:
-        raise HTTPException(400, "số tài khoản trống")
-    db.add_transfer(W.own_account(db, user["ten"]), so_tk, body.so_tien)
-    return {"da_ghi": True}
+    """A (mock) transfer the page completed: to a familiar receiver, or "Vẫn chuyển" after the check. Recorded with
+    where it came from (U3b, app/world.py): the customer's latest "Vẫn chuyển" on a check about this receiver not yet
+    paid; else a receiver already familiar; else other. Only the first, with verdict giong_binh_thuong, makes the
+    receiver familiar next time."""
+    view = _receiver(body.so_tk, user["ten"])
+    nguon, phien = W.OTHER, None
+    s = db.go_ahead(user["ten"], view["so_tk"])
+    if s:
+        nguon, phien = W.AFTER_NORMAL if s["muc"] == "giong_binh_thuong" else W.AFTER_WARNING, s["session_id"]
+    elif view["tro_chuyen"] == "khong":
+        nguon = W.TO_FAMILIAR
+    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien, nguon=nguon, phien=phien)
+    return {"da_ghi": True, "nguon": nguon}
 
 
 @app.get("/demo/accounts", dependencies=[Depends(auth.current_user)])

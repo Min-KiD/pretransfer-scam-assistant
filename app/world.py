@@ -3,8 +3,12 @@ receiver's profile shown at the moment of the transfer, and each login's own acc
 
 The profile is facts only, for display: how old the account is, how often it received money in the last 30 days and
 from how many people, and how many times this customer paid it. It never softens a warning, skips a question or
-changes a verdict: an old, busy account can be bought or rented. The one thing that changes the flow is that a receiver
-the customer has paid before is familiar for that customer (app.main.transfer_check), unless it is yellow or red.
+changes a verdict: an old, busy account can be bought or rented. The one thing that changes the flow is "familiar"
+(familiar() below, used by app.main._receiver): an unlabelled receiver is familiar for a customer only when the
+customer paid it in the world's history, or paid it after their own check about it concluded giong_binh_thuong.
+Yellow, red and light yellow override familiar. A skip, or "Vẫn chuyển" after giong_chieu_lua or chua_du_can_cu
+(early stop too), is recorded but never makes a receiver familiar: task scams ask for small transfers first, so a
+receiver paid once without a clean check is exactly where the app must keep asking.
 """
 from __future__ import annotations
 
@@ -19,6 +23,10 @@ WORLD_FILE = Path(__file__).with_name("demo_world.json")
 DAY = 86400.0
 RED_BY = "nhan_vien"
 UNKNOWN = "Chưa có thông tin về tài khoản này."
+# Where a demo transfer came from (transfers.nguon): a skip of the check; a transfer to a receiver already familiar;
+# "Vẫn chuyển" after the customer's own check (session in transfers.phien) that concluded giong_binh_thuong, or
+# giong_chieu_lua / chua_du_can_cu; anything else (no check found, e.g. after a staff reset deleted the reports).
+SKIP, TO_FAMILIAR, AFTER_NORMAL, AFTER_WARNING, OTHER = "bo_qua", "quen", "sau_binh_thuong", "sau_canh_bao", "khac"
 # The hand-made demo accounts (core.lookup.SEED_ACCOUNTS) on the page's "Tài khoản thử" list, before the world's
 # examples (demo_world.json "vi_du").
 HAND_MADE = [
@@ -73,6 +81,13 @@ def _content(r: dict[str, Any]) -> dict[str, Any]:
 def own_account(db: DB, khach: str) -> str:
     """The login's own account in the world; without a world, a stand-in id that is no account number."""
     return db.own_account(khach) or f"khach:{khach}"
+
+
+def familiar(db: DB, so_tk: str, khach: str) -> bool:
+    """Whether the customer paid so_tk in the world's history or after their own check that concluded
+    giong_binh_thuong. Labels are the caller's (app.main._receiver): yellow, red and light yellow override it."""
+    return bool(db.q("SELECT 1 FROM transfers WHERE tu=? AND den=? AND (loai='the_gioi' OR nguon=?) LIMIT 1",
+                     (own_account(db, khach), so_tk, AFTER_NORMAL)))
 
 
 def profile(db: DB, so_tk: str, khach: str | None = None, now: float | None = None) -> dict[str, Any]:

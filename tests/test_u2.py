@@ -255,7 +255,7 @@ def skip(client, khong_nhac):
 def test_do_not_remind_ranks_light_yellow_between_new_and_yellow(client, db):
     u1, u2 = as_user(client, "user1"), as_user(client, "user2")
     assert skip(u1, True)["khong_nhac"] is True  # ticked while the account was new (0)
-    assert check(u1)["quen_voi_khach"] is True  # the skip paid it (U3b): familiar for user1 while it stays new
+    assert check(u1)["khong_nhac"] is True
     scam_session(u1)
     c = check(u1)  # light yellow (1) is worse than new: the mark ends
     assert (c["vang_nhat"], c["khong_nhac"]) == (True, False)

@@ -556,14 +556,12 @@ def test_reset_restores_the_seed_and_an_open_session_still_finishes(client):
     sid = u1.post("/sessions", json={"so_tk": NEW, "so_tien": 30000}).json()["session_id"]  # open during the reset
     shipper_report(client)  # a visitor's report turns NEW yellow
     client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "duyet"})
-    # a skip is a completed (mock) transfer (U3b): the receiver is now familiar for that customer
-    assert skip(u2, NEW2, khong_nhac=True).status_code == 200 and check(u2, NEW2)["quen_voi_khach"]
+    assert skip(u2, NEW2, khong_nhac=True).status_code == 200 and check(u2, NEW2)["khong_nhac"]
     assert client.get("/staff/skips").json()
     r = client.post("/staff/reset")
     assert r.status_code == 200 and r.json()["bao_cao_mau"] == n
     assert {a["so_tk"]: a["nhan"] for a in db.accounts()} == labels and len(db.reports()) == n
-    assert client.get("/staff/skips").json() == [] and not check(u2, NEW2)["quen_voi_khach"]  # transfers reset too
-    assert not check(u2, NEW2)["khong_nhac"]
+    assert client.get("/staff/skips").json() == [] and not check(u2, NEW2)["khong_nhac"]
     t = u1.post(f"/sessions/{sid}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"})
     assert t.status_code == 200 and t.json()["done"]
     d = u1.post(f"/sessions/{sid}/decision", json={"nut": "dung_lai"})
@@ -601,12 +599,10 @@ def test_do_not_remind_is_per_customer_never_for_red_and_ends_when_the_label_wor
     skip(u1, NEW, khong_nhac=True)
     skip(u1, YELLOW, khong_nhac=True)
     skip(u1, RED, khong_nhac=True)  # not offered for red: no mark
-    # the skips paid NEW and YELLOW (U3b): NEW is now familiar for user1; yellow overrides familiar, so the mark shows
-    assert check(u1, NEW)["quen_voi_khach"] and check(u1, YELLOW)["khong_nhac"] and not check(u1, RED)["khong_nhac"]
-    assert not check(u1, YELLOW)["quen_voi_khach"] and not check(u1, RED)["quen_voi_khach"]
-    assert not check(u2, NEW)["khong_nhac"] and not check(u2, NEW)["quen_voi_khach"]  # per customer
+    assert check(u1, NEW)["khong_nhac"] and check(u1, YELLOW)["khong_nhac"] and not check(u1, RED)["khong_nhac"]
+    assert not check(u2, NEW)["khong_nhac"]  # per customer
     shipper_report(u2)  # NEW: new -> light yellow (one customer, U2), worse than when user1 ticked
-    assert check(u1, NEW)["vang_nhat"] and not check(u1, NEW)["khong_nhac"] and not check(u1, NEW)["quen_voi_khach"]
+    assert check(u1, NEW)["vang_nhat"] and not check(u1, NEW)["khong_nhac"]
     client.post(f"/staff/accounts/{NEW}/label", json={"hanh_dong": "go"})  # back to new: the mark stays ended
     assert not check(u1, NEW)["khong_nhac"]
     client.post(f"/staff/accounts/{YELLOW}/label", json={"hanh_dong": "duyet"})  # yellow -> red

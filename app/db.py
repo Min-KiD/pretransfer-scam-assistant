@@ -36,14 +36,16 @@ CREATE TABLE IF NOT EXISTS no_remind (
   khach TEXT NOT NULL, so_tk TEXT NOT NULL, muc INTEGER NOT NULL, tao_luc REAL NOT NULL, PRIMARY KEY (khach, so_tk));
 CREATE TABLE IF NOT EXISTS transfers (
   id INTEGER PRIMARY KEY AUTOINCREMENT, tu TEXT NOT NULL, den TEXT NOT NULL, so_tien INTEGER NOT NULL,
-  tao_luc REAL NOT NULL, loai TEXT NOT NULL);
+  tao_luc REAL NOT NULL, loai TEXT NOT NULL, nguon TEXT, phien TEXT);
 CREATE INDEX IF NOT EXISTS transfers_den ON transfers (den, tao_luc);
 CREATE INDEX IF NOT EXISTS transfers_tu ON transfers (tu, den);
 CREATE TABLE IF NOT EXISTS khach_tk (khach TEXT PRIMARY KEY, so_tk TEXT NOT NULL);
 """
 # U3b: transfers between accounts, loai `the_gioi` (the demo world, app/demo_world.json) or `demo` (a mock transfer a
-# logged-in customer completed in the app); khach_tk: each login's own account in the demo world; account_labels.mo_luc:
-# when the account was opened (NULL: unknown, e.g. the hand-made demo accounts). Added in place to an older file.
+# logged-in customer completed in the app); a demo transfer's nguon says where it came from (app/world.py: skip,
+# familiar receiver, after the customer's own check, with that session in phien); khach_tk: each login's own account
+# in the demo world; account_labels.mo_luc: when the account was opened (NULL: unknown, e.g. the hand-made demo
+# accounts). Added in place to an older file.
 # skips (U1): every transfer a customer made without the check, with the account's label and warning at that moment.
 # no_remind (U1): the customer's "Không nhắc lại với tài khoản này", with how bad the account looked then (muc, see
 # app.main.muc_of); it ends when the account looks worse.
@@ -78,6 +80,10 @@ class DB:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN khach TEXT")
             if "mo_luc" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(account_labels)")}:
                 self.conn.execute("ALTER TABLE account_labels ADD COLUMN mo_luc REAL")
+            have = {r["name"] for r in self.conn.execute("PRAGMA table_info(transfers)")}
+            for name in ("nguon", "phien"):
+                if name not in have:
+                    self.conn.execute(f"ALTER TABLE transfers ADD COLUMN {name} TEXT")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
                     "INSERT INTO account_labels (so_tk, ngan_hang, chu_tk, loai, nhan, dat_boi, cap_nhat) "
@@ -231,9 +237,18 @@ class DB:
         self.x("DELETE FROM no_remind WHERE khach=? AND so_tk=?", (khach, so_tk))
 
     # transfers (U3b)
-    def add_transfer(self, tu: str, den: str, so_tien: int, loai: str = "demo"):
-        self.x("INSERT INTO transfers (tu, den, so_tien, tao_luc, loai) VALUES (?,?,?,?,?)",
-               (tu, den, so_tien, time.time(), loai))
+    def add_transfer(self, tu: str, den: str, so_tien: int, loai: str = "demo", nguon: str | None = None,
+                     phien: str | None = None):
+        self.x("INSERT INTO transfers (tu, den, so_tien, tao_luc, loai, nguon, phien) VALUES (?,?,?,?,?,?,?)",
+               (tu, den, so_tien, time.time(), loai, nguon, phien))
+
+    def go_ahead(self, khach: str, so_tk: str) -> dict | None:
+        """The customer's latest session about so_tk whose report carries "Vẫn chuyển" and no transfer yet: its
+        session_id and verdict (muc). None: no such session (a staff reset deletes the reports)."""
+        r = self.q("SELECT s.id AS session_id, r.muc FROM sessions s JOIN reports r ON r.session_id = s.id "
+                   "WHERE s.khach=? AND s.so_tk=? AND r.nut='van_chuyen' AND NOT EXISTS "
+                   "(SELECT 1 FROM transfers t WHERE t.phien = s.id) ORDER BY s.tao_luc DESC LIMIT 1", (khach, so_tk))
+        return r[0] if r else None
 
     def transfer_facts(self, so_tk: str, since: float, tu: str | None = None) -> dict:
         """Transfers into so_tk since `since` (count, distinct senders), whether any transfer ever touched it, and how

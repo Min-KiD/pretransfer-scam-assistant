@@ -1,5 +1,5 @@
 """U3b: the demo world (app/demo_world.json, app/build_world.py) loaded by the seed, the receiver's profile shown at
-the transfer, and "familiar" per customer (a receiver this customer has paid before)."""
+the transfer, and "familiar" per customer (paid in the world's history, or after the customer's own clean check)."""
 import fnmatch
 import importlib
 import json
@@ -8,9 +8,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from core import chat, dialog, llm, settings
+
 ROOT = Path(__file__).resolve().parent.parent
 PASSWORD = "mat-khau-cua-bai-test"  # test values, never the real ones
-NEW, YELLOW, RED = "000123450004", "000123450007", "000123450010"  # hand-made demo accounts (core.lookup)
+NEW, MID, NEW2, YELLOW, RED = "000123450004", "000123450005", "000123450006", "000123450007", "000123450010"
 OWN1, OWN2, SHOP, YOUNG, REDW, LIGHT, YELW, PAYEE = (f"00090000000{i}" for i in range(1, 9))
 
 
@@ -25,7 +27,7 @@ def rep(sid, so_tk, t, muc="giong_chieu_lua", sdt=()):
 
 # A small world: day 70 ends at the moment it is loaded. Into SHOP in the last 30 days: user1 once, user2 twice (one
 # older payment from PAYEE is outside). LIGHT: one scam report (light yellow); YELW: two (yellow for everyone);
-# user1 paid both before, and paid PAYEE twice.
+# user1 paid both before, and paid PAYEE twice and REDW once.
 WORLD = {
     "ghi_chu": "test", "ngay_cuoi": 70,
     "tai_khoan": [acc(OWN1, 10), acc(OWN2, 12), acc(SHOP, 2, "to_chuc"), acc(YOUNG, 67.5), acc(REDW, 30),
@@ -33,7 +35,8 @@ WORLD = {
     "do": [[REDW, 60.0]],
     "giao_dich": [[OWN1, SHOP, 100000, 45.0], [OWN2, SHOP, 200000, 50.0], [OWN2, SHOP, 300000, 60.0],
                   [PAYEE, SHOP, 50000, 20.0], [OWN1, LIGHT, 1000000, 50.0], [OWN1, YELW, 1000000, 55.0],
-                  [OWN1, PAYEE, 400000, 40.0], [OWN1, PAYEE, 400000, 65.0], [SHOP, REDW, 10000, 61.0]],
+                  [OWN1, PAYEE, 400000, 40.0], [OWN1, PAYEE, 400000, 65.0], [SHOP, REDW, 10000, 61.0],
+                  [OWN1, REDW, 20000, 58.0]],
     "bao_cao": [rep(1, LIGHT, 69.0, sdt=["0399000001"]), rep(2, YELW, 66.0), rep(3, YELW, 68.0),
                 rep(4, SHOP, 64.0, muc="giong_binh_thuong")],
     "khach": {"user1": OWN1, "user2": OWN2},
@@ -41,11 +44,28 @@ WORLD = {
 }
 
 
+def fake(text=""):
+    return llm.Result(None, text, 1, 1, 0.0, 0.0, "stub")
+
+
+def ask_next(history, scen, account, asked, reading=None, model=None, **k):
+    """Stub chat model: a shipper story is the shipper scam, anything else not enough to tell."""
+    last = next(m["text"] for m in reversed(history) if m["role"] == "user")
+    r = fake()
+    r.parsed = chat.ChatTurn(du_doan="gia_shipper" if "shipper" in last else chat.CHUA_DU, cau_hoi=f"hỏi {asked + 1}?")
+    return r
+
+
 @pytest.fixture
 def app_db(tmp_path, monkeypatch):
     monkeypatch.setenv("APP_DB", str(tmp_path / "u3b.sqlite"))
     monkeypatch.setenv("DEMO_PASSWORD", PASSWORD)
     monkeypatch.setenv("SESSION_SECRET", "khoa-ky-cookie-cua-bai-test")
+    monkeypatch.setattr(dialog, "dien_bang", lambda text, f, h, **k: (dialog.clean_fills([]), fake(), 0))
+    monkeypatch.setattr(chat, "ask_next", ask_next)
+    monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
+    for kind in ("chat", "reader", "dien_bang", "ket_luan"):
+        monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
     import app.auth
     import app.db
     import app.main
@@ -76,7 +96,22 @@ def check(c, so_tk):
 
 
 def done(c, so_tk):
-    assert c.post("/transfer/done", json={"so_tk": so_tk, "so_tien": 30000}).json() == {"da_ghi": True}
+    """A completed (mock) transfer from the page; returns where the server says it came from."""
+    r = c.post("/transfer/done", json={"so_tk": so_tk, "so_tien": 30000}).json()
+    assert r["da_ghi"] is True
+    return r["nguon"]
+
+
+def concluded(c, so_tk, opening):
+    """A check about so_tk ended with the early stop (two presses): (session id, verdict)."""
+    sid = c.post("/sessions", json={"so_tk": so_tk, "so_tien": 30000, "tin_mo_dau": opening}).json()["session_id"]
+    c.post(f"/sessions/{sid}/stop", json={})
+    muc = c.post(f"/sessions/{sid}/stop", json={}).json()["ket_luan"]["muc"]
+    return sid, muc
+
+
+def go_ahead(c, sid):
+    assert c.post(f"/sessions/{sid}/decision", json={"nut": "van_chuyen"}).status_code == 200
 
 
 def test_profile_counts_the_last_30_days_and_this_customers_payments(small):
@@ -97,40 +132,69 @@ def test_unknown_account_says_so(small):
     u1 = login(app, "user1")
     assert check(u1, "999000111222")["ho_so"]["cau"] == [W.UNKNOWN]
     assert check(u1, NEW)["ho_so"]["cau"] == [W.UNKNOWN]  # hand-made: no opening date, no transfer
-    done(u1, NEW)
+    assert done(u1, NEW) == "khac"  # no check behind it
     assert check(u1, NEW)["ho_so"]["cau"] == ["30 ngày qua nhận tiền 1 lần từ 1 người.",
                                               "Bạn đã chuyển cho tài khoản này 1 lần."]
 
 
-def test_familiar_after_a_completed_transfer_is_per_customer(small):
-    app, _ = small
-    u1, u2 = login(app, "user1"), login(app, "user2")
-    c = check(u1, PAYEE)  # paid twice in the world
+def test_familiar_comes_from_world_history_or_a_clean_check_only(small):
+    app, db = small
+    u1, u2, staff = login(app, "user1"), login(app, "user2"), login(app, "admin")
+    c = check(u1, PAYEE)  # paid twice in the world's history
     assert (c["quen_voi_khach"], c["tro_chuyen"], c["loi_moi"], c["canh_bao"]) == (True, "khong", None, None)
     assert u1.post("/transfer/skip", json={"so_tk": PAYEE, "so_tien": 1000}).status_code == 400  # nothing to skip
-    assert check(u2, PAYEE)["tro_chuyen"] == "moi_kiem_tra"
-    assert check(u1, NEW)["tro_chuyen"] == "moi_kiem_tra"
-    done(u1, NEW)
-    assert check(u1, NEW)["quen_voi_khach"] and check(u1, NEW)["tro_chuyen"] == "khong"
-    c = check(u2, NEW)
-    assert (c["quen_voi_khach"], c["tro_chuyen"]) == (False, "moi_kiem_tra")
-    u2.post("/transfer/skip", json={"so_tk": NEW, "so_tien": 1000})  # a skip is a completed transfer too
-    assert check(u2, NEW)["quen_voi_khach"]
+    assert done(u1, PAYEE) == "quen" and check(u2, PAYEE)["tro_chuyen"] == "moi_kiem_tra"
+
+    # a skip is recorded (the profile counts it), the next check still invites
+    assert u1.post("/transfer/skip", json={"so_tk": NEW2, "so_tien": 1000}).status_code == 200
+    c = check(u1, NEW2)
+    assert (c["quen_voi_khach"], c["tro_chuyen"], c["ho_so"]["ban_da_chuyen"]) == (False, "moi_kiem_tra", 1)
+    assert done(u1, NEW2) == "khac" and not check(u1, NEW2)["quen_voi_khach"]  # a transfer with no check behind it
+
+    # "Vẫn chuyển" after chua_du_can_cu (early stop): never familiar; one transfer per "Vẫn chuyển"
+    sid, muc = concluded(u1, YOUNG, "mình chuyển tiền")
+    assert muc == "chua_du_can_cu"
+    go_ahead(u1, sid)
+    assert done(u1, YOUNG) == "sau_canh_bao" and done(u1, YOUNG) == "khac"
+    assert check(u1, YOUNG)["tro_chuyen"] == "moi_kiem_tra"
+
+    # after giong_chieu_lua: never familiar, even once staff clears the light yellow it brought
+    sid, muc = concluded(u1, MID, "shipper lạ nhắn trước")
+    assert muc == "giong_chieu_lua"
+    go_ahead(u1, sid)
+    assert done(u1, MID) == "sau_canh_bao"
+    staff.post(f"/staff/accounts/{MID}/label", json={"hanh_dong": "go"})
+    c = check(u1, MID)
+    assert (c["vang_nhat"], c["quen_voi_khach"], c["tro_chuyen"]) == (False, False, "moi_kiem_tra")
+
+    # after giong_binh_thuong: familiar next time, for this customer only. The stub models cannot reach that verdict
+    # (an early stop never gives it), so the saved verdict is set here, as the session's conclusion would have.
+    sid, _ = concluded(u1, NEW, "mình chuyển tiền")
+    db.x("UPDATE reports SET muc='giong_binh_thuong' WHERE session_id=?", (sid,))
+    go_ahead(u1, sid)
+    assert done(u1, NEW) == "sau_binh_thuong"
+    c = check(u1, NEW)
+    assert (c["quen_voi_khach"], c["tro_chuyen"], c["loi_moi"]) == (True, "khong", None)
+    assert check(u2, NEW)["tro_chuyen"] == "moi_kiem_tra"
+
+    # the staff reset puts the seed back: the world's history stays, the app's transfers are gone
+    assert staff.post("/staff/reset").status_code == 200
+    assert check(u1, NEW)["tro_chuyen"] == "moi_kiem_tra" and check(u1, PAYEE)["quen_voi_khach"]
 
 
 def test_red_yellow_and_light_yellow_override_familiar(small):
     app, db = small
-    u1 = login(app, "user1")
-    for so_tk in (YELLOW, RED, REDW):
-        done(u1, so_tk)
+    u1, staff = login(app, "user1"), login(app, "admin")
     assert db.account(YELW)["nhan"] == "dang_bi_bao_cao"  # two world reports: the rule of two customers
-    for so_tk, warn in ((YELLOW, "vang"), (RED, "do"), (REDW, "do"), (YELW, "vang")):
+    for so_tk, warn in ((REDW, "do"), (YELW, "vang")):  # both paid by user1 in the world
         c = check(u1, so_tk)
-        assert c["ho_so"]["ban_da_chuyen"] >= 1
+        assert c["ho_so"]["ban_da_chuyen"] == 1
         assert (c["quen_voi_khach"], c["canh_bao"], c["tro_chuyen"]) == (False, warn, "bat_luon")
     c = check(u1, LIGHT)  # one world report: light yellow, user1 paid it in the world
     assert c["ho_so"]["ban_da_chuyen"] == 1
     assert (c["quen_voi_khach"], c["vang_nhat"], c["tro_chuyen"]) == (False, True, "bat_luon")
+    staff.post(f"/staff/accounts/{YELW}/label", json={"hanh_dong": "go"})  # cleared by staff: familiar again
+    assert check(u1, YELW)["quen_voi_khach"]
 
 
 def test_profile_never_changes_the_warning_or_the_chat(small):

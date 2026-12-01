@@ -152,9 +152,11 @@ wrong passwords from one IP block that IP for 10 minutes (in memory: a restart f
 staff pages, and the demo world: about 300 synthetic accounts with their transfers, reports and staff-confirmed red
 labels (`app/demo_world.json`, made offline by `python -m app.build_world` from the E7 synthetic data; no real
 person or account). Its yellow accounts come from the app's own rules at seeding. The page's "Tài khoản thử" list
-(`GET /demo/accounts`) names one account per behaviour; `user1`-`user3` each own one world account, so a receiver
-they paid in the world, or paid once in the app, is "familiar" for them. Visitors share one database: "giống chiêu
-lừa" sessions from two different customers turn an account to "đang bị báo cáo" (yellow) for every later visitor;
+(`GET /demo/accounts`) names one account per behaviour; `user1`-`user3` each own one world account. A receiver is
+"familiar" for a customer (no check offered) only if that customer paid it in the world, or paid it after their own
+check about it ended "giống bình thường"; a "Bỏ qua, chuyển" or a "Vẫn chuyển" after a warning never makes it
+familiar. Visitors share one database: "giống chiêu lừa" sessions from two different customers turn an account to
+"đang bị báo cáo" (yellow) for every later visitor;
 reports that share a phone number or link put the related accounts on the staff graph. A "Bỏ qua, chuyển" is listed
 on the staff page under "Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài khoản này" holds
 per customer until the account looks worse. The staff page's "Khôi phục dữ liệu mẫu" puts back the labels, reports,
