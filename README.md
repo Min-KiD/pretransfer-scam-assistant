@@ -154,13 +154,23 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.lock
 
 Without the GPU box the chat runs on `gemini-3.5-flash-lite` and the reader skips the OCR cross-check.
 
-Docker compose (app, HTTPS proxy, watcher, tunnel end): `docker compose up -d` after filling `.env`. The GPU box
-(fine-tuned chat model on vLLM and the OCR service) dials the app box through an SSH tunnel. The full runbook is
-[`deploy/README.md`](deploy/README.md).
+Docker compose (app, HTTPS proxy, watcher, tunnel end): `docker compose up -d` after filling `.env` builds the
+images from this checkout; the live app box instead pulls prebuilt images by digest (`deploy/README.md`, "App box
+from prebuilt images"). The GPU box (fine-tuned chat model on vLLM and the OCR service) dials the app box through an
+SSH tunnel. The full runbook is [`deploy/README.md`](deploy/README.md).
 
 Experiments need extra packages (`requirements-eval.txt`, `requirements-ocr.txt`; `requirements-experiments.txt` for
 the vLLM runs and `requirements-train.txt` for the fine-tune, which pin only the versions those runs recorded) and
 data that is not in the repository; each section of `EXPERIMENTS.md` gives its command.
+
+**The fine-tuned adapter.** The submission archive holds the LoRA adapter the product's chat model runs, in
+`weights/qwen3-4b-e13c/`: `adapter_model.safetensors` (66,127,776 bytes, sha256
+`b2bf08cdeb74c48b576791c0b86e2c36731788dbff29ab0010f00fcfe12d161d`) and `adapter_config.json` (rank 16 on
+`Qwen/Qwen3-4B-Instruct-2507`; E13, Run C, epoch 2). The folder is not in the git repository (`weights/` is
+git-ignored). The live GPU box does not read this copy: it downloads the same file from a private model repository
+with an access token that is not part of the archive, and `deploy/gpu/start.sh` stops on any other sha256
+(`ADAPTER_SHA256`). To serve it yourself, put the two files in a model repository you control and set
+`ADAPTER_REPO`, `ADAPTER_SHA256` and `HF_TOKEN` as in [`deploy/README.md`](deploy/README.md).
 
 ## Technologies
 
@@ -169,7 +179,10 @@ data that is not in the repository; each section of `EXPERIMENTS.md` gives its c
   `Qwen/Qwen3-4B-Instruct-2507` with a LoRA adapter trained with PEFT; PP-OCRv6 (PaddleOCR) for the cross-check;
   Jev (TypeSafe) for the optional queue score.
 - **Graph:** NetworkX, NumPy, SciPy.
-- **Deployment:** Docker Compose, Caddy, an SSH reverse tunnel, a watcher with healthchecks.io pings.
+- **Deployment:** Docker Compose, Caddy, an SSH reverse tunnel, a watcher with healthchecks.io pings. The live app
+  box runs two images that a GitHub Actions workflow builds from the submission tag and that are pulled from
+  Docker Hub by digest; building on the box from this archive uses the same two Dockerfiles
+  ([`deploy/README.md`](deploy/README.md)).
 - Licences: [`NOTICE.md`](NOTICE.md).
 
 ## Declarations
@@ -180,10 +193,9 @@ data that is not in the repository; each section of `EXPERIMENTS.md` gives its c
 | Fonts | MoMo Trust Sans and MoMo Trust Display, SIL Open Font License (`web/fonts/`) |
 | Open models | `Qwen/Qwen3-4B-Instruct-2507` (Apache-2.0), fine-tuned by the team; PP-OCRv6. Tried in experiments only: Qwen3-VL 2B and 4B, Qwen3.5 4B, Qwen3 8B and 14B, Gemma 4 E4B, GLM-OCR, MinerU 2.5 Pro, PaddleOCR-VL 1.6, PhoBERT-base-v2, multilingual-e5 |
 | Closed models and APIs | In the product: `gemini-3.5-flash-lite`, `claude-haiku-5-5`, Jev (optional). In experiments: other Gemini, OpenAI and Claude models as references and to write synthetic stories and test cases; a Claude model as the teacher for the fine-tune; `gemini-nano-banana-2.1` for synthetic screenshots |
+| AI tools in development | AI coding agents were used to help write the code, tests and documents. AI models (Gemini, GPT and Claude models, named in the row above) were used to generate synthetic data from prompts |
 | Data | Synthetic, written by the team's scripts and by the models above. Real-world: 56 scam screenshots and 89 case reports published as warnings by police, government and news sites, each with its source page ([`docs/data-sources.md`](docs/data-sources.md)); used only for scoring, not included in this archive |
 | Hardware | Experiments and the fine-tune: a GPU server lent by a member's employer (RTX 4060 Ti 16 GB); rented GPUs for one LoRA run and a speed test. The product: a small cloud VM for the app and a rented GPU for the chat model and the OCR service ([`deploy/README.md`](deploy/README.md)) |
-
-<!-- TEAM AND AI WORKFLOW: planner -->
 
 ## Known limits
 

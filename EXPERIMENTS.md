@@ -322,12 +322,15 @@ chat verdicts drawn from measured error rates). The design and its results are k
 - **A review found the comparison unequal:** the PPR flow had a rarity weight and a quantile threshold, the one-step
   rule had neither. With the same weight and threshold the one-step rule gives the same result: base 93.6 / 2.00
   (PPR 94.7 / 2.27), `s2_high_heterophily` 95.5 / 1.75 (94.5 / 1.92), `holdout_mixed` 91.4 / 1.49 (93.0 / 1.94),
-  scam % / ordinary % warned. Its other numbers reproduced exactly. The three one-step figures are field
+  scam % / ordinary % warned. Its other numbers reproduced exactly with the review's library versions (see "Run /
+  report" for the pinned ones). The three one-step figures are field
   `review_variant.m4` of [`results/M4/replay.jsonl`](results/M4/replay.jsonl): base 424 of 453 scam and 45 of 2,249
   ordinary sessions, `s2_high_heterophily` 401 of 420 and 40 of 2,288, `holdout_mixed` 433 of 474 and 33 of 2,218.
-- **Other review points:** the account classifier's PR-AUC 0.99 is the chat verdict averaged over sessions
-  (validation set the graph weight to 0 in 11 of 11 presets); the cluster PR-AUC rests on 6 positive clusters of 358;
-  the flow constants were fixed by hand.
+- **Other review points:** the account classifier's PR-AUC 0.99 is the chat verdict averaged over sessions (the PPR
+  weight chosen on validation, `ppr_gamma`, is 0 in 11 of 11 presets with the review's library versions and in 10 of
+  11 with the pinned ones; the correct-and-smooth step is on in 2 of 11 in both); the cluster PR-AUC rests on 6
+  positive clusters of 358 in `base` with the review's versions (9 of 359 with the pinned ones); the flow constants
+  were fixed by hand.
 - **Decision:** the product uses the one-step rule (M4). PPR only orders the staff view (`e7/graph_engine.py`).
 
 Run / report: the world first, all 11 presets of `PRESETS` in `e7/gen_graph.py`, then the benchmark (needs
@@ -339,12 +342,29 @@ python -m e7.gen_graph --preset base s1_hub_explosion s2_high_heterophily s3_hea
 python -m e7.eval --data-dir data/E7
 ```
 
-A rerun on 1 Dec 2026 (396 s, 1.3 GB) gave the per-preset tables of
-[`result.md`](docs/history/graph-classification/result.md) again: of 110 cells compared (10 method rows by 11
-presets, account PR-AUC and customer-flow rows), 109 are equal and one differs by 0.001 (`g3_hybrid_cs`,
-`s1_hub_explosion`: 0.992, the file says 0.991). That rerun used scikit-learn 1.5.1, not the 1.9.1 that
-`requirements-eval.txt` pins, so the side the difference comes from is not known. The 10-preset means above follow
-from these rows. The rows are not in the archive.
+The tables of [`result.md`](docs/history/graph-classification/result.md) come out again only with the library
+versions the review used. Two reruns on 1 Dec 2026 over all 11 presets (Python 3.12.7), compared with all six
+tables of that file (253 cells):
+
+| Environment | Cells equal | Time, memory |
+|---|---|---|
+| scikit-learn 1.5.1, networkx 3.3, numpy 1.26.4, scipy 1.13.1 (the review's) | 252 of 253 | 422 s, 1.3 GB |
+| the archive's pins: scikit-learn 1.9.1 (`requirements-eval.txt`), networkx 3.7, numpy 2.5.5, scipy 1.18.1 (`requirements.lock`) | 217 of 253 | 514 s, 1.2 GB |
+
+- **Equal in both:** both customer-flow tables (69 of 69 cells), so the three flow means quoted above (62.7; 95.1 at
+  9.15; 93.1 at 2.66) are the same.
+- **With the review's versions** the one cell that differs is `g3_hybrid_cs` on `s1_hub_explosion` (0.992, the file
+  says 0.991).
+- **With the pinned versions** the rows that use scikit-learn models or networkx's Louvain communities move: account
+  summary 50 of 54 (`g3_tabular_only`, `g3_hybrid_cs`, at most 0.6 points of recall); account PR-AUC per preset 54 of
+  66 (at most 0.005); staff-queue summary 24 of 36 (at most 1.7 points); cluster summary 20 of 28, the largest
+  differences being `g4_louvain_wl`'s 10-preset PR-AUC (0.870, the file says 0.746) and `g4_louvain_max_ppr` on
+  `holdout_mixed` (0.543, the file says 0.718).
+- **Why:** both libraries give different numbers across these versions with the same seed; the customer-flow rows use
+  neither. The first design's own run recorded no library versions. The pins were not changed: networkx is pinned by
+  the app's lock for the staff view, and nothing in the product or in M4 reads the rows that move.
+
+The rows are not in the archive.
 
 What this does not show: anything about real transfer graphs. The world generator and the rule were written by the
 same team (see M4).

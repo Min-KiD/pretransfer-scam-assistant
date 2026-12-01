@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the folder that goes to Google Drive: ../drive_upload/pretransfer-data/
+"""Build the team's own shared data folder (default ../drive_upload/pretransfer-data/, outside the repository):
 
   README.md   what each set is, with file counts taken from the folder itself
   preview/    one contact sheet per image set + a few full-size samples with their labels,
@@ -12,7 +12,8 @@ The real screenshots (data/E1b/real/images) are not exported either: only their 
 The script refuses an --out folder that is not empty unless it holds an earlier export (its README.md).
 
   python3 scripts/export_data.py [--out DIR]      needs Pillow and rsync; rerun any time, only changes are copied
-The team: download `data/` from Drive and put it at the repo root.
+The team: that folder is the team's private copy of `data/` and is not part of the submission; a member puts its
+`data/` at the repo root.
 """
 import argparse
 import json
