@@ -15,6 +15,9 @@ def fake(text="", output=None):
     return llm.Result(output, text, 1, 1, 0.0, 0.0, "stub")
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 8  # passes the upload's signature check; the reader is stubbed
+
+
 # Catalogue v2 adds the ordinary look-alike `bt_tra_shipper_khi_nhan_hang`, so "money for the goods" alone no longer
 # points to the scam; an "order error to fix" does.
 SHIP = [{"truong": "tu_xung", "gia_tri": ["shipper"], "trich": "shipper"},
@@ -118,7 +121,7 @@ def test_image_one_char_off_gets_free_confirmation(client, monkeypatch):
     rd.strings["account"] = ["000123450005"]  # paying 000123450004
     monkeypatch.setattr(reader, "READERS", [lambda img, model=None, **k: rd])
     s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
-    t = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", b"x", "image/png")}).json()
+    t = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", PNG, "image/png")}).json()
     assert t["kind"] == "xac_nhan" and "000123450005" in t["text"] and t["so_cau_da_hoi"] == s["so_cau_da_hoi"]
     assert t["doc_anh"]["khong_chac"] == ["chuoi:account"] and set(t["doc_anh"]["truong"]) == {"kenh", "tu_xung"}
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "đúng số 0004"}).json()
@@ -135,7 +138,7 @@ def test_model_failures_never_give_500_and_keep_the_verdict(client, monkeypatch)
     monkeypatch.setattr(dialog, "viet_ket_luan", down)
     monkeypatch.setattr(reader, "READERS", [down])
     s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
-    r = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", b"x", "image/png")})
+    r = client.post(f"/sessions/{s['session_id']}/messages", files={"image": ("a.png", PNG, "image/png")})
     assert r.status_code == 200 and r.json()["kind"] == "doc_anh_loi"
     r = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"})
     t = r.json()
@@ -202,7 +205,8 @@ def test_healthz_models_local_skip_and_ocr(client, monkeypatch):
     h = client.get("/healthz")
     assert h.status_code == 200
     j = h.json()
-    assert j["models"] == {"chat": ["stub-chat"], "reader": ["stub-reader"], "writer": ["stub-ket_luan"]}
+    assert j["models"] == {"chat": ["stub-chat"], "reader": ["stub-reader"], "writer": ["stub-ket_luan"]}  # staff
+    assert "models" not in TestClient(client.app).get("/healthz").json()  # not for anyone else
     assert j["local"] == {"skipped": False, "until": None} and j["ocr"] == {"on": False, "ok": None}
 
     class Health(BaseHTTPRequestHandler):
@@ -229,7 +233,7 @@ def test_healthz_models_local_skip_and_ocr(client, monkeypatch):
     assert str(port) not in client.get("/healthz").text  # the address stays private
 
 
-# ---------------------------------------------------------------- Jev score for the staff queue (R1 Part C)
+# ---------------------------------------------------------------- Jev score for the staff queue
 SCAM_ID, ORDINARY_ID = "gia_shipper", "bt_tra_shipper_khi_nhan_hang"
 
 
@@ -360,7 +364,7 @@ def test_old_database_gets_the_jev_columns(tmp_path):
 
     from app import db as appdb
     path = tmp_path / "old.sqlite"
-    with sqlite3.connect(path) as con:  # a file from before Part C, with one report
+    with sqlite3.connect(path) as con:  # a file from before the Jev columns, with one report
         con.executescript(appdb.SCHEMA)
         con.execute("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc) "
                     "VALUES ('s', '1', 'giong_chieu_lua', 'x', 'dung_lai', '[]', '[]', '{}', 0)")
@@ -417,7 +421,7 @@ def test_staff_report_story_table_has_words_next_to_the_ids(client, monkeypatch)
     monkeypatch.setattr(reader, "READERS", [lambda img, model=None, **k: rd])
     s = client.post("/sessions", json={"so_tk": "000123450004", "so_tien": 30000}).json()
     t = client.post(f"/sessions/{s['session_id']}/messages", data={"text": "shipper lạ nhắn trước bảo đơn lỗi"},
-                    files={"image": ("a.png", b"x", "image/png")}).json()
+                    files={"image": ("a.png", PNG, "image/png")}).json()
     assert t["done"]
     rid = client.post(f"/sessions/{s['session_id']}/decision", json={"nut": "dung_lai"}).json()["report_id"]
     seed.seed(app.main.db)  # the hand-made demo reports (the world's carry no table)

@@ -1,6 +1,16 @@
-"""FastAPI backend: the 7 endpoints of design doc section 8, plus the static web pages.
+"""FastAPI backend and the static web pages.
 
     uvicorn app.main:app   (or ./run_app.sh)
+
+Routes (every one needs the login cookie except /healthz, /login, /logout, / and the static files under /web; staff
+routes need the admin login):
+  customer  POST /transfer/check, /transfer/skip, /transfer/done; GET /demo/accounts; POST /sessions,
+            /sessions/{sid}/messages, /sessions/{sid}/stop, /sessions/{sid}/decision
+  staff     GET /staff/clusters, /staff/queue, /staff/abandoned, /staff/reports/{rid}, /staff/skips;
+            POST /staff/accounts/{so_tk}/label, /staff/reset
+  login     POST /login; GET /logout, /me
+  pages     GET /, /web/index.html, /web/staff.html (logged in), the rest of web/ (StaticFiles)
+  health    GET /healthz
 """
 from __future__ import annotations
 
@@ -10,7 +20,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -46,13 +56,19 @@ from .seed import seed
 
 @asynccontextmanager
 async def lifespan(_app):
-    """At start: no login settings, no start (an open staff page by accident); then the models each kind of call uses
-    (names only, never a key), once, in uvicorn's log."""
+    """At start: no login settings, no start (an open staff page by accident); a scenario file with a problem, no
+    start either (core.scenarios.load leaves the file out, and the chat prompt would then differ from the one the
+    experiments measured; each problem is logged first); then the models each kind of call uses (names only, never a
+    key), once, in uvicorn's log."""
+    log = logging.getLogger("uvicorn.error")
     missing = auth.missing_settings()
     if missing:
         raise RuntimeError(f"{', '.join(missing)} not set (environment or .env): the app does not start without login")
-    logging.getLogger("uvicorn.error").info(
-        "models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
+    if SCEN_ISSUES:
+        for issue in SCEN_ISSUES:
+            log.error("scenario file: %s", issue)
+        raise RuntimeError(f"{len(SCEN_ISSUES)} problem(s) in scenarios/: the app does not start (see the log above)")
+    log.info("models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
     yield
 
 
@@ -71,6 +87,42 @@ def scen_names() -> dict:
 class TransferIn(BaseModel):
     so_tk: str
     so_tien: int
+
+
+# Input limits, past which a request is refused before any model call. MAX_TEXT_CHARS bounds every free text a
+# customer sends to the paid models (the opening message, each chat message): the longest customer message in the tree
+# is under 400 characters (sim/cases*/ openings, web/samples/tryouts.json stories and answers), so no real answer
+# comes near it. A bank account number has at most 19 digits; MAX_ACCOUNT_DIGITS leaves room for typing mistakes the
+# lookup then reports as a new account.
+MAX_TEXT_CHARS = 2000
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_ACCOUNT_DIGITS = 30
+TEXT_TOO_LONG = "Tin nhắn dài quá. Bạn viết ngắn lại, dưới 2.000 ký tự, giúp mình nhé."
+IMAGE_TYPE_TEXT = "Mình chỉ đọc được ảnh PNG, JPEG hoặc WebP. Bạn gửi lại ảnh chụp màn hình giúp mình nhé."
+ACCOUNT_TOO_LONG = "Số tài khoản dài quá, bạn kiểm tra lại giúp mình nhé."
+AMOUNT_TEXT = "Số tiền chuyển cần lớn hơn 0 đồng."
+MAX_AMOUNT = 10**15  # đồng; far above any transfer, and inside SQLite's 64-bit integer
+
+
+def _account_number(so_tk_raw: str) -> str:
+    """The account number's digits; 400 when there are none or too many (_receiver, so every /transfer route, and
+    POST /sessions)."""
+    so_tk = normalise_account(so_tk_raw)
+    if not so_tk:
+        raise HTTPException(400, "số tài khoản trống")
+    if len(so_tk) > MAX_ACCOUNT_DIGITS:
+        raise HTTPException(400, ACCOUNT_TOO_LONG)
+    return so_tk
+
+
+def _check_amount(so_tien: int):
+    if not 0 < so_tien <= MAX_AMOUNT:
+        raise HTTPException(400, AMOUNT_TEXT)
+
+
+def _check_text(text: str | None):
+    if text and len(text) > MAX_TEXT_CHARS:
+        raise HTTPException(413, TEXT_TOO_LONG)
 
 
 # Light yellow (U2, e7/service.py): giong_chieu_lua sessions about the account from one customer so far. That customer
@@ -96,9 +148,7 @@ def light_yellow_view(own: bool) -> dict:
 
 def _receiver(so_tk_raw: str, khach: str) -> dict:
     """What the customer `khach` is shown about a receiver before paying; a skip records the same label and warning."""
-    so_tk = normalise_account(so_tk_raw)
-    if not so_tk:
-        raise HTTPException(400, "số tài khoản trống")
+    so_tk = _account_number(so_tk_raw)
     acc = db.account(so_tk) or {"so_tk": so_tk, "ngan_hang": None, "chu_tk": None, "loai": None, "nhan": "moi"}
     graph = is_graph_yellow(acc)  # yellow from the account graph (M4): its own sentence, not "being reported"
     out = {"so_tk": so_tk, "ngan_hang": acc["ngan_hang"], "chu_tk": acc["chu_tk"], "loai": acc["loai"],
@@ -127,6 +177,7 @@ def muc_of(view: dict) -> int:
 
 @app.post("/transfer/check")
 def transfer_check(body: TransferIn, user: dict = Depends(auth.current_user)):
+    _check_amount(body.so_tien)
     view = _receiver(body.so_tk, user["ten"])
     # "Không nhắc lại với tài khoản này" (U1), per customer: offered for new and yellow receivers, never red; while it
     # holds the page shows one quiet line; it ends by itself once the receiver looks worse than when it was ticked.
@@ -149,6 +200,7 @@ class SkipIn(BaseModel):
 def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     """The customer transfers without the check (the transfer itself is a mock): recorded for staff with the
     receiver's label at that moment. A skip never changes a label."""
+    _check_amount(body.so_tien)
     view = _receiver(body.so_tk, user["ten"])
     if view["tro_chuyen"] == "khong":
         raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
@@ -166,6 +218,7 @@ def transfer_done(body: TransferIn, user: dict = Depends(auth.current_user)):
     where it came from (U3b, app/world.py): the customer's latest "Vẫn chuyển" on a check about this receiver not yet
     paid; else a receiver already familiar; else other. Only the first, with verdict giong_binh_thuong, makes the
     receiver familiar next time."""
+    _check_amount(body.so_tien)
     view = _receiver(body.so_tk, user["ten"])
     nguon, phien = W.OTHER, None
     s = db.go_ahead(user["ten"], view["so_tk"])
@@ -189,7 +242,8 @@ class SessionIn(BaseModel):
     so_tien: int
     tin_mo_dau: str | None = None
     # Whether the account holder's name matches who the other side says they are (the chat prompt's account line).
-    # Absent: "chưa rõ có khớp", the condition E17 measured the app under. No UI sets it yet.
+    # Absent: "chưa rõ có khớp", the condition the app was measured under (EXPERIMENTS.md, E17). No UI sets it yet; the
+    # field stays so a caller that knows the match can pass it (tests/test_api.py sets it).
     ten_khop: Literal["co", "khong"] | None = None
 
 
@@ -200,9 +254,13 @@ def _call_view(c: dict) -> dict:
 
 
 def _turn_out(sid: str, turn: dict, state: dict, since: int) -> dict:
-    """since: how many model calls the session had before this turn; the ones after it are this turn's ky_thuat."""
+    """since: how many model calls the session had before this turn; the ones after it are this turn's ky_thuat.
+    These fields reach every customer's browser. ket_luan also fills the visible result card; the rest of it (the
+    conclusion's scenario, evidence and the model's own guess), the chat model's running guess (vi_sao), the screenshot
+    reading (doc_anh) and the models that answered (ky_thuat) are shown only under the demo's "Xem chi tiết kỹ thuật"
+    switch, which hides them but does not withhold them. In production they would stay on the staff side."""
     out = {"session_id": sid, "text": turn["text"], "kind": turn["kind"], "done": state["done"],
-           "so_cau_da_hoi": len(state["asked"]), "phan_phoi": turn.get("phan_phoi", {}), "ten_kich_ban": scen_names(),
+           "so_cau_da_hoi": len(state["asked"]), "ten_kich_ban": scen_names(),
            "ky_thuat": [_call_view(c) for c in state["calls"][since:]]}
     if turn["kind"] == "cau_hoi":  # the chat model's current guess (free asking: no field, no entropy)
         g = turn["du_doan"]
@@ -288,9 +346,11 @@ def _may_start(ip: str) -> bool:
 
 @app.post("/sessions")
 def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.current_user)):
+    so_tk = _account_number(body.so_tk)
+    _check_amount(body.so_tien)
+    _check_text(body.tin_mo_dau)
     if not _may_start(_ip(request)):
         raise HTTPException(429, LIMIT_TEXT)
-    so_tk = normalise_account(body.so_tk)
     acc = db.account(so_tk) or {"nhan": "moi", "loai": None}
     state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)
     sid = uuid.uuid4().hex[:12]
@@ -322,25 +382,53 @@ def own_session(sid: str, user: dict = Depends(auth.current_user)) -> None:
         raise HTTPException(404, "không có phiên này")
 
 
+# One turn at a time per session: two requests on one session (a double click, a retried request) would each read the
+# state, call the models and save, and the later save would wipe the earlier turn. The app runs one uvicorn worker
+# (Dockerfile: --workers 1), so an in-process lock per session id is enough; several workers would need a version check
+# in DB.save_session instead. A second request waits for the first, then reads the state it saved. One small lock per
+# session id the process has served (new sessions are rate-limited per IP, SESSIONS_PER_IP_HOUR).
+_TURN_LOCKS: dict[str, threading.Lock] = {}
+_turn_locks_lock = threading.Lock()
+
+
+@contextmanager
+def _one_turn(sid: str):
+    with _turn_locks_lock:
+        lock = _TURN_LOCKS.setdefault(sid, threading.Lock())
+    with lock:
+        yield
+
+
+def _is_image(data: bytes) -> bool:
+    """A PNG, JPEG or WebP file by its first bytes (what the screenshot reader is sent; core.llm.mime_of names it)."""
+    return data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")) or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+
+
 @app.post("/sessions/{sid}/messages", dependencies=[Depends(own_session)])
 def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File(None)):
-    """A plain def: FastAPI runs it in its thread pool, so a turn waiting on a model does not block other requests."""
-    row = _session(sid)
-    state = row["state"]
-    if state["done"]:
-        raise HTTPException(409, "phiên đã kết luận")
-    data = image.file.read() if image is not None else None
-    if not text.strip() and not data:
-        raise HTTPException(400, "cần chữ hoặc ảnh")
-    if data and len(data) > 8 * 1024 * 1024:
+    """A plain def: FastAPI runs it in its thread pool, so a turn waiting on a model does not block other requests.
+    Refused before any model call: text over MAX_TEXT_CHARS (413), an image over MAX_IMAGE_BYTES (413, at most one
+    byte past the limit is read) or not a PNG, JPEG or WebP file (415)."""
+    _check_text(text)
+    data = image.file.read(MAX_IMAGE_BYTES + 1) if image is not None else None
+    if data and len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "ảnh quá 8 MB")
-    n0 = len(state["calls"])
-    turn = S.answer(state, SCEN, text, image=data, graph_floor=_graph_floor(row["so_tk"]))
-    db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
-    db.add_message(sid, "assistant", turn["text"])
-    warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
-    db.save_session(sid, row["so_tk"], row["so_tien"], state)
-    _save_report(sid, row["so_tk"], row["so_tien"], state)
+    if data and not _is_image(data):
+        raise HTTPException(415, IMAGE_TYPE_TEXT)
+    with _one_turn(sid):
+        row = _session(sid)
+        state = row["state"]
+        if state["done"]:
+            raise HTTPException(409, "phiên đã kết luận")
+        if not text.strip() and not data:
+            raise HTTPException(400, "cần chữ hoặc ảnh")
+        n0 = len(state["calls"])
+        turn = S.answer(state, SCEN, text, image=data, graph_floor=_graph_floor(row["so_tk"]))
+        db.add_message(sid, "user", (text + " [ảnh]" if data else text).strip())
+        db.add_message(sid, "assistant", turn["text"])
+        warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
+        db.save_session(sid, row["so_tk"], row["so_tien"], state)
+        _save_report(sid, row["so_tk"], row["so_tien"], state)
     return _with_graph_warning(_turn_out(sid, turn, state, n0), warn)
 
 
@@ -348,16 +436,17 @@ def post_message(sid: str, text: str = Form(""), image: UploadFile | None = File
 def stop(sid: str):
     """"Dừng, tôi muốn chuyển" (U2): the first press asks for one more answer; the next concludes from the chat
     model's latest guess (no chat call; an ordinary guess ends chưa đủ căn cứ)."""
-    row = _session(sid)
-    state = row["state"]
-    if state["done"]:
-        raise HTTPException(409, "phiên đã kết luận")
-    n0 = len(state["calls"])
-    turn = S.stop(state, SCEN, graph_floor=_graph_floor(row["so_tk"]))
-    db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
-    warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
-    db.save_session(sid, row["so_tk"], row["so_tien"], state)
-    _save_report(sid, row["so_tk"], row["so_tien"], state)
+    with _one_turn(sid):
+        row = _session(sid)
+        state = row["state"]
+        if state["done"]:
+            raise HTTPException(409, "phiên đã kết luận")
+        n0 = len(state["calls"])
+        turn = S.stop(state, SCEN, graph_floor=_graph_floor(row["so_tk"]))
+        db.add_message(sid, "assistant", turn["text"])  # staff see the request too; the chat model never does
+        warn = _graph_warning(row["so_tk"], state, [m["text"] for m in db.messages(sid) if m["role"] == "user"])
+        db.save_session(sid, row["so_tk"], row["so_tien"], state)
+        _save_report(sid, row["so_tk"], row["so_tien"], state)
     return _with_graph_warning(_turn_out(sid, turn, state, n0), warn)
 
 
@@ -389,16 +478,19 @@ class DecisionIn(BaseModel):
 
 @app.post("/sessions/{sid}/decision", dependencies=[Depends(own_session)])
 def decision(sid: str, body: DecisionIn):
-    """The customer's button: recorded on the report saved at the conclusion (pressing again changes the choice)."""
-    row = _session(sid)
-    state = row["state"]
-    if not state["done"]:
-        raise HTTPException(409, "phiên chưa kết luận")
-    if "dung_som" in state["conclusion"]:  # concluded under U2: its report was saved then (gone after a staff reset)
-        rid = db.report_id(sid)
-    else:  # concluded before U2: no report yet
-        rid = _save_report(sid, row["so_tk"], row["so_tien"], state)
-    db.set_choice(sid, body.nut)
+    """The customer's button: recorded on the report saved at the conclusion (pressing again changes the choice).
+    After a staff reset the session's report is gone and report_id is None (the reset returns reports to the seed; the
+    button does not bring the report back)."""
+    with _one_turn(sid):
+        row = _session(sid)
+        state = row["state"]
+        if not state["done"]:
+            raise HTTPException(409, "phiên chưa kết luận")
+        if "dung_som" in state["conclusion"]:  # concluded under U2: its report was saved then
+            rid = db.report_id(sid)
+        else:  # concluded before U2: no report yet
+            rid = _save_report(sid, row["so_tk"], row["so_tien"], state)
+        db.set_choice(sid, body.nut)
     return {"report_id": rid, "nhan_tai_khoan": (db.account(row["so_tk"]) or {"nhan": "moi"})["nhan"]}
 
 
@@ -432,8 +524,12 @@ def queue():
         pick = SCEN.get(r["jev_chon"]) if r["jev_chon"] else None
         khac = JEV_GROUP[pick.nhom] != r["muc"] if pick and r["muc"] in JEV_GROUP.values() else None
         c = r["noi_dung"].get("ket_luan") or {}
+        # kich_ban_tu: where the scenario comes from. mo_hinh: the chat model's guess. bang_cau_chuyen: a chưa đủ căn
+        # cứ verdict has no scenario of the model's, so the report keeps the top of the story table's distribution
+        # (core.session._conclude), a reference only; du_doan is then the model's own last guess.
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
+                    "kich_ban_tu": "bang_cau_chuyen" if r["muc"] == "chua_du_can_cu" else "mo_hinh",
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
                     "jev_khac": khac, "dung_som": bool(r["dung_som"]), "san_do_thi": bool(c.get("san_do_thi")),
                     "du_doan": c.get("du_doan")})
@@ -472,7 +568,7 @@ class LabelIn(BaseModel):
 
 @app.post("/staff/accounts/{so_tk}/label", dependencies=[Depends(auth.staff_user)])
 def set_label(so_tk: str, body: LabelIn):
-    so_tk = normalise_account(so_tk)
+    so_tk = _account_number(so_tk)
     db.delete_graph_alert(so_tk)  # staff decided: no longer a pending graph yellow
     promoted, recalled = [], []
     if body.hanh_dong == "duyet":
@@ -503,26 +599,46 @@ def staff_skips():
 
 @app.post("/staff/reset", dependencies=[Depends(auth.staff_user)])
 def staff_reset():
-    """"Khôi phục dữ liệu mẫu" (U1): labels, reports, graph alerts, skips, "do not remind" marks and transfers back to
-    the seed (app/seed.py), the demo world (U3b) loaded again. Sessions and messages stay, so a chat open during the
-    reset still finishes; the usage log and the backups are files the reset does not touch."""
+    """"Khôi phục dữ liệu mẫu" (U1): first a copy of the database into backups/ next to it (app/seed.py), then, in one
+    transaction, labels, reports, graph alerts, skips, "do not remind" marks and transfers back to the seed, the demo
+    world (U3b) loaded again. Report ids go on from where they were, so a late Jev score for a deleted report lands on
+    no other report. Sessions and messages stay, so a chat open during the reset still finishes; the usage log is a
+    file the reset does not touch."""
     return {"bao_cao_mau": seed(db, reset=True, keep_sessions=True)}
 
 
+OCR_PROBE_SECONDS = 30  # /healthz reuses one OCR probe this long, so anonymous hits make at most one outbound call
+_ocr_probe = {"url": None, "at": 0.0, "ok": None}
+_ocr_probe_lock = threading.Lock()
+
+
+def _ocr_ok(url: str) -> bool:
+    with _ocr_probe_lock:
+        if _ocr_probe["url"] == url and time.monotonic() - _ocr_probe["at"] < OCR_PROBE_SECONDS:
+            return _ocr_probe["ok"]
+        try:
+            ok = httpx.get(url.rstrip("/") + "/health", timeout=2.0).status_code == 200
+        except httpx.HTTPError:
+            ok = False
+        _ocr_probe.update(url=url, at=time.monotonic(), ok=ok)
+        return ok
+
+
 @app.get("/healthz")
-def healthz():
-    """No paid call: the model chains, whether local: models are being skipped after a failure (and until when), and
-    whether the OCR service answers GET /health (on: OCR_URL set; its address is not shown)."""
+def healthz(request: Request):
+    """No login, no paid call: whether local: models are being skipped after a failure (and until when), and whether
+    the OCR service answers GET /health (on: OCR_URL set; its address is not shown; one probe per OCR_PROBE_SECONDS).
+    The model chains only for a staff login. deploy/watcher.py reads only the status code."""
     until = S.local_skipped_until()
     ocr = {"on": bool(ocr_check.url()), "ok": None}
     if ocr["on"]:
-        try:
-            ocr["ok"] = httpx.get(ocr_check.url().rstrip("/") + "/health", timeout=2.0).status_code == 200
-        except httpx.HTTPError:
-            ocr["ok"] = False
+        ocr["ok"] = _ocr_ok(ocr_check.url())
     until = datetime.fromtimestamp(until).astimezone().isoformat(timespec="seconds") if until else None
-    return {"models": {"chat": S._models("chat"), "reader": S._models("reader"), "writer": S._models("ket_luan")},
-            "local": {"skipped": until is not None, "until": until}, "ocr": ocr}
+    out = {"local": {"skipped": until is not None, "until": until}, "ocr": ocr}
+    user = auth.user_of(request)
+    if user and user["vai"] == "nhan_vien":
+        out["models"] = {"chat": S._models("chat"), "reader": S._models("reader"), "writer": S._models("ket_luan")}
+    return out
 
 
 class LoginIn(BaseModel):

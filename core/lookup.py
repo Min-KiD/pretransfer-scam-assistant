@@ -1,4 +1,4 @@
-"""Lookup tools (design doc 5.6) on self-made sample data. In MoMo these would call MoMo's own data.
+"""Lookup tools on self-made sample data. In MoMo these would call MoMo's own data.
 
 Sample accounts use the prefix 000 so they cannot be real bank account numbers; holders are invented.
 """

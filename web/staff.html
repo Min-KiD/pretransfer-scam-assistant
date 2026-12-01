@@ -11,6 +11,7 @@
   <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload">Tải lại</button>
   <button id="reset">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div></header>
 <main>
+  <p id="loi" class="warn do" role="alert"></p>
   <section class="card">
     <h2>Hàng chờ báo cáo</h2>
     <p class="muted">Xếp theo kết luận (giống chiêu lừa, chưa đủ căn cứ, giống bình thường); trong mỗi nhóm theo điểm
@@ -72,12 +73,25 @@ let NAMES = {};
 // The account-graph floor lowered an ordinary guess to "chưa đủ căn cứ": say so, with the chat model's own guess.
 const floor = (on, g) => on ? `<br><span class="tag floor">Hạ do cảnh báo đồ thị</span> <small class="muted">Lời đoán gốc: ${
   esc(NAMES[g] || g || "không có")}</small>` : "";
+// Where a report's scenario comes from: the chat model's pick, or, for "chưa đủ căn cứ" (the model picked none), the
+// top of the story table's distribution, a reference only, shown next to the model's own last guess.
+const guess = (g, names) => g === "chua_du_can_cu" ? "chưa đủ căn cứ" : esc(names[g] || g || "không có");
+const scenario = (muc, ten, g, names) => muc === "chua_du_can_cu"
+  ? `gần nhất theo bảng câu chuyện (tham khảo): ${esc(ten)}; mô hình đoán: ${guess(g, names)}`
+  : `do mô hình chọn: ${esc(ten)}`;
 async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
   const r = await fetch(path, body === undefined ? {}
     : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   if (r.status === 401) { location.href = "/web/login.html"; throw new Error("đăng nhập hết hạn"); }
+  if (!r.ok) {  // a refusal or a server error: its detail when it is a sentence, else the status
+    const detail = await r.json().then(j => j.detail, () => null);
+    throw new Error(typeof detail === "string" ? detail : `HTTP ${r.status}`);
+  }
   return r.json();
 }
+// One line at the top when a part of the page could not be loaded; the rest of the page keeps what it had.
+const showError = (e) => { $("loi").textContent = `Không tải được dữ liệu trang nhân viên (${e.message}). Bấm Tải lại để thử lại.`; };
+const refresh = () => { $("loi").textContent = ""; load().catch(showError); loadSkips().catch(showError); };
 async function load() {
   const r = await call("/staff/clusters");
   const q = await call("/staff/queue");
@@ -88,7 +102,7 @@ async function load() {
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
     <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
       floor(b.san_do_thi, b.du_doan)}</td>
-    <td>${esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
+    <td>${b.kich_ban_tu === "bang_cau_chuyen" ? scenario(b.muc, b.kich_ban, b.du_doan, NAMES) : esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td>${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
     <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
     : "<p class='muted'>Chưa có báo cáo.</p>";
   $("abandoned").innerHTML = left.length ? `<table><tr><th>Tài khoản</th><th>Lần cuối</th><th>Khách đã viết</th></tr>${
@@ -127,11 +141,12 @@ async function load() {
     `<a href="#" onclick="openReport(${b.id});return false">#${b.id}</a> (tài khoản ${b.so_tk})`).join(", ") : "<p class='muted'>Không có.</p>";
 }
 async function label(so_tk, act) {
-  await call(`/staff/accounts/${so_tk}/label`, {hanh_dong: act});
-  load();
+  try { await call(`/staff/accounts/${so_tk}/label`, {hanh_dong: act}); } catch (e) { alert(e.message); return; }
+  refresh();
 }
 async function openReport(id) {
-  const r = await call(`/staff/reports/${id}`);
+  let r;
+  try { r = await call(`/staff/reports/${id}`); } catch (e) { alert(e.message); return; }
   const n = r.noi_dung, k = n.ket_luan, names = r.ten_kich_ban;
   const L = r.bang_cau_chuyen_nhan;  // the story table with Vietnamese names for fields, values and sources
   const words = (v) => esc(Array.isArray(v) ? v.join(", ") : v);
@@ -143,7 +158,7 @@ async function openReport(id) {
   $("d_title").textContent = `Báo cáo #${r.id} - tài khoản ${r.so_tk}`;
   $("d_body").innerHTML = `
     <p>Tài khoản: ${esc(r.ho_so.cau.join(" "))}</p>
-    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}; tình huống do mô hình chọn: ${esc(names[k.top] || k.top)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
+    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}; tình huống ${scenario(k.muc, names[k.top] || k.top, k.du_doan, names)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
     <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
     <h3>Bảng câu chuyện</h3>${rows ? `<table><tr><th>Trường</th><th>Giá trị</th><th>Nguồn</th></tr>${rows}</table>`
       : "<p class='muted'>Báo cáo mẫu, không có hội thoại.</p>"}
@@ -164,15 +179,15 @@ async function loadSkips() {
       <ul>${a.luot.map(x => `<li><small>${esc(x.khach)}, ${money(x.so_tien)}, ${time(x.tao_luc)}, nhãn lúc đó: ${esc(NHAN[x.nhan] || x.nhan)}</small></li>`).join("")}</ul>
     </div>`).join("") : "<p class='muted'>Chưa có lượt nào.</p>";
 }
-$("reload").onclick = () => { load(); loadSkips(); };
+$("reload").onclick = refresh;
 $("reset").onclick = async () => {
   if (!confirm("Khôi phục dữ liệu mẫu? Nhãn tài khoản, báo cáo, giao dịch, lượt bỏ qua và lựa chọn \"không nhắc lại\" của mọi khách sẽ về như ban đầu.")) return;
-  const r = await call("/staff/reset", {});
+  let r;
+  try { r = await call("/staff/reset", {}); } catch (e) { alert(`Chưa khôi phục được: ${e.message}`); return; }
   alert(`Đã khôi phục: ${r.bao_cao_mau} báo cáo mẫu.`);
-  load(); loadSkips();
+  refresh();
 };
-load();
-loadSkips();
+refresh();
 </script>
 </body>
 </html>

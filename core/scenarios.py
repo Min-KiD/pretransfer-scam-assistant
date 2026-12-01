@@ -1,8 +1,9 @@
-"""Load and validate the scenario library (design doc 5.3). Files are never modified here.
+"""Load and validate the scenario library. Files are never modified here.
 
 Checks: unique `id`, valid `nhom`, every field and value exists in core.schema, probabilities in (0, 1], single-select
 fields sum to at most 1, `kho_phan_biet_voi` points to an existing id. Every problem is reported with file and line;
-a file with a problem is left out of the library so the rest still loads.
+a file with a problem is left out of the library so the rest still loads (the app then refuses to start, app.main's
+lifespan: a missing scenario changes the chat prompt the experiments measured).
 """
 from __future__ import annotations
 

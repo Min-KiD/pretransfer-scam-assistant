@@ -10,13 +10,13 @@ OCR shows as "0383 9968 701", "0912.345.678" or wrapped over two lines is found,
 inside a longer group (a digit dropped at either end) is not. A number not found puts "chuoi:<type>" in khong_chac.
 R2 repair: for a number R1 flags, when the OCR text holds exactly one digit run within edit distance 2 of it (length
 difference at most 2) and that run has at least MIN_REPAIR digits, the run replaces it and nothing is flagged.
-Otherwise the number stays, flagged. (E14: both the group rule of R1 and MIN_REPAIR were chosen after reading the
-E14 data, see the report.)
+Otherwise the number stays, flagged. (Both the group rule of R1 and MIN_REPAIR were chosen after reading the images of
+EXPERIMENTS.md, E14.)
 The OCR call runs while the VLM reads the image. Once the VLM readings are done, apply() waits at most GRACE more
 seconds for it (the VLM alone takes about 2.3 s, so a slower OCR reply costs the user nothing until then). Past
 GRACE, or on any error, the reading is returned unchanged and one line is logged. POST_TIMEOUT is a hard cap on the
-HTTP call itself so a hung service cannot hold a pool thread. (E14: changed after the Part 3 latency measurement,
-which ran with a 2 s deadline from the start of the call.)
+HTTP call itself so a hung service cannot hold a pool thread. (Changed after the latency measurement of
+EXPERIMENTS.md, E14, which ran with a 2 s deadline from the start of the call.)
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ _pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ocr_check")
 def digit_groups(lines: list[str]) -> list[list[str]]:
     """Each stretch of the OCR text made of digits and separators (spaces, dots, line breaks), as its digit groups:
     "STK 0383 9968 701 (abc)" -> [["0383", "9968", "701"]]."""
-    text = "\n".join(lines).replace("+84", "0")
+    text = "\n".join(lines).replace("+84", "0")  # raw OCR text: only a literal +84 (see core/reader.py, norm_phone)
     return [re.findall(r"\d+", m) for m in re.findall(r"\d+(?:[\s.]+\d+)*", text)]
 
 

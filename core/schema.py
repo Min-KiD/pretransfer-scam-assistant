@@ -1,4 +1,4 @@
-"""Story table ("bảng câu chuyện"), design doc section 5.2.
+"""Story table ("bảng câu chuyện").
 
 Every field has a closed value list that always ends with `khac`. A single-select field holds one value or None;
 a multi-select field holds a list of values (empty list = unknown). Besides the scored fields the table keeps
@@ -17,7 +17,7 @@ class Field:
     values: tuple[str, ...]  # always ends with "khac"
     multi: bool = False
     code_filled: bool = False  # filled by lookups / code, never asked
-    image_checkable: bool = False  # can be read from a chat screenshot (tie-break rule in 5.4)
+    image_checkable: bool = False  # can be read from a chat screenshot (tie-break in core.infer.choose_field)
     label: str = ""  # short Vietnamese description, used in prompts and the UI
 
 

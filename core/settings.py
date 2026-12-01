@@ -16,8 +16,8 @@ def _number(name: str, default: float) -> float:
 
 
 CHAT_TIMEOUT = _number("CHAT_TIMEOUT", 20)  # one chat turn (core.chat.ask_next)
-# A chat turn of a local: model (the LoRA on our GPU; D1 on an A5000: slowest turn 3.65 s in 100 sessions, E17 mean
-# 1.9 s): a hung server costs the first turn this long before the next model of the chain. Its connect gives up after
+# A chat turn of a local: model (the LoRA on our GPU; its turn times are in EXPERIMENTS.md, D1 and E17): a hung server
+# costs the first turn this long before the next model of the chain. Its connect gives up after
 # core.llm.LOCAL_CONNECT_TIMEOUT.
 LOCAL_CHAT_TIMEOUT = _number("LOCAL_CHAT_TIMEOUT", 8)
 READER_TIMEOUT = _number("READER_TIMEOUT", 30)  # one screenshot reading (core.reader)
