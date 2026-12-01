@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button></header>
+<header><b>Trang nhân viên</b> <a href="index.html">Chuyển tiền mẫu</a> <button id="reload">Tải lại</button>
+  <a href="/logout">Đăng xuất</a></header>
 <main>
   <section class="card">
     <h2>Hàng chờ báo cáo</h2>
@@ -38,9 +39,15 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function call(path, body) {  // GET, or POST with a JSON body; logged out (the login expired): the login page
+  const r = await fetch(path, body === undefined ? {}
+    : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (r.status === 401) { location.href = "/web/login.html"; throw new Error("đăng nhập hết hạn"); }
+  return r.json();
+}
 async function load() {
-  const r = await (await fetch("/staff/clusters")).json();
-  const q = await (await fetch("/staff/queue")).json();
+  const r = await call("/staff/clusters");
+  const q = await call("/staff/queue");
   $("queue").innerHTML = q.length ? `<table><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th>Điểm tham khảo (Jev)</th><th></th></tr>${q.map(b => `<tr>
     <td><a href="#" onclick="openReport(${b.id});return false">#${b.id}</a></td><td>${b.muc}</td><td>${esc(b.kich_ban)}</td>
@@ -73,12 +80,11 @@ async function load() {
     `<a href="#" onclick="openReport(${b.id});return false">#${b.id}</a> (tài khoản ${b.so_tk})`).join(", ") : "<p class='muted'>Không có.</p>";
 }
 async function label(so_tk, act) {
-  await fetch(`/staff/accounts/${so_tk}/label`, {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({hanh_dong: act})});
+  await call(`/staff/accounts/${so_tk}/label`, {hanh_dong: act});
   load();
 }
 async function openReport(id) {
-  const r = await (await fetch(`/staff/reports/${id}`)).json();
+  const r = await call(`/staff/reports/${id}`);
   const n = r.noi_dung, k = n.ket_luan, names = r.ten_kich_ban;
   const t = n.bang_cau_chuyen;
   const rows = Object.entries(t).filter(([f, v]) => !["bang_chung", "khong_chac", "chuoi_trich"].includes(f) && v !== null && !(Array.isArray(v) && !v.length))

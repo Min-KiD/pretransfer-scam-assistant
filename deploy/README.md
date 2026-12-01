@@ -40,6 +40,8 @@ When the GPU box is down, nothing breaks for visitors: a chat turn falls back to
    | Setting | Value |
    |---|---|
    | `GEMINI_API_KEY`, `CLAUDE_API_KEY` | the model keys |
+   | `DEMO_PASSWORD` | the one password of the test accounts `user1`..`user3` (customers) and `admin` (staff) |
+   | `SESSION_SECRET` | `openssl rand -hex 32` (signs the login cookie) |
    | `CHAT_MODELS` | `local:qwen3-4b-e13c,gemini-3.5-flash-lite,anthropic:claude-haiku-5-5` |
    | `READER_MODELS`, `WRITER_MODELS` | `gemini-3.5-flash-lite,anthropic:claude-haiku-5-5` |
    | `APP_DOMAIN` | the box's public IP with dashes + `.sslip.io`, e.g. `203-0-113-7.sslip.io` (or a real domain) |
@@ -159,6 +161,8 @@ App box (`.env`; also see `.env.example`):
 
 | Setting | Default | What |
 |---|---|---|
+| `DEMO_PASSWORD` | required | the one password of `user1`, `user2`, `user3` (customers) and `admin` (staff); the app does not start without it |
+| `SESSION_SECRET` | required | signs the 14-day login cookie (`openssl rand -hex 32`); a new value logs everyone out |
 | `CHAT_MODELS`, `READER_MODELS`, `WRITER_MODELS` | `gemini-3.5-flash-lite` | fallback chains, tried in order within one request |
 | `LOCAL_SKIP_SECONDS` | 60 | after the local model fails, the app skips it this long |
 | `CHAT_TIMEOUT`, `LOCAL_CHAT_TIMEOUT`, `READER_TIMEOUT`, `WRITER_TIMEOUT` | 20, 8, 30, 20 | seconds per attempt |

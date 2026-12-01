@@ -27,17 +27,24 @@ def ask_next(history, scen, account, asked, reading=None, model=None, **k):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    """Logged in as staff (U1 login), who may use the customer routes too."""
     monkeypatch.setenv("APP_DB", str(tmp_path / "m4.sqlite"))
+    monkeypatch.setenv("DEMO_PASSWORD", "mat-khau-cua-bai-test")  # test values, never the real ones
+    monkeypatch.setenv("SESSION_SECRET", "khoa-ky-cookie-cua-bai-test")
     monkeypatch.setattr(dialog, "dien_bang", lambda text, f, h, **k: (dialog.clean_fills([]), fake(), 0))
     monkeypatch.setattr(chat, "ask_next", ask_next)
     monkeypatch.setattr(dialog, "viet_ket_luan", lambda c, ten, table, **k: fake(f"kết luận {c.muc}"))
     for kind in ("chat", "reader", "dien_bang", "ket_luan"):
         monkeypatch.setitem(settings.MODELS, kind, [f"stub-{kind}"])
+    import app.auth
     import app.db
     import app.main
+    importlib.reload(app.auth)
     importlib.reload(app.db)
     importlib.reload(app.main)
-    return TestClient(app.main.app)
+    c = TestClient(app.main.app)
+    assert c.post("/login", json={"ten": "admin", "mat_khau": "mat-khau-cua-bai-test"}).status_code == 200
+    return c
 
 
 @pytest.fixture

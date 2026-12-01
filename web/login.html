@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><b>Chuyển tiền (mẫu)</b></header>
+<main>
+  <section class="card">
+    <h2>Đăng nhập</h2>
+    <form id="login">
+      <label>Tên đăng nhập <input id="ten" autocomplete="username" autocapitalize="none" required></label>
+      <label>Mật khẩu <input id="mat_khau" type="password" autocomplete="current-password" required></label>
+      <button>Đăng nhập</button>
+    </form>
+    <p id="loi" class="warn do hidden"></p>
+    <div class="muted">Tài khoản thử, dùng chung một mật khẩu do ban tổ chức gửi:
+      <ul>
+        <li><b>user1</b>, <b>user2</b>, <b>user3</b>: khách hàng, dùng trang chuyển tiền</li>
+        <li><b>admin</b>: nhân viên, dùng trang nhân viên</li>
+      </ul>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+$("login").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("loi").classList.add("hidden");
+  let r;
+  try {
+    r = await fetch("/login", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ten: $("ten").value, mat_khau: $("mat_khau").value})});
+  } catch (e) { r = null; }
+  if (r && r.ok) { location.href = (await r.json()).trang; return; }
+  let detail = null;
+  try { detail = (await r.json()).detail; } catch (e) {}
+  $("loi").textContent = r && typeof detail === "string" && r.status < 500 ? detail
+    : "Không kết nối được, bạn kiểm tra mạng rồi thử lại nhé.";
+  $("loi").classList.remove("hidden");
+  $("mat_khau").value = "";
+};
+</script>
+</body>
+</html>

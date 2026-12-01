@@ -7,7 +7,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><b>Chuyển tiền (mẫu)</b> <a href="staff.html">Trang nhân viên</a></header>
+<header><b>Chuyển tiền (mẫu)</b> <span id="who" class="muted"></span>
+  <a id="staff_link" class="hidden" href="staff.html">Trang nhân viên</a> <a href="/logout">Đăng xuất</a></header>
 <main>
   <section id="transfer" class="card">
     <h2>Chuyển tiền</h2>
@@ -62,6 +63,11 @@ for (const [n, what] of SAMPLE) {
   $("mau_list").appendChild(li);
 }
 $("mau").innerHTML = SAMPLE.map(([n]) => `<option value="${n}">`).join("");
+fetch("/me").then(r => r.ok ? r.json() : null).then(u => {
+  if (!u) return;
+  $("who").textContent = `Đăng nhập: ${u.ten}`;
+  if (u.vai === "nhan_vien") $("staff_link").classList.remove("hidden");
+});
 
 const BUSY = "Hệ thống đang bận, bạn thử lại sau ít phút nhé.";
 async function api(path, body, form) {
@@ -70,6 +76,7 @@ async function api(path, body, form) {
     r = await fetch(path, form ? {method: "POST", body: form}
       : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   } catch (e) { throw new Error("Không kết nối được, bạn kiểm tra mạng rồi thử lại nhé."); }
+  if (r.status === 401) location.href = "/web/login.html";  // the login expired
   if (!r.ok) {  // the body may not be JSON (a proxy error page): one plain sentence, never a parser message
     let detail = null;
     try { detail = (await r.json()).detail; } catch (e) {}

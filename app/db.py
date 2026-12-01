@@ -17,13 +17,14 @@ CREATE TABLE IF NOT EXISTS account_labels (
   so_tk TEXT PRIMARY KEY, ngan_hang TEXT, chu_tk TEXT, loai TEXT, nhan TEXT NOT NULL,
   dat_boi TEXT NOT NULL, cap_nhat REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL, tao_luc REAL NOT NULL);
+  id TEXT PRIMARY KEY, so_tk TEXT NOT NULL, so_tien INTEGER, state TEXT NOT NULL, tao_luc REAL NOT NULL, khach TEXT);
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT,
   co_anh INTEGER NOT NULL DEFAULT 0, ts REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, so_tk TEXT NOT NULL, muc TEXT NOT NULL,
-  kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL);
+  kich_ban TEXT, nut TEXT NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL, noi_dung TEXT NOT NULL, tao_luc REAL NOT NULL,
+  khach TEXT);
 CREATE TABLE IF NOT EXISTS graph_alerts (
   so_tk TEXT PRIMARY KEY, diem REAL NOT NULL, sdt TEXT NOT NULL, link TEXT NOT NULL,
   bang_chung TEXT NOT NULL, tao_luc REAL NOT NULL);
@@ -31,6 +32,9 @@ CREATE TABLE IF NOT EXISTS graph_alerts (
 # Added to reports by R1 Part C (core/jev.py), also to a file made before it: the Jev score for the staff queue
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
+# U1: the logged-in customer's user name (app/auth.py) on sessions and reports; NULL on rows from before U1 and on the
+# demo reports. Added in place to a file made before it.
+KHACH_TABLES = ("sessions", "reports")
 
 
 class DB:
@@ -45,6 +49,9 @@ class DB:
             for name, kind in JEV_COLUMNS:
                 if name not in have:
                     self.conn.execute(f"ALTER TABLE reports ADD COLUMN {name} {kind}")
+            for table in KHACH_TABLES:
+                if "khach" not in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN khach TEXT")
             if not self.conn.execute("SELECT 1 FROM account_labels LIMIT 1").fetchone():
                 self.conn.executemany(
                     "INSERT INTO account_labels VALUES (?,?,?,?,?, 'du_lieu_mau', ?)",
@@ -72,10 +79,11 @@ class DB:
                "DO UPDATE SET nhan=excluded.nhan, dat_boi=excluded.dat_boi, cap_nhat=excluded.cap_nhat",
                (so_tk, nhan, by, time.time()))
 
-    # sessions
-    def save_session(self, sid: str, so_tk: str, so_tien, state: dict):
-        self.x("INSERT INTO sessions VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
-               (sid, so_tk, so_tien, json.dumps(state, ensure_ascii=False), time.time()))
+    def save_session(self, sid: str, so_tk: str, so_tien, state: dict, khach: str | None = None):
+        """khach (the customer) is written when the session is created; later saves change the state only."""
+        self.x("INSERT INTO sessions (id, so_tk, so_tien, state, tao_luc, khach) VALUES (?,?,?,?,?,?) "
+               "ON CONFLICT(id) DO UPDATE SET state=excluded.state",
+               (sid, so_tk, so_tien, json.dumps(state, ensure_ascii=False), time.time(), khach))
 
     def session(self, sid: str) -> dict | None:
         r = self.q("SELECT * FROM sessions WHERE id=?", (sid,))
@@ -93,10 +101,12 @@ class DB:
 
     # reports
     def add_report(self, sid, so_tk, muc, kich_ban, nut, sdt, link, noi_dung) -> int:
-        return self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc) "
-                      "VALUES (?,?,?,?,?,?,?,?,?)",
+        """The report's khach is its session's (sessions.khach, the logged-in customer who made it): NULL for a demo
+        report, which has no session row."""
+        return self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc, khach) "
+                      "VALUES (?,?,?,?,?,?,?,?,?, (SELECT khach FROM sessions WHERE id=?))",
                       (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
-                       json.dumps(noi_dung, ensure_ascii=False), time.time()))
+                       json.dumps(noi_dung, ensure_ascii=False), time.time(), sid))
 
     def set_jev(self, rid: int, jev_diem: float, jev_chon: str, jev_p: float, jev_model: str):
         self.x("UPDATE reports SET jev_diem=?, jev_chon=?, jev_p=?, jev_model=? WHERE id=?",
