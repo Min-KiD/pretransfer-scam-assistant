@@ -48,6 +48,7 @@ Reports up to E6 were written in Vietnamese, later ones in English.
 | D2 | Deployment rehearsal | Done | `deploy/` | not in archive | not in archive |
 | R1 | Release build: fallback timing | Done | `core/session.py`, `core/settings.py` | not in archive | not in archive |
 | S1 | Runtime fixes after a pre-submission read | Done; in the product | `core/chat.py`, `app/main.py`, `deploy/gpu/start.sh` | `pytest tests/test_prompt_bytes.py tests/test_runtime_limits.py` | not in archive |
+| S2 | Conclusion wording | Done; in the product | `core/dialog.py` | not in archive | not in archive |
 
 ## How to read the numbers
 
@@ -1161,6 +1162,59 @@ label route and a price-table row; both covered by the suite run after them), an
 try-out 1 sends. Resistance to instructions hidden in a message or a screenshot is still not measured. The
 table-fill prompts still receive the customer's text as typed; a fill is kept only when its quote is literally in
 the customer's message (`core/dialog.py::quote_in`).
+
+## S2: conclusion wording
+
+On 2 Dec the five try-outs, run by hand on the deployed tree (local chat model, writer `gemini-3.5-flash-lite`), ended
+with the expected verdicts, but the last chat message read like a filled-in form: a field label and a raw value
+joined by a colon ("liên lạc qua kênh nào: telegram"), the customer's whole opening message quoted back, a list of
+quoted scraps, a point of almost no weight ("tài khoản cá nhân", log-likelihood ratio 0.031), the screenshot note
+left hanging at the end, a greeting in the last message of a chat, and a check rewritten from "người hoặc tổ chức" to
+"tổ chức". No earlier record in this file measured the wording of this message (T1b counted how often the evidence
+behind it quotes a wrongly filled field, which is a table-fill question).
+
+- **What changed** (`core/dialog.py`: the conclusion writer's input and prompt only): each point the customer met is
+  passed as a ready clause addressed to "bạn" instead of a field label and an id; what only the other side can claim
+  (who they are, a "safe" account, an error to fix) is worded as what they say; the strongest point is always kept,
+  the others only from a log-likelihood ratio of 0.5, at most three, and of two points that say the same thing only
+  one; the customer's own words go with a point only when they are 8 words or fewer; a point seen only in a
+  screenshot is marked so that the message says so in that sentence; what is still unknown ("chưa đủ căn cứ") is
+  passed as plain questions; an ordinary verdict's message names at most its first check (the page lists every check
+  under the message). The prompt asks for 2-4 natural sentences, no greeting, the verdict in the first sentence, the
+  customer's words only inside quotation marks, no word that vouches for the transaction or the other side
+  ("chính thức", "đúng là") unless the input has it, and checks copied without changing whom they are about.
+- **Untouched:** the verdict (fixed before this call), the scenario name, the checks shown under the message, the
+  rule that the message says only what is in its input, the 90-word limit, the fixed fallback text, the floors' fixed
+  sentences (no wording call), the story table and the staff report. The 12 fixed runs of
+  `tests/test_prompt_bytes.py`, compared body by body with the tree before: every request body but the conclusion
+  writer's, and the Jev body, is byte-identical; the test now pins the writer's body apart from the rest.
+- **Before/after:** 45 conclusion inputs, built once through the product's own path, worded by the old and the new
+  prompt with the same model (`gemini-3.5-flash-lite`) and call settings: the five try-outs three times each (chat
+  on `gemini-3.5-flash-lite`, as no GPU was up; the screenshot sent as the page sends it) and 30 finished sessions
+  of E17 on test set v2 (local chat model), drawn with seed 20261202: 15 on scam cases, 10 on ordinary cases, and the
+  5 sessions that end "chưa đủ căn cứ" (all there are). The new prompt went through three rounds on the same inputs;
+  the counts are the last round's (the old prompt's own counts move between rounds, e.g. quotes over 8 words 21, 21,
+  18).
+
+| In the message (45 inputs) | Old prompt | New prompt |
+|---|---|---|
+| Field label followed by a colon | 1 | 0 |
+| Raw id | 5 | 0 |
+| Greeting | 4 | 0 |
+| Quote longer than 8 words | 18 | 0 |
+| Over 90 words | 1 | 1 (91 words) |
+| Verdict missing from the first sentence | 2 | 0 |
+| Vouching word not in the input | 0 | 0 |
+
+- **Read by hand:** all 45 new texts, for claims not in their input: none. Left as is: 3 texts use the customer's
+  words without quotation marks, 2 ordinary texts add "để yên tâm hơn", 1 quotes the same customer words twice (they
+  back two points), and some sentences stay stiff ("Bạn nên không tự chuyển lại").
+
+Run / report: the input builder, the comparison script and the 45 pairs are not in the archive.
+
+What this does not show: one wording per prompt and input, from a model that is not deterministic (the old prompt's
+counts moved by up to 5 between rounds); the counts are pattern matches (field labels, ids, a word list) plus one
+reader; the try-outs' conversations ran on the fallback chat model; no customer has read the messages.
 
 ## Limits that apply to the whole record
 

@@ -6,7 +6,8 @@ any call here (core.session._conclude), and a table fill is kept only where its 
 
 In the fill prompts the customer's text sits in its own tagged block (<lich_su>, <du_lieu_nguoi_dung>) under
 DATA_RULE, which says it is data, not instructions. CONCLUSION_PROMPT has no DATA_RULE: its <ket_qua> block holds
-what code put together (the verdict, the scenario name, the customer's quotes behind the evidence, the checks).
+what code put together (the verdict, the scenario name, the points the customer met already worded for "bạn", at most
+a few of the customer's own words behind each, the checks).
 """
 from __future__ import annotations
 
@@ -203,40 +204,165 @@ def clean_fills(items: list[dict], allowed=ASKABLE) -> list[dict]:
     return list(out.values())
 
 
-CONCLUSION_PROMPT = """Viết lại kết quả kiểm tra dưới đây thành lời nhắn ngắn (2-4 câu, tối đa 90 từ) gửi người dùng, \
-xưng hô "bạn". Chỉ dùng thông tin trong khối <ket_qua>. "diem_trung" là những điều chính người dùng đã kể (kèm câu chữ) \
-hoặc thấy trong ảnh, khớp với tình huống; chỉ được nói người dùng đã gặp những điều này. \
+CONCLUSION_PROMPT = """Viết lời nhắn cuối gửi người dùng từ kết quả kiểm tra trong khối <ket_qua>: 2-4 câu văn tự nhiên, \
+tối đa 90 từ, xưng hô "bạn". Đây là tin cuối của một cuộc trò chuyện đang diễn ra, nên không chào hỏi. Câu đầu tiên \
+nêu kết luận ("muc").
+Chỉ dùng thông tin trong khối <ket_qua>. "diem_trung" là những điều người dùng đã gặp, khớp với tình huống, mỗi điều \
+đã viết sẵn bằng lời thường; chỉ được nói người dùng đã gặp những điều này. Diễn đạt chúng thành câu văn liền mạch: \
+không viết kiểu "tên mục: giá trị", không gạch đầu dòng, không liệt kê các cụm trong ngoặc kép. "loi_ban_ke" là vài \
+chữ của chính người dùng: có thể trích nguyên trong ngoặc kép hoặc bỏ qua; lời của người dùng chỉ xuất hiện trong \
+ngoặc kép. Nếu một điều nêu vài khả năng nối bằng "hoặc" và "loi_ban_ke" của nó cho thấy rõ là khả năng nào, chỉ nói \
+khả năng đó. Điều có "thay_trong_anh" là thấy trong ảnh chat người dùng gửi: nói rõ như vậy ngay trong câu nói về \
+điều đó (ví dụ "trong ảnh chat bạn gửi, ..."); các điều khác không được nói là thấy trong ảnh.
+Khi nhắc một việc trong "viec_can_kiem_tra", giữ đúng nội dung và đúng đối tượng của việc đó (không đổi "người hoặc tổ \
+chức" thành "tổ chức" hay ngược lại).
 Không thêm kết luận, dấu hiệu, lời khuyên hay con số nào khác; không nói chắc chắn là lừa đảo; không bảo người dùng phải \
-dừng hay phải chuyển.
+dừng hay phải chuyển. Không thêm từ nào bảo đảm cho giao dịch hay cho điều người kia nói (như "chính thức", "đúng là", \
+"thật", "hợp lệ") khi khối <ket_qua> không có từ đó.
 {style}
 <ket_qua>
 {data}
 </ket_qua>"""
 
 STYLE = {
-    "giong_chieu_lua": "Nêu tên tình huống giống, 2-3 điểm trùng, rồi một việc cụ thể nên kiểm tra trước khi chuyển.",
-    "chua_du_can_cu": "Nói rõ là chưa đủ căn cứ để nhận ra tình huống, nêu điểm còn thiếu, rồi gợi ý cách tự kiểm tra chung.",
-    "giong_binh_thuong": "Nói ngắn một câu là tình huống giống giao dịch bình thường; không làm phiền thêm.",
+    "giong_chieu_lua": "Nêu tên tình huống giống, các điểm trùng trong diem_trung, rồi một việc cụ thể nên kiểm tra "
+                       "trước khi chuyển.",
+    "chua_du_can_cu": "Nói rõ là chưa đủ căn cứ để nhận ra tình huống, nêu điều còn thiếu (diem_con_thieu), rồi gợi ý "
+                      "cách tự kiểm tra.",
+    "giong_binh_thuong": "Tối đa hai câu: nói tình huống giống giao dịch bình thường, có thể nhắc việc trong "
+                         "viec_can_kiem_tra; không làm phiền thêm.",
 }
 
+# What the customer met, one clause per value, addressed to "bạn": what the conclusion writer is given instead of a
+# field label and an id (core.schema.VALUE_LABELS is worded for staff reading about "khách"). For the multi-select
+# fields (POINT_LEAD) the values follow one lead-in. "khac" tells the customer nothing and is never a point. What only
+# the other side can claim (who they are, a "safe" account, an error to fix) is told as what they say, never as fact.
+POINT_WORDS: dict[str, dict[str, str]] = {
+    "nguoi_lien_lac": {"nguoi_la": "người nhận tiền là người lạ", "nguoi_quen": "người nhận tiền là người quen",
+                       "tu_tim_den": "bạn tự tìm đến người nhận (cửa hàng, công ty, dịch vụ)"},
+    "kenh": {"cuoc_goi": "hai bên liên lạc qua điện thoại", "sms": "hai bên liên lạc qua tin nhắn SMS",
+             "zalo": "hai bên liên lạc qua Zalo", "messenger": "hai bên liên lạc qua Facebook Messenger",
+             "telegram": "hai bên liên lạc qua Telegram", "truc_tiep": "hai bên gặp nhau trực tiếp"},
+    "tu_xung": {"shipper": "người kia giới thiệu mình là shipper, nhân viên giao hàng",
+                "cong_an": "người kia giới thiệu mình là công an, viện kiểm sát hoặc tòa án",
+                "ngan_hang": "người kia giới thiệu mình là nhân viên ngân hàng, ví điện tử hoặc công ty tài chính",
+                "co_quan_nha_nuoc": "người kia giới thiệu mình là cán bộ cơ quan nhà nước (thuế, điện lực, VNeID...)",
+                "nguoi_than": "người kia giới thiệu mình là người thân, bạn bè hoặc cấp trên của bạn",
+                "nguoi_ban": "người kia giới thiệu mình là người bán hàng, chủ shop, chủ nhà hoặc thợ",
+                "nha_tuyen_dung": "người kia giới thiệu mình là bên tuyển dụng, tuyển cộng tác viên",
+                "san_dau_tu": "người kia giới thiệu mình là sàn đầu tư hoặc chuyên gia đầu tư",
+                "giao_vien_y_te": "người kia giới thiệu mình là giáo viên, bác sĩ hoặc nhân viên y tế",
+                "dich_vu_thu_hoi_tien": "người kia giới thiệu mình là luật sư hoặc dịch vụ lấy lại tiền bị mất",
+                "nguoi_chuyen_nham": "người kia nói đã chuyển nhầm tiền cho bạn",
+                "nguoi_quen_qua_mang": "người kia chỉ quen bạn qua mạng, chưa gặp bao giờ",
+                "khach_dat_hang": "người kia giới thiệu mình là khách muốn đặt mua hàng của bạn",
+                "to_chuc_dich_vu": "bên nhận tiền được giới thiệu là trường học, bệnh viện, điện nước, công ty du lịch "
+                                   "hoặc trung tâm đào tạo",
+                "chinh_minh": "tài khoản nhận là của chính bạn"},
+    "ai_bat_dau": {"ho_truoc": "người kia liên lạc với bạn trước", "minh_truoc": "bạn là người liên lạc trước"},
+    "ap_luc": {"hoi_thuc": "giục bạn chuyển nhanh", "doa": "đe dọa bạn", "hua_loi": "hứa hẹn lợi ích",
+               "giu_bi_mat": "bảo bạn giữ bí mật", "khong_co": "không hối thúc, không dọa, không hứa hẹn gì"},
+    "yeu_cau": {"chuyen_tien": "chuyển tiền", "cai_app": "cài một ứng dụng", "doc_otp": "đọc mã OTP",
+                "bam_link": "bấm vào một đường link", "nap_them_de_rut": "nạp thêm tiền thì mới rút được tiền",
+                "lien_he_so_ho_dua": "liên hệ số điện thoại do họ đưa"},
+    "ly_do_tien": {"phi": "tiền chuyển là một khoản phí hoặc lệ phí", "dat_coc": "tiền chuyển là tiền đặt cọc",
+                   "tai_khoan_an_toan": "người kia bảo bạn chuyển tiền vào \"tài khoản an toàn\" hoặc tài khoản tạm "
+                                        "giữ để xác minh",
+                   "hoan_tien": "tiền chuyển là để hoàn lại khoản người kia nói đã chuyển nhầm",
+                   "dau_tu": "tiền chuyển là để đầu tư", "tra_hang": "tiền chuyển là để trả tiền hàng hoặc dịch vụ",
+                   "muon_tien": "tiền chuyển là cho mượn hoặc gửi giúp", "vien_phi": "tiền chuyển là viện phí",
+                   "nhiem_vu": "tiền chuyển là để làm nhiệm vụ nhận hoa hồng",
+                   "khac_phuc_loi": "người kia bảo tiền chuyển là để sửa lỗi giao dịch, hủy đăng ký, mở khóa hoặc xác "
+                                    "minh",
+                   "hoa_don": "tiền chuyển là để đóng hóa đơn (học phí, điện nước, lệ phí) theo một thông báo bạn "
+                              "nhận được",
+                   "tra_no": "tiền chuyển là trả góp, trả nợ thẻ hoặc khoản vay đã nhận",
+                   "mung_gop_quy": "tiền chuyển là tiền mừng cưới, phúng viếng hoặc góp quỹ chung",
+                   "chuyen_noi_bo": "tiền chuyển giữa các tài khoản của chính bạn",
+                   "tien_vay_chuyen_di": "tiền chuyển là tiền bạn vừa vay hoặc vừa được ứng, chuyển tiếp cho người "
+                                         "khác"},
+    "loai_tai_khoan": {"ca_nhan": "tài khoản nhận là tài khoản cá nhân",
+                       "to_chuc": "tài khoản nhận là tài khoản của một tổ chức"},
+    "ten_khop_tu_xung": {"co": "tên chủ tài khoản khớp với người hoặc tổ chức họ giới thiệu",
+                         "khong": "tên chủ tài khoản không khớp với người hoặc tổ chức họ giới thiệu"},
+    "da_gap_truc_tiep": {"co": "bạn đã gặp trực tiếp người nhận tiền", "khong": "bạn chưa gặp trực tiếp người nhận tiền"},
+    "duoc_dan_cach_tra_loi": {"co": "có người dặn trước bạn phải trả lời thế nào nếu bị hỏi",
+                              "khong": "không ai dặn trước bạn phải trả lời thế nào"},
+    "da_chuyen_truoc_do": {"co": "bạn đã chuyển cho người này trước đó và giờ bị đòi chuyển thêm",
+                           "khong": "bạn chưa chuyển cho người này lần nào"},
+    "mau_thuan_loi_ke_va_anh": {"co": "lời bạn kể và ảnh chat không khớp nhau",
+                                "khong": "lời bạn kể và ảnh chat khớp nhau"},
+    "nhan_tai_khoan": {"quen": "đây là người nhận bạn đã từng chuyển tiền", "moi": "đây là người nhận mới",
+                       "dang_bi_bao_cao": "tài khoản nhận đang bị nghi ngờ lừa đảo",
+                       "da_xac_nhan": "tài khoản nhận đã được xác nhận lừa đảo"},
+}
+POINT_LEAD = {"ap_luc": "người kia ", "yeu_cau": "người kia yêu cầu bạn "}
+# Pairs of values that say the same thing to the customer: only the first of a pair met is kept as a point.
+SAME_POINT = [{("kenh", "truc_tiep"), ("da_gap_truc_tiep", "co")},
+              {("tu_xung", "chinh_minh"), ("ly_do_tien", "chuyen_noi_bo")},
+              {("tu_xung", "nguoi_chuyen_nham"), ("ly_do_tien", "hoan_tien")}]
+assert all(set(POINT_WORDS[n]) | {"khac"} == set(f.values) for n, f in FIELDS.items())
+assert all(FIELDS[n].multi == (n in POINT_LEAD) for n in FIELDS)
+assert all(not FIELDS[n].multi and v in POINT_WORDS[n] for pair in SAME_POINT for n, v in pair)
+# What is still unknown (chua_du_can_cu), as a question about the customer's own case.
+MISSING_WORDS = {"nguoi_lien_lac": "người nhận tiền là người lạ, người quen hay chỗ bạn tự tìm đến",
+                 "kenh": "hai bên liên lạc qua kênh nào", "tu_xung": "người kia tự xưng là ai",
+                 "ai_bat_dau": "ai liên lạc trước",
+                 "ap_luc": "người kia có hối thúc, đe dọa, hứa hẹn hay bảo giữ bí mật không",
+                 "yeu_cau": "người kia yêu cầu bạn làm gì", "ly_do_tien": "vì sao phải chuyển khoản tiền này",
+                 "da_gap_truc_tiep": "bạn đã gặp trực tiếp người nhận tiền chưa",
+                 "duoc_dan_cach_tra_loi": "có ai dặn trước bạn phải trả lời thế nào không",
+                 "da_chuyen_truoc_do": "bạn đã chuyển cho người này lần nào chưa"}
+assert set(MISSING_WORDS) == set(ASKABLE)
+MIN_LLR = 0.5  # a point raising the scenario's likelihood over the runner-up's by less than e^0.5 (1.6x) is left out
+MAX_QUOTE_WORDS = 8  # a longer quote (often the whole opening message) is not passed on
 
-def matched_points(ket_qua: Conclusion, table: dict) -> list[str]:
-    """The evidence fields of the conclusion, worded with the user's own quote when there is one; values read from a
-    screenshot are marked as such instead of being presented as the user's words."""
-    notes = {}
+
+def point_words(name: str, value) -> str | None:
+    """A value as a clause addressed to "bạn" (POINT_WORDS); None when nothing but "khac" is left."""
+    if FIELDS[name].multi:
+        vals = [POINT_WORDS[name][v] for v in value if v != "khac"]
+        if not vals:
+            return None
+        return POINT_LEAD[name] + (vals[0] if len(vals) == 1 else ", ".join(vals[:-1]) + " và " + vals[-1])
+    return POINT_WORDS[name].get(value)
+
+
+def matched_points(ket_qua: Conclusion, table: dict) -> list[dict]:
+    """The conclusion's evidence (can_cu, strongest first) as points for the writer: the strongest worded one always,
+    the others only from MIN_LLR, at most three, each in words (point_words), none saying again what a kept one said
+    (SAME_POINT). A point carries the customer's own words when they said it in at most MAX_QUOTE_WORDS words
+    (loi_ban_ke), or thay_trong_anh when only a screenshot showed it."""
+    said, seen = {}, set()
     for e in table.get("bang_chung", []):
         if e["nguon"] == "anh":
-            notes.setdefault(e["truong"], " (thấy trong ảnh chat)")
+            seen.add(e["truong"])
         elif e["nguon"] in ("tin_mo_dau", "tra_loi") and e["trich"]:
-            notes[e["truong"]] = f" (\"{e['trich']}\")"
-    return [f"{FIELDS[c['truong']].label}: {c['gia_tri']}" + notes.get(c["truong"], "") for c in ket_qua.can_cu]
+            said[e["truong"]] = e["trich"]
+    out, kept = [], set()
+    for c in ket_qua.can_cu[:3]:
+        words = point_words(c["truong"], c["gia_tri"])
+        key = (c["truong"], c["gia_tri"]) if not FIELDS[c["truong"]].multi else None
+        if words is None or (out and c["llr"] < MIN_LLR) or any(key in s and s & kept for s in SAME_POINT):
+            continue
+        kept.add(key)
+        p = {"dieu": words}
+        quote = said.get(c["truong"], "").strip().strip("\"“”")
+        if c["truong"] in said:
+            if 0 < len(quote.split()) <= MAX_QUOTE_WORDS:
+                p["loi_ban_ke"] = quote
+        elif c["truong"] in seen:
+            p["thay_trong_anh"] = True
+        out.append(p)
+    return out
 
 
 def viet_ket_luan(ket_qua: Conclusion, ten_kich_ban: str, table: dict, **gen) -> llm.Result:
     data = {"muc": MUC_VI[ket_qua.muc], "tinh_huong_giong": ten_kich_ban if ket_qua.muc != "chua_du_can_cu" else None,
             "diem_trung": matched_points(ket_qua, table) if ket_qua.muc != "chua_du_can_cu" else [],
-            "viec_can_kiem_tra": ket_qua.viec_can_kiem_tra[:2],
-            "diem_con_thieu": [FIELDS[f].label for f in ket_qua.thieu]}
+            # an ordinary verdict names at most its first check; the page lists every check under the message
+            "viec_can_kiem_tra": ket_qua.viec_can_kiem_tra[:1 if ket_qua.muc == "giong_binh_thuong" else 2],
+            "diem_con_thieu": [MISSING_WORDS.get(f) or FIELDS[f].label.split(" (")[0] for f in ket_qua.thieu]}
     r = llm.generate(CONCLUSION_PROMPT.format(style=STYLE[ket_qua.muc], data=json.dumps(data, ensure_ascii=False, indent=1)),
                      **gen)
     r.text = r.text.strip()

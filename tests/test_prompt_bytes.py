@@ -1,19 +1,20 @@
 """The request bodies the app sends to the chat model, the screenshot reader, the table fill and the conclusion writer,
 and the body core.jev would send, for a fixed set of sessions run through core.session against a fake provider server
-(tests/conftest.py fake_server: the bodies as they go out on the wire). Each case is pinned by one sha256 over its
-bodies.
+(tests/conftest.py fake_server: the bodies as they go out on the wire). Each case is pinned by two sha256 values in
+GOLDEN: "rest", over every body but the conclusion writer's plus the Jev body, and "ket_luan", the conclusion writer's
+body (every case has exactly one). PROMPT_BYTES_OUT=<file> writes the values instead of checking them.
 
-GOLDEN was produced by this file's builder on the tree from before the `<` neutralisation in core/chat.py
-(PROMPT_BYTES_OUT=<file> writes the values instead of checking them). The sessions without `<` must keep those bytes;
-the case with `<` must differ from its old value (one sha256 over all its bodies; only core/chat.py changed, so the
-difference can only come from the chat model's requests).
+History of the rest values. The first pins were one sha256 over all bodies, produced on the tree from before the `<`
+neutralisation in core/chat.py: there every session without `<` gave the bytes it gives now, and in the `<` case
+(with_angle_brackets) only the chat model's two requests differed, each `<` from the customer or the screenshot sent
+as `＜`. The conclusion wording change (EXPERIMENTS.md, S2) changed only the conclusion writer's request
+(core/dialog.py: CONCLUSION_PROMPT, STYLE and the <ket_qua> data it is given). Compared body by body with the tree
+just before it, every other body of all 12 case/chain runs, and the Jev body, was byte-identical; the rest values
+below were produced on that tree, the `<` case included, and only the ket_luan values are new.
 
 The screenshot case and the `<` case end on an ordinary guess that has no look-alike scam scenario
 (bt_tra_tien_nguoi_ban_quen), so the conclusion writer is still called and its body pinned: a guess of
 bt_mua_online_nguoi_ban_moi would end under the look-alike floor (core.session.LOOK_ALIKE_TEXT) with no wording call.
-Their values in GOLDEN and GOLDEN_LT_BEFORE were produced by this same file on the tree from before the neutralisation
-and before the look-alike floor: there every case without `<` gives the same sha256 as on today's tree, and in the `<`
-case the bodies differ only in the chat model's two requests, each `<` from the customer or the screenshot sent as `＜`.
 
 Two model chains per case: the deployed one (chat on the local LoRA server, reader and writer on Gemini) and a
 fallback one (chat on Gemini, reader and writer on Anthropic).
@@ -24,7 +25,7 @@ import os
 
 import pytest
 
-from core import jev, session, settings
+from core import dialog, jev, session, settings
 from core.scenarios import load
 
 SCEN, _ = load()
@@ -98,23 +99,34 @@ CASES = {
 }
 LT_CASES = {"with_angle_brackets"}
 
+# case/chain: (rest, ket_luan), see the module docstring
 GOLDEN = {
-    "early_stop/deployed": "b8538639b414b6cf4b1f2e02b6ba9a74af8489429a7e66fa88ae86338c36207e",
-    "early_stop/fallback": "7140d01c73a8e3655997e1100d919df9fa71014bfa5c270925b49296d34ed89b",
-    "fixed_opening_three_questions/deployed": "dafe8e00589a693cc21ece0ff25284dc6da07d078e1592219aebbdc01bf0fc02",
-    "fixed_opening_three_questions/fallback": "d20175628373314430612d4252ab8e72a95cc71f7d7c370a1f3b33a34da7b4d8",
-    "opening_then_one_question/deployed": "26645b1fb95d3ddfbf4e7738d0be1d949223963559dbf2d2223713ccb9f451de",
-    "opening_then_one_question/fallback": "a0643bf10c3b987be71a3d82a3e5c322999142504569ca0412aa462d3119614a",
-    "screenshot_and_confirmation/deployed": "ad23f9c5d04cf46a514a69b2122dfd32b3c103ccb633114b527076afb4ce85be",
-    "screenshot_and_confirmation/fallback": "247ed8dfaaef58b5f4a57217d6414f4e6a03e42cf41bf5d9e27f791d74dbf1be",
-    "whole_conversation_fill/deployed": "a64406be52040a3f394b56d265bac39bc942b06610a5fa1dfe7fda9a0b2323ed",
-    "whole_conversation_fill/fallback": "38b3b818196d94dcb807b5553f8ed0d30aacbc5acb87837d6aa70d1625c714a5",
+    "early_stop/deployed": ("d7cf93ddc61ee30ab2e1c1c2d0e583f1a2fde4b346c7f76f987210c8c8e4a6d1",
+                            "c17b8e3e79f900fd5eb269488386b53262b268279f5ddf0b03a9a0187a5fc949"),
+    "early_stop/fallback": ("f20d5e0ab30a8ffa728179a5a8299100914be92eb3a1d55d3eeb00e6711943c0",
+                            "2ea15d54ed63d45c593b1e45b6d08f404110318935826b5090a8dd0117413053"),
+    "fixed_opening_three_questions/deployed": ("43a4d108453a7ab33280d2f59b245602f68d950006911f51ac42ad0603e314d0",
+                                               "24d84473de32900998554d9ac6e7419acd1ad83d59a368af7cac36e478271cc8"),
+    "fixed_opening_three_questions/fallback": ("64a6430f8ef6d290ccb9c2e2ab66b682ef58ecb3e8137dd4abec937b4d09b981",
+                                               "812b3a59705d4ad6bb34268046c17cd0553902e40d880ececdd853a1d603327b"),
+    "opening_then_one_question/deployed": ("692ce8bc4daa6f1ec22446f64508b53bc9935a04800194b3d2e3fc8bf71ab459",
+                                           "ad13f119be5e084478e76dea27d2c30091f0cf3e0a0509b6f6935bcfb380ca9f"),
+    "opening_then_one_question/fallback": ("50fb72cf429fc306b3dfa3302c8806097b1bc3631448e02c37da52da9a43b351",
+                                           "a220851d0d49a67f23947116e217ac2d0e3163551f18558d2ae4198dae22b4f7"),
+    "screenshot_and_confirmation/deployed": ("42be2fc99ec8281946fdcbbae201345ff03a3e8198a67568365b0ce9a63d333c",
+                                             "fa07e09dc8c0656c41ba83eb6462ead10b6b486859afa8d027a4004c77e9e06c"),
+    "screenshot_and_confirmation/fallback": ("572682ded7142b6cd80d6ec65e3728821f7aa67dc6863792bf042d2c17f7f25d",
+                                             "ef116fe30d64e180ee7278632bf88262b536787905043ec29ceded0b09564bf1"),
+    "whole_conversation_fill/deployed": ("4d86e130b9ccf4c1fcaf1e3bb232d115a73780d1a47219118166b7a85c1123c5",
+                                         "d3edc5bd7785c3451bed585121d3fe592e7b8e4a145d5e8106c54685b2ad6152"),
+    "whole_conversation_fill/fallback": ("c2276e99337bd46ea01a380760bc7417b55124fd3baae2e7a46ec73e78b5987a",
+                                         "cae8c942e1c9e29963d3f1cae46e4252d0ba6f805c6fb18465b648f403349046"),
+    "with_angle_brackets/deployed": ("40aef2349e5662c0ce49ec2cc0c91a0fab1b531d0616db4d13d973eb4aac1e5c",
+                                     "fa07e09dc8c0656c41ba83eb6462ead10b6b486859afa8d027a4004c77e9e06c"),
+    "with_angle_brackets/fallback": ("e9284747fd77d14f0ee1cba25790fb4e088e50b24f9117c54ce456dda11a6c2d",
+                                     "ef116fe30d64e180ee7278632bf88262b536787905043ec29ceded0b09564bf1"),
 }
-# The `<` case before the neutralisation (it must now differ).
-GOLDEN_LT_BEFORE = {
-    "with_angle_brackets/deployed": "55195a590325499f8b1305c3a9d495faebd0c9d3fa0979738b2952d133c01e45",
-    "with_angle_brackets/fallback": "f1a0e38b608cef99a83be79e3c6191cf099ae95244ea4beed93bf9d61a73409b",
-}
+WRITER_MARK = dialog.CONCLUSION_PROMPT[:30]  # tells the conclusion writer's body from the others
 
 
 def body_sha(body: dict) -> str:
@@ -148,29 +160,31 @@ def run_case(fake_server, monkeypatch, name: str, chain: dict) -> dict:
             session.stop(state, SCEN)
     assert state["done"] and fake_server["replies"] == [], name  # every reply used: no retry, no extra call
     assert all(c["ok"] for c in state["calls"]), state["calls"]
-    shas = sorted(body_sha(b) for _, b in fake_server["seen"])
-    shas.append(body_sha(jev.request(state, SCEN)))
-    return {"all": hashlib.sha256("\n".join(shas).encode()).hexdigest(), "bodies": [b for _, b in fake_server["seen"]]}
+    bodies = [b for _, b in fake_server["seen"]]
+    writer = [b for b in bodies if WRITER_MARK in json.dumps(b, ensure_ascii=False)]
+    assert len(writer) == 1, name
+    rest = sorted(body_sha(b) for b in bodies if b is not writer[0])
+    rest.append(body_sha(jev.request(state, SCEN)))
+    return {"rest": hashlib.sha256("\n".join(rest).encode()).hexdigest(), "ket_luan": body_sha(writer[0]),
+            "bodies": bodies}
 
 
-def test_prompt_bytes_match_the_tree_before_the_neutralisation(fake_server, monkeypatch):
+def test_request_bodies_match_their_pins(fake_server, monkeypatch):
     got, bodies = {}, {}
     for name in CASES:
         for chain_name, chain in CHAINS.items():
             r = run_case(fake_server, monkeypatch, name, chain)
-            got[f"{name}/{chain_name}"], bodies[f"{name}/{chain_name}"] = r["all"], r["bodies"]
+            got[f"{name}/{chain_name}"], bodies[f"{name}/{chain_name}"] = (r["rest"], r["ket_luan"]), r["bodies"]
     out = os.environ.get("PROMPT_BYTES_OUT")
     if out:
         with open(out, "w") as f:
             json.dump(got, f, indent=1, sort_keys=True)
         pytest.skip(f"golden values written to {out}")
-    for key, sha in got.items():
-        if key.split("/")[0] in LT_CASES:
-            assert sha != GOLDEN_LT_BEFORE[key], key
-        else:
-            assert sha == GOLDEN[key], key
+    for key, (rest, ket_luan) in got.items():
+        assert rest == GOLDEN[key][0], key
+        assert ket_luan == GOLDEN[key][1], key
     # In the `<` case no `</anh>`, `<lich_su>` or other tag from the customer or the screenshot reaches the chat model
-    # as a tag (the table fill and the writer are not changed: core/chat.py only).
+    # as a tag (core/chat.py neutralises it; the table fill and the writer are not covered here).
     for key, sent in bodies.items():
         if key.split("/")[0] not in LT_CASES:
             continue
