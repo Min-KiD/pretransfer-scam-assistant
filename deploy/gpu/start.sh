@@ -84,7 +84,7 @@ fi
 # ssh refuses a private key that other users can read, and some volumes ignore chmod: on a rented pod (EXPERIMENTS.md,
 # D2) /workspace, which holds STATE_DIR and the checkout, is a network mount where every file stays mode 666. So ssh
 # always runs from a copy written with mode 600 into a mode-700 directory under /dev/shm: a tmpfs in the box's own
-# memory (in a container too), where chmod holds, and the key never reaches a disk. Each start overwrites the copy;
+# memory (in a container too), where chmod holds, and the copy never reaches a disk. Each start overwrites the copy;
 # stopping removes it, and so does a reboot.
 KEY_DIR=/dev/shm/pretransfer-gpu-$(id -u)
 KEY_COPY=$KEY_DIR/tunnel_key
