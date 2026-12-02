@@ -291,13 +291,10 @@ def session_warning(
     if not rt.graph.red_accounts:
         return False
 
-    # Require verified red linkage in this session so an unconfirmed 2-hop phone chain never false-alarms
+    # Require verified red linkage in this session so an unconfirmed 2-hop phone chain never false-alarms;
+    # trust the calibrated GBDT threshold cleanly without loose manual PPR overrides.
     if res.direct_red_clues or res.direct_red_backups:
-        return res.risk_score >= rt.scorer.session_warn_threshold or (
-            res.features["ppr_phone"] >= 0.14
-            or res.features["ppr_domain"] >= 0.14
-            or res.features["ppr_backup"] >= 0.18
-        )
+        return res.risk_score >= rt.scorer.session_warn_threshold
     if backups and res.features["ppr_backup"] >= 0.25 and res.risk_score >= rt.scorer.session_warn_threshold:
         return True
     return False

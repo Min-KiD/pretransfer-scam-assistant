@@ -43,8 +43,9 @@ FEATURE_NAMES: tuple[str, ...] = (
     "rep_stop_ratio",
 )
 # Monotonic constraints for HistGradientBoostingClassifier:
-# every red-linked graph propagation signal and scam report signal can only increase (never decrease) risk.
-MONOTONIC_CST: tuple[int, ...] = (1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1)
+# every graph propagation signal and report count/ratio signal is non-decreasing so a chat-missed prior report
+# (rep_unique_customers >= 1, rep_scam_count == 0) can never suppress strong confirmed-red graph links.
+MONOTONIC_CST: tuple[int, ...] = (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 
 # Explicit context regex for extracting backup/secondary bank account numbers from plain Vietnamese chat text
 # without false-matching money amounts or phone numbers.

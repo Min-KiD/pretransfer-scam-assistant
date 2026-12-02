@@ -174,9 +174,12 @@ def build_temporal_snapshots(
     events_by_day: dict[int, list[dict[str, Any]]] = defaultdict(list)
     staff_red_day: dict[str, int] = {}
     staff_cleared_day: dict[str, int] = {}
+    latest_d70: dict[str, str] = {}
     for ev in sorted(events, key=lambda e: int(e["day"])):
         d = int(ev["day"])
         events_by_day[d].append(ev)
+        if d <= val_end_day:
+            latest_d70[ev["so_tk"]] = ev["label"]
         if ev.get("by") == "nhan_vien":
             tk = ev["so_tk"]
             if ev["label"] == "da_xac_nhan":
@@ -268,6 +271,7 @@ def build_temporal_snapshots(
             confirmed_red_train = (so_tk in staff_red_day) and (day <= staff_red_day[so_tk] <= train_end_day)
             cleared_train = (so_tk in staff_cleared_day) and (staff_cleared_day[so_tk] <= train_end_day)
             confirmed_red_by_val = (so_tk in staff_red_day) and (staff_red_day[so_tk] <= val_end_day)
+            flagged_by_val = latest_d70.get(so_tk) in ("da_xac_nhan", "dang_bi_bao_cao")
 
             splits[split_name].append({
                 "preset": preset_name,
@@ -280,6 +284,7 @@ def build_temporal_snapshots(
                 "confirmed_red_train": confirmed_red_train,
                 "cleared_train": cleared_train,
                 "confirmed_red_by_val": confirmed_red_by_val,
+                "flagged_by_val": flagged_by_val,
                 "has_red_link": live.has_red_link,
             })
 
@@ -425,39 +430,61 @@ def train_and_evaluate(
             cold_f["rep_scam_count"] = 0.0
             cold_f["rep_scam_ratio"] = 0.0
             cold_f["rep_stop_ratio"] = 0.0
-            aug_rows.append({**r, "features": cold_f, "pu_label": 1, "sample_weight": 1.0})
+            aug_rows.append({**r, "features": cold_f, "pu_label": 1, "sample_weight": 0.4})
+
+            # Chat-missed prior report augmentation: 1 prior customer report with 0 scam verdicts must never
+            # suppress strong confirmed-red graph linkage.
+            missed_f = dict(cold_f)
+            missed_f["rep_unique_customers"] = 1.0
+            aug_rows.append({**r, "features": missed_f, "pu_label": 1, "sample_weight": 0.4})
+
+        if f["ppr_phone"] >= 0.25:
+            p_only = {k: 0.0 for k in FEATURE_NAMES}
+            p_only["ppr_phone"] = f["ppr_phone"]
+            p_only["red_1hop_count"] = max(1.0, f["red_1hop_count"])
+            p_only["distinct_clue_types_to_red"] = 1.0
+            aug_rows.append({**r, "features": p_only, "pu_label": 1, "sample_weight": 0.35})
+
+        if f["ppr_domain"] >= 0.25:
+            d_only = {k: 0.0 for k in FEATURE_NAMES}
+            d_only["ppr_domain"] = f["ppr_domain"]
+            d_only["red_1hop_count"] = max(1.0, f["red_1hop_count"])
+            d_only["distinct_clue_types_to_red"] = 1.0
+            aug_rows.append({**r, "features": d_only, "pu_label": 1, "sample_weight": 0.5})
 
         if f["ppr_backup"] >= 0.20:
             b_only = {k: 0.0 for k in FEATURE_NAMES}
             b_only["ppr_backup"] = f["ppr_backup"]
             b_only["red_1hop_count"] = max(1.0, f["red_1hop_count"])
             b_only["distinct_clue_types_to_red"] = 1.0
-            aug_rows.append({**r, "features": b_only, "pu_label": 1, "sample_weight": 1.0})
+            aug_rows.append({**r, "features": b_only, "pu_label": 1, "sample_weight": 0.6})
 
         if f["ppr_transfer_out"] >= 0.20:
             t_only = {k: 0.0 for k in FEATURE_NAMES}
             t_only["ppr_transfer_out"] = f["ppr_transfer_out"]
             t_only["red_1hop_count"] = max(1.0, f["red_1hop_count"])
             t_only["distinct_clue_types_to_red"] = 1.0
-            aug_rows.append({**r, "features": t_only, "pu_label": 1, "sample_weight": 1.5})
+            aug_rows.append({**r, "features": t_only, "pu_label": 1, "sample_weight": 0.6})
 
         if f["ppr_co_collector"] >= 0.20:
             c_only = {k: 0.0 for k in FEATURE_NAMES}
             c_only["ppr_co_collector"] = f["ppr_co_collector"]
             c_only["red_1hop_count"] = max(1.0, f["red_1hop_count"])
             c_only["distinct_clue_types_to_red"] = 1.0
-            aug_rows.append({**r, "features": c_only, "pu_label": 1, "sample_weight": 1.0})
+            aug_rows.append({**r, "features": c_only, "pu_label": 1, "sample_weight": 0.5})
 
-    # Synthetic calibration anchors for pure transfer_out (since synthetic scam rings in gen_graph almost always
-    # share a phone too, we also include clean strong-transfer positive & weak-transfer negative anchors so the
-    # monotonic tree learns a crisp threshold around ppr_transfer_out >= 0.25 without losing precision on noise)
-    for t_val in (0.30, 0.45, 0.60, 0.70):
-        for _ in range(15):
-            a_pos = {k: 0.0 for k in FEATURE_NAMES}
-            a_pos["ppr_transfer_out"] = t_val
-            a_pos["red_1hop_count"] = 1.0
-            a_pos["distinct_clue_types_to_red"] = 1.0
-            aug_rows.append({"features": a_pos, "pu_label": 1, "sample_weight": 1.0})
+    # Balanced single-channel calibration anchors for sparse channels (domain, backup_acc, transfer_out):
+    # in synthetic rings scammers almost always reuse a phone too, so explicit strong-single-channel anchors
+    # ensure a clean direct link to a red account via domain, backup account, or money forwarding fires reliably
+    # even when phone is rotated.
+    for ch in ("ppr_domain", "ppr_backup", "ppr_transfer_out"):
+        for val in (0.35, 0.45, 0.60, 0.70):
+            for _ in range(12):
+                a_pos = {k: 0.0 for k in FEATURE_NAMES}
+                a_pos[ch] = val
+                a_pos["red_1hop_count"] = 1.0
+                a_pos["distinct_clue_types_to_red"] = 1.0
+                aug_rows.append({"features": a_pos, "pu_label": 1, "sample_weight": 0.5})
 
     fit_rows = pos_rows + aug_rows + neg_sampled
     X_train = _rows_to_matrix(fit_rows)
@@ -499,32 +526,37 @@ def train_and_evaluate(
     )
     clf_report_only.fit(X_train[:, 8:], y_train, sample_weight=w_train)
 
-    # Calibrate operating thresholds strictly on Validation (days 56..70) using PU-clean negative validation rows
-    # (cleared by staff OR unconfirmed with 0 scam reports and no strong direct red link, avoiding the ~8% unreviewed
-    # scams sitting inside raw unflagged validation sessions!). Take the max across TRAIN_PRESETS to bound FPR <= 2%.
-    per_preset_warn: list[float] = []
-    per_preset_prom: list[float] = []
+    # Calibrate operating thresholds strictly on Validation (days 56..70, zero gt_* used):
+    # GBDT pushes confident negatives down (<0.20) and confident positives up (>0.70), while ~2-4% of unflagged
+    # validation sessions are real heldout-ring scams not yet flagged by day 70. Placing the threshold at the
+    # midpoint of the validation separation valley between the 95th percentile of observable-clean unflagged
+    # sessions and the median of confirmed/flagged validation sessions lands squarely between noise and true links.
+    val_clean_q95: list[float] = []
+    val_pos_q50: list[float] = []
     for p in TRAIN_PRESETS:
-        val_clean_neg = []
-        for r in all_splits[p]["val"]:
-            if r["kind"] != "live_session" or r["confirmed_red_by_val"]:
-                continue
-            f = r["features"]
-            strong_direct = (
-                f["ppr_phone"] >= 0.25
-                or f["ppr_domain"] >= 0.25
-                or f["ppr_backup"] >= 0.25
-                or f["ppr_transfer_out"] >= 0.30
-            )
-            if f["rep_scam_count"] == 0 and not strong_direct:
-                val_clean_neg.append(r)
-        if not val_clean_neg:
-            continue
-        probs_p = clf.predict_proba(_rows_to_matrix(val_clean_neg))[:, 1]
-        per_preset_warn.append(float(np.quantile(probs_p, 0.985)))
-        per_preset_prom.append(float(np.quantile(probs_p, 0.992)))
-    session_warn_threshold = float(max(0.40, min(0.75, max(per_preset_warn, default=0.50))))
-    promote_threshold = float(max(session_warn_threshold, min(0.80, max(per_preset_prom, default=0.55))))
+        val_clean = [
+            r for r in all_splits[p]["val"]
+            if r["kind"] == "live_session"
+            and not r.get("flagged_by_val")
+            and r.get("chat_verdict") != "giong_chieu_lua"
+            and r["features"]["rep_scam_count"] == 0.0
+        ]
+        val_pos = [
+            r for r in all_splits[p]["val"]
+            if r["kind"] == "live_session"
+            and (r.get("confirmed_red_by_val") or r.get("flagged_by_val"))
+        ]
+        if val_clean:
+            probs_c = clf.predict_proba(_rows_to_matrix(val_clean))[:, 1]
+            val_clean_q95.append(float(np.quantile(probs_c, 0.95)))
+        if val_pos:
+            probs_p = clf.predict_proba(_rows_to_matrix(val_pos))[:, 1]
+            val_pos_q50.append(float(np.quantile(probs_p, 0.50)))
+    lo = max(val_clean_q95, default=0.20)
+    hi = min(val_pos_q50, default=0.85)
+    midpoint = 0.5 * (lo + hi)
+    session_warn_threshold = round(float(max(0.45, min(0.65, midpoint))), 4)
+    promote_threshold = round(float(max(session_warn_threshold, min(0.75, midpoint + 0.05))), 4)
 
     # Comprehensive evaluation on Test (days 71..90) across all 3 presets (including unseen holdout_mixed!)
     report_metrics: dict[str, Any] = {
