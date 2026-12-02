@@ -80,6 +80,24 @@ if ! command -v uv >/dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$STATE_DIR/bin" UV_NO_MODIFY_PATH=1 sh >/dev/null
 fi
 
+# ---------------------------------------------------------------- the tunnel key: a private copy in the box's memory
+# ssh refuses a private key that other users can read, and some volumes ignore chmod: on a rented pod (EXPERIMENTS.md,
+# D2) /workspace, which holds STATE_DIR and the checkout, is a network mount where every file stays mode 666. So ssh
+# always runs from a copy written with mode 600 into a mode-700 directory under /dev/shm: a tmpfs in the box's own
+# memory (in a container too), where chmod holds, and the key never reaches a disk. Each start overwrites the copy;
+# stopping removes it, and so does a reboot.
+KEY_DIR=/dev/shm/pretransfer-gpu-$(id -u)
+KEY_COPY=$KEY_DIR/tunnel_key
+mkdir -p -m 700 "$KEY_DIR" 2>/dev/null && [[ -O $KEY_DIR && ! -L $KEY_DIR ]] && chmod 700 "$KEY_DIR" \
+  || { say "cannot keep the tunnel key copy in $KEY_DIR (needs /dev/shm and a directory of this user)"; exit 2; }
+trap 'rm -f "$KEY_COPY"' EXIT  # until stop_all takes over below (it removes the copy too)
+(umask 077 && install -m 600 "$TUNNEL_KEY" "$KEY_COPY")
+err=$(ssh-keygen -y -P "" -f "$KEY_COPY" 2>&1 >/dev/null </dev/null) \
+  && [[ $(stat -c %u:%a "$KEY_COPY") == "$(id -u):600" ]] \
+  || { err=$(printf %s "$err" | tr -s '\r\n' ' ')
+    say "the tunnel key copy $KEY_COPY is not usable by ssh${err:+ (${err% })}; TUNNEL_KEY must be a private key" \
+      "without a passphrase"; exit 2; }
+
 # Both venvs on uv's own Python 3.12 build: it ships the headers Triton compiles against (a system Python often has
 # none without python3-dev). A marker that does not match means a fresh venv.
 VENV=$STATE_DIR/venv-vllm VPY=$STATE_DIR/venv-vllm/bin/python
@@ -165,7 +183,7 @@ stop_all() {
     [[ -f $RUN/$n.pid ]] && kill -9 -- -"$(cat "$RUN/$n.pid")" 2>/dev/null || true
     rm -f "$RUN/$n.pid"
   done
-  rm -f "$RUN/start.pid"
+  rm -f "$RUN/start.pid" "$KEY_COPY"
 }
 trap stop_all EXIT
 trap 'exit 0' INT TERM
@@ -178,7 +196,7 @@ if [[ -n ${TUNNEL_HOSTKEY:-} ]]; then  # pin the app box's host key (printed by 
   echo "$hk $TUNNEL_HOSTKEY" >"$STATE_DIR/known_hosts"
   hostcheck=(-o StrictHostKeyChecking=yes)
 fi
-keep tunnel ssh -N -T -i "$TUNNEL_KEY" -p "$TUNNEL_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+keep tunnel ssh -N -T -i "$KEY_COPY" -p "$TUNNEL_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
   -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ConnectTimeout=15 \
   -o UserKnownHostsFile="$STATE_DIR/known_hosts" "${hostcheck[@]}" "${forwards[@]}" "$TUNNEL_USER@$TUNNEL_HOST" &
 

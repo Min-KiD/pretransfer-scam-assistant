@@ -1095,6 +1095,9 @@ rehearsed end to end with the fine-tuned model and the OCR service on one GPU (R
   screenshot after start. Since then the GPU start script sends one chat call and one OCR call before it reports
   ready; in the S1 smoke the first screenshot's cross-check answered in 2.63 s. The warm-up image is the same file
   try-out 1 sends, so this does not show a cold OCR service on a different image.
+- **Trial deploy on a rented pod:** its `/workspace`, which holds the GPU box's state and the checkout, is a network
+  mount where `chmod` has no effect (every file stays mode 666), so ssh refused the tunnel key kept there. Since then
+  the GPU start script runs ssh from a mode-600 copy of the key in the pod's own memory (`/dev/shm`).
 
 Run / report: `deploy/README.md` holds the runbook. The rehearsal scripts are not in the archive.
 

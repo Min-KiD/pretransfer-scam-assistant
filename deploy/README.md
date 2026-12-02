@@ -104,7 +104,11 @@ the script installs them.
 1. `git clone -b release <this repository> && cd pretransfer-scam-assistant`, or unpack the submission archive and
    `cd` into its folder
 2. The private tunnel key: copy it to `STATE_DIR/tunnel_key` (default `/workspace/pretransfer-gpu/tunnel_key` when
-   `/workspace` exists, else `.cache/gpu/tunnel_key` in the checkout) and `chmod 600` it.
+   `/workspace` exists, else `.cache/gpu/tunnel_key` in the checkout), or set `TUNNEL_KEY` to where it is. Some rented
+   volumes ignore `chmod`: on a rented pod `/workspace` is a network mount where every file stays mode 666, and ssh
+   refuses a private key that others can read. So `start.sh` never runs ssh from this file: at each start it copies
+   the key with mode 600 to `/dev/shm/pretransfer-gpu-<uid>/tunnel_key` (memory of the box itself, a directory of mode
+   700), checks that ssh accepts it, and removes the copy when it stops.
 3. `deploy/gpu/gpu.env` (git-ignored; `KEY=VALUE` lines, read as text, so no quoting needed):
    ```sh
    ADAPTER_REPO=<owner>/<adapter repo>
@@ -114,7 +118,9 @@ the script installs them.
    TUNNEL_HOST=<app box public IP>
    TUNNEL_HOSTKEY=ssh-ed25519 AAAA...   # from step 7 of the app box; without it the first key seen is trusted
    ```
-   `chmod 600 deploy/gpu/gpu.env`.
+   `chmod 600 deploy/gpu/gpu.env`. On a volume that ignores `chmod` this has no effect: on a rented pod the checkout
+   itself sits on `/workspace`, so `gpu.env`, which holds the model-repo token, stays readable by any user of the box;
+   such a pod has one user.
 4. Start: `nohup bash deploy/gpu/start.sh > start.log 2>&1 &`, then `tail -f start.log` until `running`.
 
 The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's own Python 3.12 (14 GB; about 70
@@ -250,7 +256,7 @@ GPU box (`deploy/gpu/gpu.env` or the environment, which wins):
 | `HF_TOKEN` | required | Hugging Face token (read) |
 | `TUNNEL_HOST` | required | the app box's public address |
 | `TUNNEL_PORT`, `TUNNEL_USER` | 2222, `tunnel` | as on the app box |
-| `TUNNEL_KEY` | `STATE_DIR/tunnel_key` | the private tunnel key |
+| `TUNNEL_KEY` | `STATE_DIR/tunnel_key` | the private tunnel key; ssh runs from a mode-600 copy of it in `/dev/shm/pretransfer-gpu-<uid>/` (made at each start, removed at stop), as some volumes ignore `chmod` |
 | `TUNNEL_HOSTKEY` | empty | `ssh-ed25519 AAAA...` of the app box's tunnel end; empty = trust the first key seen |
 | `GPU_UTIL` | 0.70 | vLLM's share of GPU memory; the OCR service uses the rest |
 | `MAX_MODEL_LEN`, `MAX_NUM_SEQS` | 16384, 8 | vLLM context length and concurrent sequences |

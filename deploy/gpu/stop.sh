@@ -5,8 +5,8 @@ set -euo pipefail
 pid=$(cat "$STATE_DIR/run/start.pid" 2>/dev/null || true)
 [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null || { echo "not running"; exit 0; }
 # Its direct children too, read before the script can exit: bash runs its TERM trap only once the foreground command
-# ends (an install or download can take minutes), and before the downloads finish it has no trap and dies at once,
-# leaving that command behind. Read from /proc: minimal CUDA images have no pkill.
+# ends (an install or download can take minutes), and before the downloads finish it has no TERM trap and dies at
+# once, leaving that command behind. Read from /proc: minimal CUDA images have no pkill.
 children=$(cat /proc/"$pid"/task/*/children 2>/dev/null || true)
 kill -TERM "$pid"
 [[ -z $children ]] || kill -TERM $children 2>/dev/null || true
