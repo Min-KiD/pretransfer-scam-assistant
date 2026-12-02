@@ -114,17 +114,17 @@ GOLDEN = {
     "opening_then_one_question/fallback": ("50fb72cf429fc306b3dfa3302c8806097b1bc3631448e02c37da52da9a43b351",
                                            "a220851d0d49a67f23947116e217ac2d0e3163551f18558d2ae4198dae22b4f7"),
     "screenshot_and_confirmation/deployed": ("42be2fc99ec8281946fdcbbae201345ff03a3e8198a67568365b0ce9a63d333c",
-                                             "fa07e09dc8c0656c41ba83eb6462ead10b6b486859afa8d027a4004c77e9e06c"),
+                                             "36c828b249d5d7a845632eb00d98db74f1dcafc08bcb57ef12986e6c6e9d6a19"),
     "screenshot_and_confirmation/fallback": ("572682ded7142b6cd80d6ec65e3728821f7aa67dc6863792bf042d2c17f7f25d",
-                                             "ef116fe30d64e180ee7278632bf88262b536787905043ec29ceded0b09564bf1"),
+                                             "c9307bbf7fba9f4500539a605c65d77c575178aa40c377047583ca3492c0c6ec"),
     "whole_conversation_fill/deployed": ("4d86e130b9ccf4c1fcaf1e3bb232d115a73780d1a47219118166b7a85c1123c5",
                                          "d3edc5bd7785c3451bed585121d3fe592e7b8e4a145d5e8106c54685b2ad6152"),
     "whole_conversation_fill/fallback": ("c2276e99337bd46ea01a380760bc7417b55124fd3baae2e7a46ec73e78b5987a",
                                          "cae8c942e1c9e29963d3f1cae46e4252d0ba6f805c6fb18465b648f403349046"),
     "with_angle_brackets/deployed": ("40aef2349e5662c0ce49ec2cc0c91a0fab1b531d0616db4d13d973eb4aac1e5c",
-                                     "fa07e09dc8c0656c41ba83eb6462ead10b6b486859afa8d027a4004c77e9e06c"),
+                                     "36c828b249d5d7a845632eb00d98db74f1dcafc08bcb57ef12986e6c6e9d6a19"),
     "with_angle_brackets/fallback": ("e9284747fd77d14f0ee1cba25790fb4e088e50b24f9117c54ce456dda11a6c2d",
-                                     "ef116fe30d64e180ee7278632bf88262b536787905043ec29ceded0b09564bf1"),
+                                     "c9307bbf7fba9f4500539a605c65d77c575178aa40c377047583ca3492c0c6ec"),
 }
 WRITER_MARK = dialog.CONCLUSION_PROMPT[:30]  # tells the conclusion writer's body from the others
 

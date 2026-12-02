@@ -230,7 +230,7 @@ STYLE = {
     "chua_du_can_cu": "Nói rõ là chưa đủ căn cứ để nhận ra tình huống, nêu điều còn thiếu (diem_con_thieu), rồi gợi ý "
                       "cách tự kiểm tra.",
     "giong_binh_thuong": "Tối đa hai câu: nói tình huống giống giao dịch bình thường, có thể nhắc việc trong "
-                         "viec_can_kiem_tra; không làm phiền thêm.",
+                         "viec_can_kiem_tra.",
 }
 
 # What the customer met, one clause per value, addressed to "bạn": what the conclusion writer is given instead of a

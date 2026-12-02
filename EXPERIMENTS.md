@@ -1209,12 +1209,23 @@ behind it quotes a wrongly filled field, which is a table-fill question).
 - **Read by hand:** all 45 new texts, for claims not in their input: none. Left as is: 3 texts use the customer's
   words without quotation marks, 2 ordinary texts add "để yên tâm hơn", 1 quotes the same customer words twice (they
   back two points), and some sentences stay stiff ("Bạn nên không tự chuyển lại").
+- **One clause removed after the 45-pair run:** one of the 13 ordinary texts had copied the last clause of the
+  ordinary style instruction ("không làm phiền thêm") into the message ("Bạn có thể xin giấy biên nhận cọc có chữ ký
+  và không cần làm phiền thêm."), so that clause was removed and the 13 ordinary inputs were worded again by both
+  prompts. Old → new on those 13: field label 0 → 0, raw id 1 → 0, greeting 0 → 0, quote over 8 words 5 → 0, over 90
+  words 0 → 0, verdict missing from the first sentence 2 → 0, word-list hit 0 → 1, read as advice and not as
+  vouching ("gọi điện thường một lần để chắc chắn trước khi tiếp tục"). The clause did not come back (0 of 13; the
+  old prompt, whose ordinary instruction ends with the same clause, put it into all 13 old texts in both rounds, e.g.
+  "Chúng tôi sẽ không làm phiền thêm."); 2 texts add a purpose ("để yên tâm hơn", "để chắc chắn") and 1 gives the
+  customer's words, unquoted, as the reason ("vì đang vội, chuyển cho xong thôi").
 
 Run / report: the input builder, the comparison script and the 45 pairs are not in the archive.
 
 What this does not show: one wording per prompt and input, from a model that is not deterministic (the old prompt's
-counts moved by up to 5 between rounds); the counts are pattern matches (field labels, ids, a word list) plus one
-reader; the try-outs' conversations ran on the fallback chat model; no customer has read the messages.
+counts moved by up to 5 between rounds); on a later run one of the 45 texts opened its advice with "Để an toàn," on a
+request identical to the one counted above (the counter's word list has "an toàn"), and 0 of 8 more sends of that
+request did; the counts are pattern matches (field labels, ids, a word list) plus one reader; the try-outs'
+conversations ran on the fallback chat model; no customer has read the messages.
 
 ## Limits that apply to the whole record
 
