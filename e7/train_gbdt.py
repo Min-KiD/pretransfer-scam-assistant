@@ -337,11 +337,11 @@ def build_temporal_snapshots(
         tk = row["so_tk"]
         f = row["features"]
         strong_graph = (
-            f["ppr_phone"] >= 0.18
-            or f["ppr_domain"] >= 0.18
-            or f["ppr_backup"] >= 0.20
-            or f["ppr_transfer_out"] >= 0.25
-            or f["ppr_co_collector"] >= 0.25
+            f["ppr_phone"] >= 0.30
+            or f["ppr_domain"] >= 0.30
+            or f["ppr_backup"] >= 0.25
+            or f["ppr_transfer_out"] >= 0.30
+            or f["ppr_co_collector"] >= 0.30
         )
         if row["confirmed_red_train"]:
             row["pu_label"] = 1

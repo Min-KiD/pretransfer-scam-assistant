@@ -14,7 +14,7 @@ const nut = (n) => n ? esc(NUT[n] || n) : "Chưa chọn";
 const nhan = (n) => `<span class="tag ${esc(n)}">${esc(NHAN[n] || n)}</span>`;
 const money = (v) => v == null ? "-" : `${String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} đ`;
 const time = (t) => new Date(t * 1000).toLocaleString("vi-VN");
-const gbdtScore = (v) => v == null ? "-" : (Number(v) >= 0.4 ? `<b style="color:var(--red)">${Number(v).toFixed(4)}</b>` : Number(v).toFixed(4));
+const gbdtScore = (v) => v == null ? "-" : (Number(v) >= 0.5 ? `<b style="color:var(--red)">${Number(v).toFixed(4)}</b>` : Number(v).toFixed(4));
 let NAMES = {};
 // The account-graph floor lowered an ordinary guess to "chưa đủ căn cứ": say so, with the chat model's own guess.
 const floor = (on, g) => on ? `<br><span class="tag floor">Hạ do cảnh báo đồ thị</span> <small class="muted">Lời đoán gốc: ${
