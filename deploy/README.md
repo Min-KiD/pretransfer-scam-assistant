@@ -93,13 +93,16 @@ namespace) and the secret `DOCKERHUB_TOKEN` (an access token with read and write
 runs the same workflow from any branch as a trial build, to test this path before the submission tag; it does push
 real images to Docker Hub, under the rehearsal tag's name.
 
-## GPU box (about 75 minutes from a fresh box to the first local answer in the rehearsal; see below)
+## GPU box (about 75 minutes from a fresh box to the first local answer in the rehearsal, about 25-30 minutes estimated on a rented pod; see below)
 
 Requirements: one NVIDIA GPU with at least 16 GB (rehearsed on a 16 GB card; 24 GB gives the OCR more room), driver
-580 or newer (the torch build needs CUDA 13.0: pick a CUDA 13 image/host), 40 GB of disk for `STATE_DIR` (26 GB
-used: 14 GB of venvs, 3 GB of package cache, 8 GB of base model), outbound internet. No inbound port. Root is not
-needed if `ssh`, `curl` and `gcc` are there (Triton compiles a small C stub when vLLM starts); as root on a bare image
-the script installs them.
+580 or newer (the torch build needs CUDA 13.0: pick a CUDA 13 image/host), outbound internet, and disk for
+`STATE_DIR`: on an ordinary disk 40 GB (26 GB used on the rehearsal server: 14 GB of venvs, 3 GB of package cache,
+8 GB of base model); on a rented pod's network volume 80 GB, because the same install took about 35 GB there, about
+44 GB with uv's cache (the venvs about 1.8 times their size on an ordinary disk), and a 50 GB volume ran into its
+quota. `STATE_DIR/uv-cache` may be deleted after a successful install: it only speeds up a later reinstall. No inbound
+port. Root is not needed if `ssh`, `curl` and `gcc` are there (Triton compiles a small C stub when vLLM starts); as
+root on a bare image the script installs them.
 
 1. `git clone -b release <this repository> && cd pretransfer-scam-assistant`, or unpack the submission archive and
    `cd` into its folder
@@ -121,14 +124,21 @@ the script installs them.
    `chmod 600 deploy/gpu/gpu.env`. On a volume that ignores `chmod` this has no effect: on a rented pod the checkout
    itself sits on `/workspace`, so `gpu.env`, which holds the model-repo token, stays readable by any user of the box;
    such a pod has one user.
-4. Start: `nohup bash deploy/gpu/start.sh > start.log 2>&1 &`, then `tail -f start.log` until `running`.
+4. Start: `nohup bash deploy/gpu/start.sh > start.log 2>&1 &`, then `tail -f start.log` until `running`. A last line
+   `start.sh exited unexpectedly: exit code N` (with the failing command's line when bash gives it) means a step
+   failed or the script stopped after the message just above it. A run started without `nohup` can end with its ssh
+   session, and then it ends without that line (as does one killed with `kill -9`).
 
 The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's own Python 3.12 (14 GB; about 70
 minutes on the rehearsal server, whose link gave about 4 MB/s: a pod's link is usually much faster, so expect less),
 downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (66,127,776 bytes, its sha256 checked; any other
 file stops the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start
 reuses all of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run
-step 4 again: finished downloads stay in the package cache.
+step 4 again: finished downloads stay in the package cache. On a rented pod (measured parts of the trial, not one
+clean cold run) the vLLM install took 2 min 14 s and the OCR install 1 min 23 s, and the downloads (8 GB) were done
+within 12 minutes of the start; on the next start the adapter was checked after 7 s, vLLM was ready after 8.5 minutes
+(first load from the network volume, plus compile) and the OCR service 2.5 minutes later (with its models' download).
+From these parts, a fresh pod is estimated at 25-30 minutes to the first local answer.
 Right after `running` the script sends one chat completion to vLLM and one phone screenshot (the first
 `web/samples/*.png`, in the request format of `core/ocr_check.py`) to the OCR service, so the first visitor does not
 wait for first-request work; each logs one `warm-up:` line, and a failed one changes nothing else.

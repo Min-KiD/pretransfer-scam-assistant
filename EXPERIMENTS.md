@@ -1097,11 +1097,19 @@ rehearsed end to end with the fine-tuned model and the OCR service on one GPU (R
   try-out 1 sends, so this does not show a cold OCR service on a different image.
 - **Trial deploy on a rented pod:** its `/workspace`, which holds the GPU box's state and the checkout, is a network
   mount where `chmod` has no effect (every file stays mode 666), so ssh refused the tunnel key kept there. Since then
-  the GPU start script runs ssh from a mode-600 copy of the key in the pod's own memory (`/dev/shm`).
+  the GPU start script runs ssh from a mode-600 copy of the key in the pod's own memory (`/dev/shm`). Measured on the
+  next trial run: with the key only on that mount (mode 666), the copy had mode 600 in a mode-700 directory, the
+  tunnel came up, both warm-ups passed and the app box's health check showed the local model not skipped and OCR on
+  and answering. Measured disk on that volume: about 35 GB after the install, about 44 GB with uv's cache (the venvs
+  about 1.8 times their size on the rehearsal server's disk); a 50 GB volume ran into its quota. Measured times, not
+  one clean cold run: installs 2 min 14 s (vLLM) and 1 min 23 s (OCR), downloads done within 12 minutes; on a later
+  start vLLM was ready after 8.5 minutes (first load from the network volume, plus compile) and OCR 2.5 minutes later.
+  A fresh pod is estimated at 25-30 minutes to the first local answer.
 
 Run / report: `deploy/README.md` holds the runbook. The rehearsal scripts are not in the archive.
 
-What this does not show: a real certificate, a fresh VM or a rented pod were not part of the rehearsal.
+What this does not show: the D2 rehearsal had no real certificate, fresh VM or rented pod. The trial deploy of 2 Dec
+ran the GPU side on a rented pod and the app under a real HTTPS name (its health check over HTTPS answered 200).
 
 ## R1: release branch timing and checks
 

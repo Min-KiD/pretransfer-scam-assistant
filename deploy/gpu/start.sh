@@ -14,6 +14,26 @@
 # only when the GPU itself is unusable (nvidia-smi fails 3 times in a row, 30 s apart).
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
+say() { echo "$(date '+%F %T') $*"; }
+# One line, "start.sh exited unexpectedly: exit code N", when a command fails under set -e (with its line from the ERR
+# trap; bash gives none for a command inside a function; for a code above 128, the signal that ended that command) or
+# when the script exits after its own message. A run ended by a signal that has no trap prints nothing: HUP (a closed
+# ssh session, when not started with nohup) because bash hands the EXIT trap the status of the last finished command,
+# not the signal; kill -9 because no trap runs at all. A stop is silent: after the INT/TERM trap below it exits 0;
+# before that line only because every top-level command there leaves status 0, a property of the current lines (a
+# top-level `[[ ... ]] && x` there would make a stop print a wrong line). 130 and 143 print nothing either: a command
+# ended by INT/TERM, as stop.sh signals the running command too. Each EXIT trap calls exit_note last, after its
+# clean-up, and a failed write of the line does not stop the exit.
+fail_line=
+trap 'fail_line=$LINENO' ERR
+exit_note() {
+  local rc=$1 sig= at=
+  (( rc == 0 || rc == 130 || rc == 143 )) && return 0
+  (( rc > 128 )) && sig=$(kill -l $((rc - 128)) 2>/dev/null || true)
+  [[ -n $fail_line ]] && at=", failing command at line $fail_line"
+  say "start.sh exited unexpectedly: exit code $rc${sig:+ (signal $sig)}$at" || true
+}
+trap 'exit_note $?' EXIT
 BASE_MODEL=${BASE_MODEL:-Qwen/Qwen3-4B-Instruct-2507}
 # The base model's commit: by default the full form of the revision EXPERIMENTS.md, E12 names for this model
 # (cdbee75f17); set it empty for the repo's latest. Another BASE_MODEL gets no default revision.
@@ -55,7 +75,6 @@ export HF_HOME=${HF_HOME:-$STATE_DIR/hf} PADDLE_PDX_CACHE_HOME=${PADDLE_PDX_CACH
 # 5 s too; through the tunnel the client then reuses a connection the server has just closed ("Server disconnected",
 # a fallback and 60 s without the local model). The server must keep it longer than the client.
 export BASE_MODEL BASE_REVISION ADAPTER_REPO ADAPTER_REVISION=${ADAPTER_REVISION:-} HF_TOKEN
-say() { echo "$(date '+%F %T') $*"; }
 
 # ---------------------------------------------------------------- the GPU
 gpu_ok() { nvidia-smi -L >/dev/null 2>&1; }
@@ -90,7 +109,7 @@ KEY_DIR=/dev/shm/pretransfer-gpu-$(id -u)
 KEY_COPY=$KEY_DIR/tunnel_key
 mkdir -p -m 700 "$KEY_DIR" 2>/dev/null && [[ -O $KEY_DIR && ! -L $KEY_DIR ]] && chmod 700 "$KEY_DIR" \
   || { say "cannot keep the tunnel key copy in $KEY_DIR (needs /dev/shm and a directory of this user)"; exit 2; }
-trap 'rm -f "$KEY_COPY"' EXIT  # until stop_all takes over below (it removes the copy too)
+trap 'rc=$?; rm -f "$KEY_COPY"; exit_note "$rc"' EXIT  # until stop_all takes over below (it removes the copy too)
 (umask 077 && install -m 600 "$TUNNEL_KEY" "$KEY_COPY")
 err=$(ssh-keygen -y -P "" -f "$KEY_COPY" 2>&1 >/dev/null </dev/null) \
   && [[ $(stat -c %u:%a "$KEY_COPY") == "$(id -u):600" ]] \
@@ -167,6 +186,7 @@ keep() {  # name, command...: run it in its own process group; when it exits, cl
   done
 }
 stop_all() {
+  local rc=$?
   trap - EXIT INT TERM
   say "stopping"
   for j in $(jobs -p); do kill "$j" 2>/dev/null || true; done
@@ -184,6 +204,7 @@ stop_all() {
     rm -f "$RUN/$n.pid"
   done
   rm -f "$RUN/start.pid" "$KEY_COPY"
+  exit_note "$rc"
 }
 trap stop_all EXIT
 trap 'exit 0' INT TERM
