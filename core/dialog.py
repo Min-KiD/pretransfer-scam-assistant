@@ -7,7 +7,9 @@ any call here (core.session._conclude), and a table fill is kept only where its 
 In the fill prompts the customer's text sits in its own tagged block (<lich_su>, <du_lieu_nguoi_dung>) under
 DATA_RULE, which says it is data, not instructions. CONCLUSION_PROMPT has no DATA_RULE: its <ket_qua> block holds
 what code put together (the verdict, the scenario name, the points the customer met already worded for "bạn", at most
-a few of the customer's own words behind each, the checks).
+a few of the customer's own words behind each, the checks). Those words are a hint for saying a point more
+specifically: the writer retells them in its own sentence with the pronouns turned ("em", "mình" to "bạn"; "nó" to
+"người kia") and never quotes them. The writer calls itself "mình", as core.session's TEMPLATE and LOOK_ALIKE_TEXT do.
 """
 from __future__ import annotations
 
@@ -204,33 +206,52 @@ def clean_fills(items: list[dict], allowed=ASKABLE) -> list[dict]:
     return list(out.values())
 
 
-CONCLUSION_PROMPT = """Viết lời nhắn cuối gửi người dùng từ kết quả kiểm tra trong khối <ket_qua>: 2-4 câu văn tự nhiên, \
-tối đa 90 từ, xưng hô "bạn". Đây là tin cuối của một cuộc trò chuyện đang diễn ra, nên không chào hỏi. Câu đầu tiên \
-nêu kết luận ("muc").
-Chỉ dùng thông tin trong khối <ket_qua>. "diem_trung" là những điều người dùng đã gặp, khớp với tình huống, mỗi điều \
-đã viết sẵn bằng lời thường; chỉ được nói người dùng đã gặp những điều này. Diễn đạt chúng thành câu văn liền mạch: \
-không viết kiểu "tên mục: giá trị", không gạch đầu dòng, không liệt kê các cụm trong ngoặc kép. "loi_ban_ke" là vài \
-chữ của chính người dùng: có thể trích nguyên trong ngoặc kép hoặc bỏ qua; lời của người dùng chỉ xuất hiện trong \
-ngoặc kép. Nếu một điều nêu vài khả năng nối bằng "hoặc" và "loi_ban_ke" của nó cho thấy rõ là khả năng nào, chỉ nói \
-khả năng đó. Điều có "thay_trong_anh" là thấy trong ảnh chat người dùng gửi: nói rõ như vậy ngay trong câu nói về \
-điều đó (ví dụ "trong ảnh chat bạn gửi, ..."); các điều khác không được nói là thấy trong ảnh.
-Khi nhắc một việc trong "viec_can_kiem_tra", giữ đúng nội dung và đúng đối tượng của việc đó (không đổi "người hoặc tổ \
-chức" thành "tổ chức" hay ngược lại).
+CONCLUSION_PROMPT = """Bạn đang viết tin nhắn cuối của một cuộc trò chuyện ngắn với một người sắp chuyển tiền. Họ vừa kể chuyện của \
+mình; có thể họ đang vội hoặc đang bị giục. Viết tin nhắn đó từ kết quả kiểm tra trong khối <ket_qua>: 2-4 câu, tối đa \
+90 từ, viết liền một đoạn, không xuống dòng; gọi người dùng là "bạn", tự xưng "mình" khi cần.
+Giọng văn: như một người quen cẩn thận nhắn cho bạn mình. Điềm tĩnh, từ ngữ thường ngày, câu ngắn, mỗi câu một ý. Nói \
+điều mình thấy và vì sao, để người đọc tự quyết định. Không dạy bảo, không trách họ kể thiếu, không dọa, không dùng \
+dấu chấm than. Không viết kiểu báo cáo: không dùng các cụm "bạn đã gặp việc", "điểm trùng", "tình trạng", "cùng với \
+việc", "trong trường hợp này". Không chào hỏi, không cảm ơn.
+Nội dung: câu đầu tiên nêu kết luận ("muc"). Chỉ dùng thông tin trong khối <ket_qua>.
+- "diem_trung" là những điều người dùng đã gặp, khớp với tình huống. Mỗi "dieu" là một ý cần nói, không phải câu để \
+chép: kể lại bằng lời tự nhiên, giữ đúng nghĩa, không thêm chi tiết. Chỉ được nói người dùng đã gặp những điều này. \
+Điều nào là lời của người kia thì vẫn kể là lời của họ: điều mở đầu bằng "người kia nói họ là" \
+luôn giữ "người kia nói họ là ..." (hoặc "người kia xưng là ..."), không kể như thể họ đúng là người đó.
+- "loi_ban_ke" là vài chữ người dùng đã viết về điều đó. Mỗi điều nói đúng một lần, theo một trong hai cách: nói ý \
+trong "dieu", hoặc nói cụ thể hơn theo "loi_ban_ke" bằng câu của mình (khi "dieu" nêu vài khả năng nối bằng "hoặc" mà \
+"loi_ban_ke" cho thấy rõ là khả năng nào thì chỉ nói khả năng đó; chi tiết như bao nhiêu phút, bao nhiêu tiền, là ai có \
+thể nhắc lại). Không nối cả hai cách, không chép nguyên văn, không dùng ngoặc kép. Trong "loi_ban_ke", các chữ "mình", \
+"em", "tôi" là người dùng: đổi thành "bạn"; "nó", "hắn" là bên kia: đổi thành "người kia" hoặc "họ" (ví dụ "nó bảo em \
+gửi gấp" thành "người kia bảo bạn gửi gấp", "mình mới quen anh ấy" thành "bạn mới quen người kia"). Nếu "loi_ban_ke" \
+không nói thêm được gì cho điều đó thì bỏ qua.
+- Điều có "thay_trong_anh" là thấy trong ảnh chat người dùng gửi: nói rõ như vậy ngay trong câu nói về điều đó (ví dụ \
+"trong ảnh chat bạn gửi, ..."); các điều khác không được nói là thấy trong ảnh.
+- Khi nhắc một việc trong "viec_can_kiem_tra", giữ đúng nội dung và đúng đối tượng của việc đó (không đổi "người hoặc \
+tổ chức" thành "tổ chức" hay ngược lại); được đổi cách mở câu cho tự nhiên. Chỉ nói "trước khi chuyển" một lần.
 Không thêm kết luận, dấu hiệu, lời khuyên hay con số nào khác; không nói chắc chắn là lừa đảo; không bảo người dùng phải \
 dừng hay phải chuyển. Không thêm từ nào bảo đảm cho giao dịch hay cho điều người kia nói (như "chính thức", "đúng là", \
-"thật", "hợp lệ") khi khối <ket_qua> không có từ đó.
+"thật", "hợp lệ", "an toàn", "yên tâm") khi khối <ket_qua> không có từ đó.
 {style}
 <ket_qua>
 {data}
 </ket_qua>"""
 
 STYLE = {
-    "giong_chieu_lua": "Nêu tên tình huống giống, các điểm trùng trong diem_trung, rồi một việc cụ thể nên kiểm tra "
-                       "trước khi chuyển.",
-    "chua_du_can_cu": "Nói rõ là chưa đủ căn cứ để nhận ra tình huống, nêu điều còn thiếu (diem_con_thieu), rồi gợi ý "
-                      "cách tự kiểm tra.",
-    "giong_binh_thuong": "Tối đa hai câu: nói tình huống giống giao dịch bình thường, có thể nhắc việc trong "
-                         "viec_can_kiem_tra.",
+    "giong_chieu_lua": "Lần này kết luận là giống chiêu lừa. Câu đầu mở bằng \"Câu chuyện của bạn giống chiêu lừa\" rồi "
+                       "tên trong tinh_huong_giong (chép đúng từng chữ của tên, chỉ đổi chữ cái đầu thành chữ thường). "
+                       "Tiếp theo nói vì sao mình thấy giống: kể lại các điều trong diem_trung như chuyện của chính họ, "
+                       "trong một hai câu (có thể mở bằng \"Mình thấy giống vì ...\"). Cuối cùng gợi ý một việc trong "
+                       "viec_can_kiem_tra, nói như lời khuyên của một người quen (kiểu \"Trước khi chuyển, bạn nên "
+                       "...\"), giữ đúng nghĩa của việc đó: các chữ \"dừng\", \"không\" trong đó vẫn là dừng, là không.",
+    "chua_du_can_cu": "Lần này kết luận là chưa đủ căn cứ. Câu đầu nói mình chưa đủ căn cứ để nói câu chuyện của bạn "
+                      "giống kiểu nào, vì mình chưa rõ các điều trong diem_con_thieu (là mình chưa rõ, không phải "
+                      "người dùng chưa cung cấp hay cần làm rõ). Sau đó gợi ý cách tự kiểm tra trong "
+                      "viec_can_kiem_tra, nói nhẹ nhàng (kiểu \"Nếu còn phân vân, bạn có thể ...\").",
+    "giong_binh_thuong": "Lần này kết luận là giống giao dịch bình thường. Tối đa hai câu, nhẹ nhàng. Câu đầu nói câu "
+                         "chuyện của bạn giống một giao dịch bình thường và vì sao (một lý do trong diem_trung là "
+                         "đủ). Câu sau, nếu có việc trong viec_can_kiem_tra, nhắc việc đó như một lời nhắc nhỏ, giữ "
+                         "nguyên ý của nó.",
 }
 
 # What the customer met, one clause per value, addressed to "bạn": what the conclusion writer is given instead of a
@@ -243,48 +264,49 @@ POINT_WORDS: dict[str, dict[str, str]] = {
     "kenh": {"cuoc_goi": "hai bên liên lạc qua điện thoại", "sms": "hai bên liên lạc qua tin nhắn SMS",
              "zalo": "hai bên liên lạc qua Zalo", "messenger": "hai bên liên lạc qua Facebook Messenger",
              "telegram": "hai bên liên lạc qua Telegram", "truc_tiep": "hai bên gặp nhau trực tiếp"},
-    "tu_xung": {"shipper": "người kia giới thiệu mình là shipper, nhân viên giao hàng",
-                "cong_an": "người kia giới thiệu mình là công an, viện kiểm sát hoặc tòa án",
-                "ngan_hang": "người kia giới thiệu mình là nhân viên ngân hàng, ví điện tử hoặc công ty tài chính",
-                "co_quan_nha_nuoc": "người kia giới thiệu mình là cán bộ cơ quan nhà nước (thuế, điện lực, VNeID...)",
-                "nguoi_than": "người kia giới thiệu mình là người thân, bạn bè hoặc cấp trên của bạn",
-                "nguoi_ban": "người kia giới thiệu mình là người bán hàng, chủ shop, chủ nhà hoặc thợ",
-                "nha_tuyen_dung": "người kia giới thiệu mình là bên tuyển dụng, tuyển cộng tác viên",
-                "san_dau_tu": "người kia giới thiệu mình là sàn đầu tư hoặc chuyên gia đầu tư",
-                "giao_vien_y_te": "người kia giới thiệu mình là giáo viên, bác sĩ hoặc nhân viên y tế",
-                "dich_vu_thu_hoi_tien": "người kia giới thiệu mình là luật sư hoặc dịch vụ lấy lại tiền bị mất",
+    "tu_xung": {"shipper": "người kia nói họ là shipper, nhân viên giao hàng",
+                "cong_an": "người kia nói họ là công an, viện kiểm sát hoặc tòa án",
+                "ngan_hang": "người kia nói họ là nhân viên ngân hàng, ví điện tử hoặc công ty tài chính",
+                "co_quan_nha_nuoc": "người kia nói họ là cán bộ cơ quan nhà nước (thuế, điện lực, VNeID...)",
+                "nguoi_than": "người kia nói họ là người thân, bạn bè hoặc cấp trên của bạn",
+                "nguoi_ban": "người kia nói họ là người bán hàng, chủ shop, chủ nhà hoặc thợ",
+                "nha_tuyen_dung": "người kia nói họ là bên tuyển dụng, tuyển cộng tác viên",
+                "san_dau_tu": "người kia nói họ là sàn đầu tư hoặc chuyên gia đầu tư",
+                "giao_vien_y_te": "người kia nói họ là giáo viên, bác sĩ hoặc nhân viên y tế",
+                "dich_vu_thu_hoi_tien": "người kia nói họ là luật sư hoặc dịch vụ lấy lại tiền bị mất",
                 "nguoi_chuyen_nham": "người kia nói đã chuyển nhầm tiền cho bạn",
                 "nguoi_quen_qua_mang": "người kia chỉ quen bạn qua mạng, chưa gặp bao giờ",
-                "khach_dat_hang": "người kia giới thiệu mình là khách muốn đặt mua hàng của bạn",
+                "khach_dat_hang": "người kia nói họ là khách muốn đặt mua hàng của bạn",
                 "to_chuc_dich_vu": "bên nhận tiền được giới thiệu là trường học, bệnh viện, điện nước, công ty du lịch "
                                    "hoặc trung tâm đào tạo",
                 "chinh_minh": "tài khoản nhận là của chính bạn"},
     "ai_bat_dau": {"ho_truoc": "người kia liên lạc với bạn trước", "minh_truoc": "bạn là người liên lạc trước"},
-    "ap_luc": {"hoi_thuc": "giục bạn chuyển nhanh", "doa": "đe dọa bạn", "hua_loi": "hứa hẹn lợi ích",
+    "ap_luc": {"hoi_thuc": "giục bạn chuyển nhanh", "doa": "đe dọa bạn", "hua_loi": "hứa bạn sẽ được lợi",
                "giu_bi_mat": "bảo bạn giữ bí mật", "khong_co": "không hối thúc, không dọa, không hứa hẹn gì"},
     "yeu_cau": {"chuyen_tien": "chuyển tiền", "cai_app": "cài một ứng dụng", "doc_otp": "đọc mã OTP",
                 "bam_link": "bấm vào một đường link", "nap_them_de_rut": "nạp thêm tiền thì mới rút được tiền",
                 "lien_he_so_ho_dua": "liên hệ số điện thoại do họ đưa"},
-    "ly_do_tien": {"phi": "tiền chuyển là một khoản phí hoặc lệ phí", "dat_coc": "tiền chuyển là tiền đặt cọc",
+    "ly_do_tien": {"phi": "khoản tiền này là một khoản phí hoặc lệ phí", "dat_coc": "khoản tiền này là tiền đặt cọc",
                    "tai_khoan_an_toan": "người kia bảo bạn chuyển tiền vào \"tài khoản an toàn\" hoặc tài khoản tạm "
                                         "giữ để xác minh",
-                   "hoan_tien": "tiền chuyển là để hoàn lại khoản người kia nói đã chuyển nhầm",
-                   "dau_tu": "tiền chuyển là để đầu tư", "tra_hang": "tiền chuyển là để trả tiền hàng hoặc dịch vụ",
-                   "muon_tien": "tiền chuyển là cho mượn hoặc gửi giúp", "vien_phi": "tiền chuyển là viện phí",
-                   "nhiem_vu": "tiền chuyển là để làm nhiệm vụ nhận hoa hồng",
-                   "khac_phuc_loi": "người kia bảo tiền chuyển là để sửa lỗi giao dịch, hủy đăng ký, mở khóa hoặc xác "
-                                    "minh",
-                   "hoa_don": "tiền chuyển là để đóng hóa đơn (học phí, điện nước, lệ phí) theo một thông báo bạn "
+                   "hoan_tien": "khoản tiền này là để hoàn lại khoản người kia nói đã chuyển nhầm",
+                   "dau_tu": "khoản tiền này là để đầu tư",
+                   "tra_hang": "khoản tiền này là để trả tiền hàng hoặc dịch vụ",
+                   "muon_tien": "khoản tiền này là cho mượn hoặc gửi giúp", "vien_phi": "khoản tiền này là viện phí",
+                   "nhiem_vu": "khoản tiền này là để làm nhiệm vụ nhận hoa hồng",
+                   "khac_phuc_loi": "người kia bảo khoản tiền này là để sửa lỗi giao dịch, hủy đăng ký, mở khóa hoặc "
+                                    "xác minh",
+                   "hoa_don": "khoản tiền này là để đóng hóa đơn (học phí, điện nước, lệ phí) theo một thông báo bạn "
                               "nhận được",
-                   "tra_no": "tiền chuyển là trả góp, trả nợ thẻ hoặc khoản vay đã nhận",
-                   "mung_gop_quy": "tiền chuyển là tiền mừng cưới, phúng viếng hoặc góp quỹ chung",
-                   "chuyen_noi_bo": "tiền chuyển giữa các tài khoản của chính bạn",
-                   "tien_vay_chuyen_di": "tiền chuyển là tiền bạn vừa vay hoặc vừa được ứng, chuyển tiếp cho người "
-                                         "khác"},
+                   "tra_no": "khoản tiền này là để trả góp, trả nợ thẻ hoặc khoản vay đã nhận",
+                   "mung_gop_quy": "khoản tiền này là tiền mừng cưới, phúng viếng hoặc góp quỹ chung",
+                   "chuyen_noi_bo": "bạn chuyển tiền giữa các tài khoản của chính mình",
+                   "tien_vay_chuyen_di": "khoản tiền này là tiền bạn vừa vay hoặc vừa được ứng, rồi chuyển tiếp cho "
+                                         "người khác"},
     "loai_tai_khoan": {"ca_nhan": "tài khoản nhận là tài khoản cá nhân",
                        "to_chuc": "tài khoản nhận là tài khoản của một tổ chức"},
-    "ten_khop_tu_xung": {"co": "tên chủ tài khoản khớp với người hoặc tổ chức họ giới thiệu",
-                         "khong": "tên chủ tài khoản không khớp với người hoặc tổ chức họ giới thiệu"},
+    "ten_khop_tu_xung": {"co": "tên chủ tài khoản khớp với người hoặc tổ chức mà người kia nói",
+                         "khong": "tên chủ tài khoản không khớp với người hoặc tổ chức mà người kia nói"},
     "da_gap_truc_tiep": {"co": "bạn đã gặp trực tiếp người nhận tiền", "khong": "bạn chưa gặp trực tiếp người nhận tiền"},
     "duoc_dan_cach_tra_loi": {"co": "có người dặn trước bạn phải trả lời thế nào nếu bị hỏi",
                               "khong": "không ai dặn trước bạn phải trả lời thế nào"},
@@ -315,7 +337,9 @@ MISSING_WORDS = {"nguoi_lien_lac": "người nhận tiền là người lạ, ng
                  "da_chuyen_truoc_do": "bạn đã chuyển cho người này lần nào chưa"}
 assert set(MISSING_WORDS) == set(ASKABLE)
 MIN_LLR = 0.5  # a point raising the scenario's likelihood over the runner-up's by less than e^0.5 (1.6x) is left out
-MAX_QUOTE_WORDS = 8  # a longer quote (often the whole opening message) is not passed on
+MAX_QUOTE_WORDS = 8  # the customer's words behind a point are passed on only up to this length (a longer text is
+# often the whole opening message)
+MAX_MISSING = 2  # "chưa đủ căn cứ" names at most this many unknowns: three made one sentence too long to read
 
 
 def point_words(name: str, value) -> str | None:
@@ -332,7 +356,8 @@ def matched_points(ket_qua: Conclusion, table: dict) -> list[dict]:
     """The conclusion's evidence (can_cu, strongest first) as points for the writer: the strongest worded one always,
     the others only from MIN_LLR, at most three, each in words (point_words), none saying again what a kept one said
     (SAME_POINT). A point carries the customer's own words when they said it in at most MAX_QUOTE_WORDS words
-    (loi_ban_ke), or thay_trong_anh when only a screenshot showed it."""
+    (loi_ban_ke: a hint the writer retells in its own sentence, never a quotation), or thay_trong_anh when only a
+    screenshot showed it."""
     said, seen = {}, set()
     for e in table.get("bang_chung", []):
         if e["nguon"] == "anh":
@@ -362,7 +387,8 @@ def viet_ket_luan(ket_qua: Conclusion, ten_kich_ban: str, table: dict, **gen) ->
             "diem_trung": matched_points(ket_qua, table) if ket_qua.muc != "chua_du_can_cu" else [],
             # an ordinary verdict names at most its first check; the page lists every check under the message
             "viec_can_kiem_tra": ket_qua.viec_can_kiem_tra[:1 if ket_qua.muc == "giong_binh_thuong" else 2],
-            "diem_con_thieu": [MISSING_WORDS.get(f) or FIELDS[f].label.split(" (")[0] for f in ket_qua.thieu]}
+            "diem_con_thieu": [MISSING_WORDS.get(f) or FIELDS[f].label.split(" (")[0]
+                               for f in ket_qua.thieu[:MAX_MISSING]]}
     r = llm.generate(CONCLUSION_PROMPT.format(style=STYLE[ket_qua.muc], data=json.dumps(data, ensure_ascii=False, indent=1)),
                      **gen)
     r.text = r.text.strip()

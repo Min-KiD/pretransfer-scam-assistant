@@ -1179,59 +1179,81 @@ left hanging at the end, a greeting in the last message of a chat, and a check r
 "tổ chức". No earlier record in this file measured the wording of this message (T1b counted how often the evidence
 behind it quotes a wrongly filled field, which is a table-fill question).
 
-- **What changed** (`core/dialog.py`: the conclusion writer's input and prompt only): each point the customer met is
-  passed as a ready clause addressed to "bạn" instead of a field label and an id; what only the other side can claim
-  (who they are, a "safe" account, an error to fix) is worded as what they say; the strongest point is always kept,
-  the others only from a log-likelihood ratio of 0.5, at most three, and of two points that say the same thing only
-  one; the customer's own words go with a point only when they are 8 words or fewer; a point seen only in a
+- **First wording** (`core/dialog.py`: the conclusion writer's input and prompt only): each point the customer met
+  was passed as a ready clause addressed to "bạn" instead of a field label and an id; what only the other side can
+  claim (who they are, a "safe" account, an error to fix) was worded as what they say; the strongest point is always
+  kept, the others only from a log-likelihood ratio of 0.5, at most three, and of two points that say the same thing
+  only one; the customer's own words go with a point only when they are 8 words or fewer; a point seen only in a
   screenshot is marked so that the message says so in that sentence; what is still unknown ("chưa đủ căn cứ") is
   passed as plain questions; an ordinary verdict's message names at most its first check (the page lists every check
-  under the message). The prompt asks for 2-4 natural sentences, no greeting, the verdict in the first sentence, the
-  customer's words only inside quotation marks, no word that vouches for the transaction or the other side
-  ("chính thức", "đúng là") unless the input has it, and checks copied without changing whom they are about.
+  under the message). That prompt asked for 2-4 natural sentences, no greeting, the verdict in the first sentence,
+  the customer's words only inside quotation marks, no word that vouches for the transaction or the other side
+  unless the input has it, and checks copied without changing whom they are about. On the 45 inputs below the form
+  went away (old → new: field label 1 → 0, raw id 5 → 0, greeting 4 → 0, quote over 8 words 18 → 0, verdict missing
+  from the first sentence 2 → 0; over 90 words 1 → 1). Then one clause was removed from the ordinary style
+  instruction, because one of the 13 ordinary texts had copied it into the message ("Bạn có thể xin giấy biên nhận
+  cọc có chữ ký và không cần làm phiền thêm."); worded again, none of the 13 had it (the old prompt, whose ordinary
+  instruction ends with the same clause, put it into all 13).
+- **Tone pass:** the project's owner then read the texts and asked for a natural, respectful voice that is not
+  stiff, so that a customer chats at ease and trusts a scam warning. The prompt now says who reads the message
+  (someone about to transfer, maybe in a hurry or under pressure) and how to talk to them (a careful acquaintance:
+  calm, everyday words, short sentences, what the assistant sees and why, the decision left to them; no lecturing, no
+  blaming them for telling too little, no exclamation mark), names report-style phrases to avoid ("bạn đã gặp việc",
+  "điểm trùng", "tình trạng", "cùng với việc"), and gives each verdict a shape, e.g. "Câu chuyện của bạn giống chiêu
+  lừa <name>. Mình thấy giống vì <their points>. Trước khi chuyển, bạn nên <one check>." The assistant calls itself
+  "mình", as the fixed texts already do. The customer's words are no longer quoted: they are a hint for saying a
+  point more specifically, retold with the pronouns turned ("Em họ mình" becomes "em họ bạn"), because fragments
+  such as "Nó giục chuyển trong 15 phút." did not fit a sentence as quotations and carried the customer's pronouns
+  into the assistant's sentence. A claim of the other side reads "người kia nói họ là ..."; "chưa đủ căn cứ" names at
+  most two unknowns (three made one sentence too long to read). Tried on the same inputs and dropped: a fixed
+  outline with its own connecting words (copied literally into every message), keeping quotations, and an opener
+  "Bạn đừng ..." for checks that forbid something (it turned "Dừng nạp thêm" into "Bạn đừng dừng nạp thêm", the
+  opposite advice, in 3 of 9 draws).
 - **Untouched:** the verdict (fixed before this call), the scenario name, the checks shown under the message, the
   rule that the message says only what is in its input, the 90-word limit, the fixed fallback text, the floors' fixed
-  sentences (no wording call), the story table and the staff report. The 12 fixed runs of
-  `tests/test_prompt_bytes.py`, compared body by body with the tree before: every request body but the conclusion
-  writer's, and the Jev body, is byte-identical; the test now pins the writer's body apart from the rest.
+  sentences (no wording call), the story table and the staff report. After each change the 12 fixed runs of
+  `tests/test_prompt_bytes.py`, compared body by body with the tree before, gave a byte-identical body for every
+  request but the conclusion writer's, and for the Jev body; the test pins the writer's body apart from the rest.
 - **Before/after:** 45 conclusion inputs, built once through the product's own path, worded by the old and the new
   prompt with the same model (`gemini-3.5-flash-lite`) and call settings: the five try-outs three times each (chat
   on `gemini-3.5-flash-lite`, as no GPU was up; the screenshot sent as the page sends it) and 30 finished sessions
   of E17 on test set v2 (local chat model), drawn with seed 20261202: 15 on scam cases, 10 on ordinary cases, and the
-  5 sessions that end "chưa đủ căn cứ" (all there are). The new prompt went through three rounds on the same inputs;
-  the counts are the last round's (the old prompt's own counts move between rounds, e.g. quotes over 8 words 21, 21,
-  18).
+  5 sessions that end "chưa đủ căn cứ" (all there are). The table is the last run, the old prompt against the shipped
+  one (the old prompt's own counts move between runs, e.g. quotes over 8 words between 18 and 22 in five runs).
 
 | In the message (45 inputs) | Old prompt | New prompt |
 |---|---|---|
 | Field label followed by a colon | 1 | 0 |
-| Raw id | 5 | 0 |
-| Greeting | 4 | 0 |
-| Quote longer than 8 words | 18 | 0 |
-| Over 90 words | 1 | 1 (91 words) |
-| Verdict missing from the first sentence | 2 | 0 |
+| Raw id | 3 | 1 (a lower-cased "telegram", not an id) |
+| Greeting | 0 | 0 |
+| Quote longer than 8 words | 19 | 0 |
+| Quotation other than the scenario name | 22 | 0 |
+| Over 90 words | 1 | 0 |
+| Verdict missing from the first sentence | 5 | 0 |
 | Vouching word not in the input | 0 | 0 |
+| Doubled word ("cọc cọc") | 0 | 0 |
+| Lower-cased Zalo, Facebook, Messenger, Telegram or VNeID | 3 | 1 |
+| "đừng dừng" (a check turned round) | 0 | 0 |
 
-- **Read by hand:** all 45 new texts, for claims not in their input: none. Left as is: 3 texts use the customer's
-  words without quotation marks, 2 ordinary texts add "để yên tâm hơn", 1 quotes the same customer words twice (they
-  back two points), and some sentences stay stiff ("Bạn nên không tự chuyển lại").
-- **One clause removed after the 45-pair run:** one of the 13 ordinary texts had copied the last clause of the
-  ordinary style instruction ("không làm phiền thêm") into the message ("Bạn có thể xin giấy biên nhận cọc có chữ ký
-  và không cần làm phiền thêm."), so that clause was removed and the 13 ordinary inputs were worded again by both
-  prompts. Old → new on those 13: field label 0 → 0, raw id 1 → 0, greeting 0 → 0, quote over 8 words 5 → 0, over 90
-  words 0 → 0, verdict missing from the first sentence 2 → 0, word-list hit 0 → 1, read as advice and not as
-  vouching ("gọi điện thường một lần để chắc chắn trước khi tiếp tục"). The clause did not come back (0 of 13; the
-  old prompt, whose ordinary instruction ends with the same clause, put it into all 13 old texts in both rounds, e.g.
-  "Chúng tôi sẽ không làm phiền thêm."); 2 texts add a purpose ("để yên tâm hơn", "để chắc chắn") and 1 gives the
-  customer's words, unquoted, as the reason ("vì đang vội, chuyển cho xong thôi").
+- **Read by hand:** the 45 new texts of that run, and 135 more (three draws per input) by a second reader: no claim
+  outside the input, no check turned round, no greeting. Left as is: a check that forbids something reads stiffly
+  ("bạn nên không tự chuyển lại và báo ngân hàng ..."); the customer's hurry given as a second reason for an ordinary
+  verdict ("bạn cũng đang vội ...", in this run and 2 of the 3 extra draws: the story table attaches "Đang vội,
+  chuyển cho xong thôi." to "no pressure"); a scenario name that is a list stays a list ("đặt cọc combo du lịch, vé
+  máy bay, hàng giá rẻ trên trang giả" for a camera, a card reader or lemon seedlings); one text keeps the other
+  side's "nó" from the customer's words ("đóng viện phí cho bạn nó"), one has the other side say what the customer
+  wrote ("người kia xưng là bác sĩ, bảo vợ bạn được truyền máu ở bệnh viện"), one says "trước khi chuyển" twice; in
+  the extra draws, 1 of 135 runs the clause and the customer's words together ("tiền đặt cọc cọc trước 1 triệu để
+  giữ hàng") and 1 of 3 on one input drops "người kia xưng là" ("anh bên thuế gọi điện cho bạn").
 
 Run / report: the input builder, the comparison script and the 45 pairs are not in the archive.
 
-What this does not show: one wording per prompt and input, from a model that is not deterministic (the old prompt's
-counts moved by up to 5 between rounds); on a later run one of the 45 texts opened its advice with "Để an toàn," on a
-request identical to the one counted above (the counter's word list has "an toàn"), and 0 of 8 more sends of that
-request did; the counts are pattern matches (field labels, ids, a word list) plus one reader; the try-outs'
-conversations ran on the fallback chat model; no customer has read the messages.
+What this does not show: one wording per prompt and input in the counted run, from a model that is not
+deterministic (the old prompt's counts moved by up to 5 between runs); with the first wording, a later run opened
+one text's advice with "Để an toàn," (the counter's word list has "an toàn") and 0 of 8 more sends of the same request
+did; the counts are pattern matches (field labels, ids, word lists) plus reading; the voice was judged by two
+readers, not by customers; the try-outs' conversations ran on the fallback chat model; no customer has read the
+messages.
 
 ## Limits that apply to the whole record
 
