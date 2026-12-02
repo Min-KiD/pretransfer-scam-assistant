@@ -447,6 +447,7 @@ def test_staff_report_story_table_has_words_next_to_the_ids(client, monkeypatch)
 
 # ---------------------------------------------------------------- login (U1)
 OPEN = {"/healthz", "/login", "/logout", "/"}  # every other route needs the login cookie
+STAFF_PAGES = ("/web/staff.html", "/web/staff-reports.html", "/web/staff-approvals.html")  # Tổng quan, Báo cáo, Phê duyệt
 
 
 def routes(app):
@@ -470,7 +471,10 @@ def test_every_route_but_health_needs_login(client):
             assert r.status_code == 401, (method, path, r.status_code)
         seen.add(path)
     assert {"/transfer/check", "/sessions", "/sessions/x/decision", "/staff/queue", "/web/index.html",
-            "/web/staff.html"} <= seen
+            *STAFF_PAGES} <= seen
+    for p in STAFF_PAGES:  # also when a page sits in web/, which the /web mount would serve to anyone without its route
+        r = anon.get(p)
+        assert r.status_code == 303 and r.headers["location"] == "/web/login.html", p
     assert anon.get("/healthz").status_code == 200 and anon.get("/web/login.html").status_code == 200
     raw = logged_in(client.app, "user1").cookies[auth.COOKIE]  # a customer's cookie with the name changed
     forged = TestClient(client.app)
@@ -479,13 +483,15 @@ def test_every_route_but_health_needs_login(client):
 
 
 def test_a_customer_gets_403_on_staff_routes(client):
+    from app import auth
     u = logged_in(client.app, "user1", follow_redirects=False)
-    staff = [(m, p) for m, p in routes(client.app) if p.startswith("/staff") or p == "/web/staff.html"]
-    assert len(staff) >= 4 and all(u.request(m, p).status_code == 403 for m, p in staff)
+    staff = [(m, p) for m, p in routes(client.app) if p.startswith("/staff") or p in STAFF_PAGES]
+    assert len(staff) >= 6 and all(u.request(m, p).status_code == 403 for m, p in staff)
+    assert all(auth.STAFF_TEXT in u.get(p).text for p in STAFF_PAGES)
     assert u.get("/web/index.html").status_code == 200
     assert u.get("/me").json() == {"ten": "user1", "vai": "khach"}
     assert client.get("/me").json() == {"ten": "admin", "vai": "nhan_vien"}
-    assert client.get("/web/staff.html").status_code == 200
+    assert all(client.get(p).status_code == 200 for p in STAFF_PAGES)
 
 
 def test_login_cookie_is_httponly_lax_14_days_and_secure_over_https(client, monkeypatch):
@@ -526,7 +532,9 @@ def test_no_route_returns_or_logs_the_password(client, caplog):
                      {"ten": "user1", "mat_khau": PASSWORD}):
             r = anon.post("/login", json=body)
             texts += [r.text, str(r.headers)]
-        texts += [anon.get(p).text for p in ("/me", "/healthz", "/web/index.html", "/web/login.html", "/web/staff.html")]
+        texts += [anon.get(p).text for p in ("/me", "/healthz", "/web/index.html", "/web/login.html", *STAFF_PAGES,
+                                             "/web/staff.js")]
+        texts += [client.get(p).text for p in STAFF_PAGES]  # as the admin
     assert not [t for t in texts if PASSWORD in t] and PASSWORD not in caplog.text
 
 

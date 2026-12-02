@@ -9,7 +9,8 @@ routes need the admin login):
   staff     GET /staff/clusters, /staff/queue, /staff/abandoned, /staff/reports/{rid}, /staff/skips;
             POST /staff/accounts/{so_tk}/label, /staff/reset
   login     POST /login; GET /logout, /me
-  pages     GET /, /web/index.html, /web/staff.html (logged in), the rest of web/ (StaticFiles)
+  pages     GET /, /web/index.html (logged in); /web/staff.html, /web/staff-reports.html, /web/staff-approvals.html
+            (admin); the rest of web/ (StaticFiles)
   health    GET /healthz
 """
 from __future__ import annotations
@@ -697,7 +698,8 @@ def _page(request: Request, name: str, staff: bool = False):
     return FileResponse(WEB / name)
 
 
-# Before the /web mount, which serves the rest of web/ (the login page, the style sheet) to anyone.
+# Before the /web mount, which serves the rest of web/ (the login page, the style sheet, the staff pages' script) to
+# anyone.
 @app.get("/web/index.html")
 def customer_page(request: Request):
     return _page(request, "index.html")
@@ -706,6 +708,16 @@ def customer_page(request: Request):
 @app.get("/web/staff.html")
 def staff_page(request: Request):
     return _page(request, "staff.html", staff=True)
+
+
+@app.get("/web/staff-reports.html")
+def staff_reports_page(request: Request):
+    return _page(request, "staff-reports.html", staff=True)
+
+
+@app.get("/web/staff-approvals.html")
+def staff_approvals_page(request: Request):
+    return _page(request, "staff-approvals.html", staff=True)
 
 
 @app.get("/")
