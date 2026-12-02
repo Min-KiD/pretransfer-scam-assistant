@@ -6,7 +6,7 @@
 <title>Chuyển tiền · Kiểm tra trước khi chuyển</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="customer">
 <header class="topbar">
   <div class="row"><h1>Chuyển tiền đến ngân hàng</h1><span id="who" class="pill hidden"></span></div>
   <div class="sub">
@@ -23,6 +23,7 @@
     <div id="tryout_list"></div>
   </details>
 
+  <div class="phone">
   <section id="transfer" class="card">
     <h2>Người nhận và số tiền</h2>
     <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" inputmode="numeric"
@@ -64,6 +65,7 @@
     </div>
     <p id="done_note" class="muted"></p>
   </section>
+  </div>
 </main>
 <footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
 
@@ -116,8 +118,12 @@ fetch("/me").then(r => r.ok ? r.json() : null).then(u => {
 });
 
 // "Gợi ý dùng thử" (web/samples/tryouts.json): a button only fills the fields and the input; sending stays the
-// customer's, through the same form as typing.
-if (matchMedia("(min-width: 900px)").matches) $("tryouts").open = true;
+// customer's, through the same form as typing. From 900 px wide the list is a column next to the phone frame and
+// stays open (style.css); on a phone it is the folding card above the form, open only when the customer opens it.
+const WIDE = matchMedia("(min-width: 900px)");
+if (WIDE.matches) $("tryouts").open = true;
+WIDE.addEventListener("change", (e) => { if (e.matches) $("tryouts").open = true; });
+$("tryouts").addEventListener("toggle", () => { if (WIDE.matches && !$("tryouts").open) $("tryouts").open = true; });
 fetch("samples/tryouts.json").then(r => r.ok ? r.json() : []).then(list => {
   for (const t of list) {
     const d = document.createElement("div");
@@ -153,7 +159,8 @@ function useTryout(t) {
   pending = t;
   pendingImg = null;
   note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện sẽ nằm sẵn trong ô trả lời.`);
-  $("transfer").scrollIntoView({behavior: "smooth", block: "start"});
+  // On a phone the form is below the list: bring it up. On a wide screen it is beside the list: scroll only if needed.
+  $("transfer").scrollIntoView({behavior: "smooth", block: WIDE.matches ? "nearest" : "start"});
 }
 function useSample(t) {
   if (chatOpenFor(t.so_tk)) { attachSample(t.anh); return; }

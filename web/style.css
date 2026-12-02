@@ -1,6 +1,7 @@
 /* The demo's look (U4): colours and the MoMo Trust typeface (web/fonts, SIL Open Font License) after the wallet
-   app's own screens; our own page, no logo or illustration from the app. Mobile first (390 px); on a computer the
-   customer page is a phone-width column on the grey page. The staff page keeps a desktop layout (body.wide). */
+   app's own screens; our own page, no logo or illustration from the app. Mobile first (390 px); from 900 px the
+   customer page is a phone-like frame with the try-outs in a column beside it. The staff pages keep a desktop layout
+   (body.wide). */
 @font-face { font-family: "MoMo Trust Sans"; src: url("fonts/MomoTrustSans-Regular.ttf") format("truetype");
   font-weight: 400; font-display: swap; }
 @font-face { font-family: "MoMo Trust Sans"; src: url("fonts/MomoTrustSans-Medium.ttf") format("truetype");
@@ -216,4 +217,20 @@ label.inline { display: inline; margin: 0 0 0 6px; }
 
 @media (min-width: 900px) {
   .topbar { padding-top: 20px; }
+  /* Customer page: the phone-like frame (transfer, result, chat) on the left, "Gợi ý dùng thử" open on the right,
+     kept in view while the chat grows (its own scroll when taller than the window). Same order in the page as on a
+     phone, where the list is the folding card above the form. */
+  body.customer .topbar .row, body.customer .topbar .sub, body.customer footer.demo { max-width: 884px; }
+  body.customer main { max-width: 908px; display: grid; grid-template-columns: 430px minmax(0, 1fr); column-gap: 24px;
+    align-items: start; }
+  body.customer .phone { grid-column: 1; grid-row: 1; min-height: 560px; background: var(--page);
+    border: 1px solid #DCDCE4; border-radius: 32px; padding: 14px 12px 2px; box-shadow: 0 10px 30px rgba(48, 42, 48, .10); }
+  body.customer #tryouts { grid-column: 2; grid-row: 1; position: sticky; top: 12px; max-height: calc(100vh - 24px);
+    overflow-y: auto; margin-bottom: 0; }
+  body.customer #tryouts > summary { cursor: default; pointer-events: none; }
+  body.customer #tryouts > summary::after { content: none; }
+  /* The red confirm question: a centred dialog instead of a bottom sheet (no drag handle). */
+  .sheet-bg { align-items: center; }
+  .sheet { border-radius: 20px; padding-top: 16px; }
+  .sheet::before { content: none; }
 }
