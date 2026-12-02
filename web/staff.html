@@ -8,8 +8,8 @@
 </head>
 <body class="wide">
 <header class="topbar"><div class="row"><h1>Trang nhân viên</h1>
-  <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload">Tải lại</button>
-  <button id="reset">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
+  <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload" class="pill">Tải lại</button>
+  <button id="reset" class="pill">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
   <nav class="sub staff-nav"><a href="staff.html" aria-current="page">Tổng quan</a><a href="staff-reports.html">Báo cáo</a>
     <a href="staff-approvals.html">Phê duyệt</a></nav></header>
 <main>
@@ -41,7 +41,7 @@ const num = (v) => v == null ? "-" : String(v);
 function counts() {
   const verdicts = Object.keys(MUC).map(m => `<a href="staff-reports.html?muc=${m}">${num(C.muc && C.muc[m])} ${
     esc(MUC[m].toLowerCase())}</a>`).join(" · ");
-  const card = (href, n, title, sub = "") => `<div class="count"><a href="${href}"><b class="n">${num(n)}</b>
+  const card = (href, n, title, sub = "") => `<div class="count${n === 0 ? " zero" : ""}"><a href="${href}"><b class="n">${num(n)}</b>
     <span>${title}</span></a>${sub ? `<small class="muted">${sub}</small>` : ""}</div>`;
   $("counts").innerHTML = [
     card("staff-approvals.html#cho-duyet", C.graph, "Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định"),

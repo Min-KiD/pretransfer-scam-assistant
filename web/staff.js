@@ -61,8 +61,10 @@ function startPage(loaders) {
   };
   refresh();
 }
-const labelButtons = (so_tk) => `<button onclick="label('${esc(so_tk)}','duyet')">Duyệt nhãn lừa đảo (Đỏ)</button>
-  <button onclick="label('${esc(so_tk)}','go')">Không phải lừa đảo</button>`;
+// red: an account already confirmed as a scam gets no "approve red" (it would change nothing), only the way back
+const labelButtons = (so_tk, red = false) => `${red ? "" : `<button onclick="label('${esc(so_tk)}','duyet')" aria-label="Duyệt nhãn lừa đảo (Đỏ) cho tài khoản ${
+  esc(so_tk)}">Duyệt nhãn lừa đảo (Đỏ)</button>`}
+  <button class="quiet" onclick="label('${esc(so_tk)}','go')" aria-label="Tài khoản ${esc(so_tk)} không phải lừa đảo">Không phải lừa đảo</button>`;
 async function label(so_tk, act) {
   try { await call(`/staff/accounts/${so_tk}/label`, {hanh_dong: act}); } catch (e) { alert(e.message); return; }
   closeDetail();
@@ -114,11 +116,15 @@ async function openReport(id, over = false) {
   const ev = L.bang_chung.map(e => `<li><b>${esc(e.ten_truong)}</b>: ${words(e.nhan_gia_tri)} (${esc(e.nhan_nguon)})${
     e.trich ? `: "${esc(e.trich)}"` : ""}</li>`).join("");
   showDetail(`Báo cáo #${r.id} - tài khoản ${r.so_tk}`, `
-    <p>Tài khoản: ${esc(r.ho_so.cau.join(" "))}</p>
-    <p>Kết luận: ${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}${
-      similar(k.san_kho_phan_biet && (names[k.san_kho_phan_biet] || k.san_kho_phan_biet))}; tình huống ${
-      scenario(k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet, names[k.top] || k.top, k.du_doan, names)}. Người dùng bấm: <b>${nut(r.nut)}</b>. Số tiền: ${money(n.so_tien)}.</p>
-    <p>Điểm tham khảo (Jev): ${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</p>
+    <dl class="fact-rows">
+      <dt>Kết luận</dt><dd>${muc(k.muc)}${r.dung_som ? " (khách dừng sớm)" : ""}${floor(k.san_do_thi, k.du_doan)}${
+        similar(k.san_kho_phan_biet && (names[k.san_kho_phan_biet] || k.san_kho_phan_biet))}</dd>
+      <dt>Tình huống</dt><dd>${scenario(k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet, names[k.top] || k.top, k.du_doan, names)}</dd>
+      <dt>Người dùng bấm</dt><dd><b>${nut(r.nut)}</b></dd>
+      <dt>Số tiền</dt><dd>${money(n.so_tien)}</dd>
+      <dt>Tài khoản</dt><dd>${esc(r.ho_so.cau.join(" "))}</dd>
+      <dt>Điểm tham khảo (Jev)</dt><dd>${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</dd>
+    </dl>
     <h3>Bảng câu chuyện</h3>${rows ? `<table><tr><th>Trường</th><th>Giá trị</th><th>Nguồn</th></tr>${rows}</table>`
       : "<p class='muted'>Báo cáo mẫu, không có hội thoại.</p>"}
     ${L.khong_chac.length ? `<p>Chưa chắc (các nguồn lệch nhau): ${L.khong_chac.map(x => esc(x.ten_truong)).join(", ")}</p>` : ""}
@@ -139,11 +145,22 @@ function slice(items, page, size) {
           to: Math.min(items.length, (page + 1) * size), n: items.length};
 }
 function pager(el, s, go) {
+  if (s.pages < 2) { el.innerHTML = ""; return; }  // one page: nothing to page through
   el.innerHTML = s.n > 0 ? `<button type="button" ${s.page === 0 ? "disabled" : ""}>‹ Trước</button>
     <span>${s.from}-${s.to} / ${s.n}</span><button type="button" ${s.page >= s.pages - 1 ? "disabled" : ""}>Sau ›</button>` : "";
   const [prev, next] = el.querySelectorAll("button");
   if (prev) { prev.onclick = () => go(s.page - 1); next.onclick = () => go(s.page + 1); }
 }
+// Each cell of a row table gets its column's name (data-label): on a phone the table stacks, one block per row,
+// and the name shows above the value. Any table.rows a page draws is labelled when it lands in the page.
+function labelRows(t) {
+  const heads = [...t.querySelectorAll("tr:first-child > th")].map(th => th.textContent.trim());
+  for (const tr of t.querySelectorAll("tr:not(:first-child)")) [...tr.children].forEach((td, i) => {
+    if (heads[i]) td.dataset.label = heads[i];
+  });
+}
+new MutationObserver(() => document.querySelectorAll("table.rows").forEach(labelRows))
+  .observe(document.body, {childList: true, subtree: true});
 // A click anywhere on a table row opens its detail (open(row)); buttons in the row keep their own action.
 function rowClicks(el, open) {
   el.onclick = (e) => {
