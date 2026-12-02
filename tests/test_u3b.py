@@ -241,8 +241,8 @@ def test_seed_is_idempotent_and_reset_gives_the_same_state_twice(app_db):
 
 def test_demo_world_has_nothing_after_the_load_and_a_clear_takes_light_yellow_off(app_db):
     """The shipped world: no report, transfer or opening time after the load (the first file's report times were a
-    day count too large, so a staff clear looked older than the seed reports), and "Không phải lừa đảo" on each
-    light-yellow seed account takes it out of the staff list."""
+    day count too large, so a staff clear looked older than the seed reports), no account opened after its first
+    report or transfer, and "Không phải lừa đảo" on each light-yellow seed account takes it out of the staff list."""
     import time
 
     from app import seed
@@ -252,6 +252,10 @@ def test_demo_world_has_nothing_after_the_load_and_a_clear_takes_light_yellow_of
     loaded = time.time()
     for table, col in (("reports", "tao_luc"), ("transfers", "tao_luc"), ("account_labels", "mo_luc")):
         assert db.q(f"SELECT MAX({col}) AS t FROM {table}")[0]["t"] <= loaded, table
+    late = db.q("SELECT a.so_tk FROM account_labels a JOIN (SELECT so_tk AS k, tao_luc AS t FROM reports UNION ALL "
+                "SELECT tu, tao_luc FROM transfers UNION ALL SELECT den, tao_luc FROM transfers) f ON f.k = a.so_tk "
+                "WHERE a.mo_luc IS NOT NULL GROUP BY a.so_tk HAVING MAX(a.mo_luc) > MIN(f.t)")
+    assert late == []
     light = [x["so_tk"] for x in light_yellow_pending(db)]
     assert light
     staff = login(app, "admin")

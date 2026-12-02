@@ -75,6 +75,13 @@ def _at(day: int, frac: float) -> float:
     return day - 1 + frac
 
 
+def _down4(x: float) -> float:
+    """x rounded down to four decimals, so a written opening time is never after the first activity written with five
+    (round first: a plain floor of x * 1e4 drops a unit when the product lands just below a whole number)."""
+    r = round(x, 4)
+    return r if r <= x else round(r - 1e-4, 4)
+
+
 def load_source(src: Path, transfers: Path) -> dict[str, Any]:
     reports = [r for r in _jsonl(src / "reports.jsonl") if r["day"] <= END]
     for r in reports:
@@ -261,7 +268,7 @@ def world_file(data: dict[str, Any], pick: dict[str, Any]) -> dict[str, Any]:
         a = accounts[k]
         bank, holder = _name(k, a["loai"], a["gt_role"] == "normal_merchant")
         out_accounts.append({"so_tk": k, "ngan_hang": bank, "chu_tk": holder, "loai": a["loai"],
-                             "mo": round(opened_at(a, pick["first"]), 4)})
+                             "mo": _down4(opened_at(a, pick["first"]))})
     transfers = [[x["from"], x["to"], int(x["amount"]), round(x["at"], 5)] for x in data["transfers"]
                  if x["to"] in kept]  # all the money a kept account received; sent money only to kept accounts
     transfers.sort(key=lambda x: x[3])
