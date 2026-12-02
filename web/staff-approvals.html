@@ -17,9 +17,9 @@
   <section class="card" id="cho-duyet">
     <h2>Chờ nhân viên quyết định</h2>
     <details class="about"><summary>Hai nhóm tài khoản này là gì</summary>
-    <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: dùng chung trực tiếp một số điện thoại
-      hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên duyệt
-      hoặc gỡ.</p>
+    <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: có liên kết trực tiếp với tài khoản đỏ
+      (qua SĐT, link, số TK phụ hoặc dòng tiền) trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên
+      duyệt hoặc gỡ.</p>
     <p class="muted"><b>Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")</b>: khách đó thấy câu nhắc
       riêng; khách khác thấy một lời nhắc nhẹ, không có băng vàng (tắt bằng LIGHT_YELLOW_OTHERS=khong). Khách thứ hai thì
       tài khoản chuyển vàng cho mọi người. Gỡ thì xoá số đếm, xoá lời nhắc và không tự gắn vàng lại.</p>
@@ -28,8 +28,8 @@
   </section>
   <section class="card" id="cum">
     <h2>Cụm báo cáo</h2>
-    <p class="muted">Cụm được tách bằng đồ thị Louvain sau khi lọc siêu nút công cộng (Shopee, tổng đài...). Điểm đồ thị
-      (lan nhiều bước từ tài khoản đỏ) chỉ để xếp thứ tự, không gắn nhãn.</p>
+    <p class="muted">Cụm được tách bằng đồ thị Louvain đa tầng sau khi lọc siêu nút công cộng (Shopee, tổng đài...). Điểm
+      GBDT chỉ để xếp thứ tự ưu tiên, không tự gắn nhãn đỏ thay nhân viên.</p>
     <p id="hubs_note" class="muted"></p>
     <h3>Cụm vụ việc từ báo cáo</h3>
     <div id="clusters"></div>
@@ -61,8 +61,8 @@ function drawPending() {
       cells(a).map(c => `<td class="num">${c}</td>`).join("")}<td class="act">${labelButtons(a.so_tk)}</td></tr>`).join("")}</table>`
       : `<p class="muted">${empty}</p>`}</section>`;
   $("pending").innerHTML =
-    queue("Tài khoản đồ thị gắn vàng", "", g.map(a => [`g${a.so_tk}`, a]), ["Điểm đồ thị", "Báo cáo"],
-      (a) => [a.diem_do_thi, reportsOf(a.so_tk).length], "Không có tài khoản nào chờ.")
+    queue("Tài khoản đồ thị gắn vàng", "", g.map(a => [`g${a.so_tk}`, a]), ["Điểm GBDT", "Báo cáo"],
+      (a) => [gbdtScore(a.diem_do_thi), reportsOf(a.so_tk).length], "Không có tài khoản nào chờ.")
     + queue("Tài khoản vàng nhạt", 'Mới 1 khách có kết luận "giống chiêu lừa".', l.map(a => [`l${a.so_tk}`, a]),
       ['Khách kết luận "giống chiêu lừa"', "Báo cáo"], (a) => [a.so_khach, reportsOf(a.so_tk).length],
       "Không có tài khoản nào.");
@@ -73,10 +73,10 @@ function drawClusters() {
   const accounts = (c) => c.tai_khoan.slice(0, 3).map(a => a.so_tk).join(", ") +
     (c.tai_khoan.length > 3 ? ` và ${c.tai_khoan.length - 3} tài khoản khác` : "");
   $("clusters").innerHTML = s.n ? `<table class="rows"><tr><th>Cụm</th><th>Tài khoản trong cụm</th><th class="num">Báo cáo</th>
-    <th class="num">Kết luận "giống chiêu lừa"</th><th class="num">Điểm đồ thị cụm</th></tr>${s.rows.map((c, i) => {
+    <th class="num">Kết luận "giống chiêu lừa"</th><th class="num">Điểm GBDT cụm</th></tr>${s.rows.map((c, i) => {
       const at = s.from - 1 + i;
       return `<tr data-k="${at}"><td><a href="#">${at + 1}</a></td><td>${accounts(c)}</td><td class="num">${c.so_bao_cao}</td>
-        <td class="num">${c.giong_chieu_lua}</td><td class="num">${c.diem_do_thi > 0 ? `<b>${c.diem_do_thi}</b>` : "-"}</td></tr>`;
+        <td class="num">${c.giong_chieu_lua}</td><td class="num">${c.diem_do_thi > 0 ? gbdtScore(c.diem_do_thi) : "-"}</td></tr>`;
     }).join("")}</table>` : "<p class='muted'>Chưa có báo cáo.</p>";
   pager($("clusters_pager"), s, (p) => { page = p; drawClusters(); $("cum").scrollIntoView({block: "start"}); });
 }
@@ -89,38 +89,37 @@ async function openAccount(k) {
   if (!ho_so && reps.length) ho_so = (await call(`/staff/reports/${reps[0].id}`).catch(() => ({}))).ho_so;
   showDetail(`Tài khoản ${so_tk} - ${a.chu_tk || "chưa rõ chủ tài khoản"}`, `
     <dl class="fact-rows">
-      <dt>Nhãn</dt><dd>${nhan(a.nhan)} ${graph ? `<span class="muted">[đồ thị gắn vàng, điểm ${a.diem_do_thi}]</span>` : ""}</dd>
+      <dt>Nhãn</dt><dd>${nhan(a.nhan)}${graph ? ` <span class="muted">[đồ thị gắn vàng]</span>` : ""}</dd>
+      ${graph ? `<dt>Điểm GBDT</dt><dd>${gbdtScore(a.diem_do_thi)}</dd>` : ""}
       ${ho_so ? `<dt>Tài khoản</dt><dd>${esc(ho_so.cau.join(" "))}</dd>` : ""}
-      <dt>Vì sao ở đây</dt><dd>${graph ? "dùng chung trực tiếp một số điện thoại hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất 2 khách khác nhau."
-        : esc(a.ly_do)}</dd>
+      ${!graph ? `<dt>Vì sao ở đây</dt><dd>${esc(a.ly_do)}</dd>` : ""}
       ${!graph && a.khach.length ? `<dt>Khách</dt><dd>${a.khach.map(esc).join(", ")}</dd>` : ""}
       ${graph && a.sdt.length ? `<dt>SĐT</dt><dd>${a.sdt.map(esc).join(", ")}</dd>` : ""}${graph && a.link.length ? `<dt>Link</dt><dd>${a.link.map(esc).join(", ")}</dd>` : ""}
     </dl>
-    ${graph && a.bang_chung_do_thi.length ? `<h3>Bằng chứng</h3><ul>${a.bang_chung_do_thi.map(s => `<li><small>${esc(s)}</small></li>`).join("")}</ul>` : ""}
     <h3>Báo cáo về tài khoản này</h3>${reportTable(reps)}
     <div class="actions-row">${labelButtons(so_tk)}</div>`);
 }
 // A cluster: its numbers and shared contacts as label and value rows, then its accounts (one row each: who, the
-// account's facts and its path to a red account, its graph score, the two decisions) and its reports.
+// account's facts, its GBDT score, the two decisions) and its reports.
 function openCluster(at) {
   const c = R.cum[+at];
   if (!c) return;
-  const score = (a) => a.diem_do_thi > 0 ? a.diem_do_thi : "-";
+  const score = (a) => a.diem_do_thi > 0 ? gbdtScore(a.diem_do_thi) : "-";
   const acc = (a) => `<tr><td><b>${a.so_tk}</b><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}${
       a.dat_boi === "do_thi_tu_dong" ? ` <span class="tag floor">Đồ thị tự gắn vàng</span>` : ""}</span></td>
-    <td class="muted small">${a.ho_so ? esc(a.ho_so.cau.join(" ")) : ""}${a.bang_chung_do_thi && a.bang_chung_do_thi.length
-      ? `<span class="path">${esc(a.bang_chung_do_thi[0])}</span>` : ""}</td>
+    <td class="muted small">${a.ho_so ? esc(a.ho_so.cau.join(" ")) : ""}</td>
     <td class="num">${score(a)}</td><td class="act stack-act">${labelButtons(a.so_tk, a.nhan === "da_xac_nhan")}</td></tr>`;
   showDetail(`Cụm ${+at + 1}`, `
     <dl class="fact-rows">
       <dt>Tài khoản</dt><dd>${c.tai_khoan.length}</dd>
       <dt>Báo cáo</dt><dd>${c.so_bao_cao}, trong đó ${c.giong_chieu_lua} kết luận "giống chiêu lừa"</dd>
-      ${c.diem_do_thi > 0 ? `<dt>Điểm đồ thị cụm</dt><dd><b>${c.diem_do_thi}</b></dd>` : ""}
+      ${c.diem_do_thi > 0 ? `<dt>Điểm GBDT cụm</dt><dd>${gbdtScore(c.diem_do_thi)}</dd>` : ""}
       ${c.sdt.length ? `<dt>SĐT dùng chung</dt><dd class="chips">${c.sdt.map(x => `<span>${esc(x)}</span>`).join("")}</dd>` : ""}
       ${c.link.length ? `<dt>Link dùng chung</dt><dd class="chips">${c.link.map(x => `<span>${esc(x)}</span>`).join("")}</dd>` : ""}
+      ${c.tk_phu && c.tk_phu.length ? `<dt>TK phụ liên quan</dt><dd class="chips">${c.tk_phu.map(x => `<span>${esc(x)}</span>`).join("")}</dd>` : ""}
     </dl>
     <h3>Tài khoản trong cụm</h3>
-    <table class="rows panel-table"><tr><th>Tài khoản</th><th>Hồ sơ và đường tới tài khoản đỏ</th><th class="num">Điểm đồ thị</th>
+    <table class="rows panel-table"><tr><th>Tài khoản</th><th>Hồ sơ</th><th class="num">Điểm GBDT</th>
       <th class="act"><span class="sr">Quyết định</span></th></tr>${c.tai_khoan.map(acc).join("")}</table>
     <h3>Báo cáo trong cụm</h3>${reportTable(c.bao_cao)}`);
 }
