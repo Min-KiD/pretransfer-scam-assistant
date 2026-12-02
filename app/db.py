@@ -47,6 +47,20 @@ CREATE TABLE IF NOT EXISTS transfers (
 CREATE INDEX IF NOT EXISTS transfers_den ON transfers (den, tao_luc);
 CREATE INDEX IF NOT EXISTS transfers_tu ON transfers (tu, den);
 CREATE TABLE IF NOT EXISTS khach_tk (khach TEXT PRIMARY KEY, so_tk TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS graph_edges (
+  src TEXT NOT NULL, dst TEXT NOT NULL, edge_type TEXT NOT NULL, clue_val TEXT NOT NULL,
+  weight REAL NOT NULL, count INTEGER NOT NULL DEFAULT 1, last_ts REAL NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (src, dst, edge_type, clue_val));
+CREATE INDEX IF NOT EXISTS graph_edges_src ON graph_edges (src, edge_type);
+CREATE INDEX IF NOT EXISTS graph_edges_dst ON graph_edges (dst, edge_type);
+CREATE TABLE IF NOT EXISTS graph_node_scores (
+  so_tk TEXT PRIMARY KEY, risk_score REAL NOT NULL, feature_json TEXT NOT NULL,
+  cluster_id TEXT, evidence_json TEXT NOT NULL, contributions_json TEXT NOT NULL,
+  model_version TEXT, updated_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS graph_clusters (
+  cluster_id TEXT PRIMARY KEY, risk_score REAL NOT NULL, accounts_json TEXT NOT NULL,
+  summary_json TEXT NOT NULL, updated_at REAL NOT NULL);
 """
 # U3b: transfers between accounts, loai `the_gioi` (the demo world, app/demo_world.json) or `demo` (a mock transfer a
 # logged-in customer completed in the app); a demo transfer's nguon says where it came from (app/world.py: skip,
@@ -60,7 +74,8 @@ CREATE TABLE IF NOT EXISTS khach_tk (khach TEXT PRIMARY KEY, so_tk TEXT NOT NULL
 # (0-1, the mass on scam scenarios), Jev's pick, its probability, the Jev model version. NULL: no score.
 JEV_COLUMNS = (("jev_diem", "REAL"), ("jev_chon", "TEXT"), ("jev_p", "REAL"), ("jev_model", "TEXT"))
 # U2: the customer stopped the questions early (1), shown to staff.
-ADDED_COLUMNS = (*JEV_COLUMNS, ("dung_som", "INTEGER NOT NULL DEFAULT 0"))
+# Multi-relation graph upgrade: `tk_phu` stores secondary/backup bank accounts extracted from screenshots & chat.
+ADDED_COLUMNS = (*JEV_COLUMNS, ("dung_som", "INTEGER NOT NULL DEFAULT 0"), ("tk_phu", "TEXT NOT NULL DEFAULT '[]'"))
 # U1: the logged-in customer's user name (app/auth.py) on sessions and reports; NULL on rows from before U1 and on the
 # demo reports. Added in place to a file made before it.
 KHACH_TABLES = ("sessions", "reports")
@@ -181,14 +196,41 @@ class DB:
         return self.q("SELECT role, text, co_anh, ts FROM messages WHERE session_id=? ORDER BY id", (sid,))
 
     # reports
-    def add_report(self, sid, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, dung_som: bool = False) -> int:
+    def add_report(
+        self,
+        sid,
+        so_tk,
+        muc,
+        kich_ban,
+        nut,
+        sdt,
+        link,
+        noi_dung,
+        dung_som: bool = False,
+        tk_phu: list[str] | None = None,
+    ) -> int:
         """One report per session: a second call for the same session leaves the first and returns its id. The
         report's khach is its session's (sessions.khach, the logged-in customer who made it): NULL for a demo
         report, which has no session row."""
-        self.x("INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, noi_dung, tao_luc, dung_som, khach) "
-               "VALUES (?,?,?,?,?,?,?,?,?,?, (SELECT khach FROM sessions WHERE id=?)) ON CONFLICT(session_id) DO NOTHING",
-               (sid, so_tk, muc, kich_ban, nut, json.dumps(sdt), json.dumps(link),
-                json.dumps(noi_dung, ensure_ascii=False), time.time(), int(dung_som), sid))
+        self.x(
+            "INSERT INTO reports (session_id, so_tk, muc, kich_ban, nut, sdt, link, tk_phu, noi_dung, tao_luc, "
+            "dung_som, khach) VALUES (?,?,?,?,?,?,?,?,?,?,?, (SELECT khach FROM sessions WHERE id=?)) "
+            "ON CONFLICT(session_id) DO NOTHING",
+            (
+                sid,
+                so_tk,
+                muc,
+                kich_ban,
+                nut,
+                json.dumps(sdt),
+                json.dumps(link),
+                json.dumps(tk_phu or []),
+                json.dumps(noi_dung, ensure_ascii=False),
+                time.time(),
+                int(dung_som),
+                sid,
+            ),
+        )
         return self.report_id(sid)
 
     def report_id(self, sid: str) -> int | None:
@@ -216,17 +258,22 @@ class DB:
     def reports(self) -> list[dict]:
         rows = self.q("SELECT * FROM reports ORDER BY id")
         for r in rows:
-            r["sdt"], r["link"], r["noi_dung"] = json.loads(r["sdt"]), json.loads(r["link"]), json.loads(r["noi_dung"])
+            r["sdt"] = json.loads(r["sdt"])
+            r["link"] = json.loads(r["link"])
+            r["tk_phu"] = json.loads(r.get("tk_phu") or "[]")
+            r["noi_dung"] = json.loads(r["noi_dung"])
         return rows
 
     def report_clues(self) -> list[dict]:
         """Every report without its content: what the account graph (M4) and the report rule (U2) need, cheap at
         thousands of reports; san_kho_phan_biet: the look-alike floor lowered it (the scam scenario's id, else None)."""
-        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tao_luc, khach, "
+        rows = self.q("SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tk_phu, tao_luc, khach, "
                       "json_extract(noi_dung, '$.ket_luan.san_kho_phan_biet') AS san_kho_phan_biet FROM reports "
                       "ORDER BY id")
         for r in rows:
-            r["sdt"], r["link"] = json.loads(r["sdt"]), json.loads(r["link"])
+            r["sdt"] = json.loads(r["sdt"])
+            r["link"] = json.loads(r["link"])
+            r["tk_phu"] = json.loads(r.get("tk_phu") or "[]")
         return rows
 
     # graph alerts (auto-promoted yellow accounts awaiting human review, including 0-report accounts)
@@ -303,3 +350,133 @@ class DB:
     def own_account(self, khach: str) -> str | None:
         r = self.q("SELECT so_tk FROM khach_tk WHERE khach=?", (khach,))
         return r[0]["so_tk"] if r else None
+
+    def all_transfers(self) -> list[dict]:
+        """All recorded transfers (world history + app transfers), ordered chronologically."""
+        return self.q("SELECT id, tu, den, so_tien, tao_luc, loai, nguon, phien FROM transfers ORDER BY tao_luc, id")
+
+    # persistent multi-relation graph tables (graph_edges, graph_node_scores, graph_clusters)
+    def graph_watermark(self) -> tuple[int, int, int, int, int, float, int]:
+        """Fast DB state fingerprint so the in-RAM graph detects external/direct DB writes cleanly."""
+        with self.lock:
+            rc, rmax, rnut = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(id), 0), SUM(CASE WHEN nut IS NOT NULL THEN 1 ELSE 0 END) FROM reports"
+            ).fetchone()
+            tc, tmax = self.conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0) FROM transfers").fetchone()
+            ac, amax = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(MAX(cap_nhat), 0.0) FROM account_labels"
+            ).fetchone()
+        return (int(rc), int(rmax), int(rnut or 0), int(tc), int(tmax), round(float(amax), 6), int(ac))
+
+    def replace_graph_edges(self, rows: list[dict]):
+        with self.transaction():
+            self.conn.execute("DELETE FROM graph_edges")
+            if rows:
+                self.conn.executemany(
+                    "INSERT OR REPLACE INTO graph_edges (src, dst, edge_type, clue_val, weight, count, last_ts, active) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    [
+                        (r["src"], r["dst"], r["edge_type"], r["clue_val"], float(r["weight"]),
+                         int(r.get("count", 1)), float(r["last_ts"]), int(r.get("active", 1)))
+                        for r in rows
+                    ],
+                )
+
+    def upsert_graph_edges(self, rows: list[dict]):
+        if not rows:
+            return
+        with self.transaction():
+            self.conn.executemany(
+                "INSERT INTO graph_edges (src, dst, edge_type, clue_val, weight, count, last_ts, active) "
+                "VALUES (?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(src, dst, edge_type, clue_val) DO UPDATE SET "
+                "weight=excluded.weight, count=excluded.count, last_ts=excluded.last_ts, active=excluded.active",
+                [
+                    (r["src"], r["dst"], r["edge_type"], r["clue_val"], float(r["weight"]),
+                     int(r.get("count", 1)), float(r["last_ts"]), int(r.get("active", 1)))
+                    for r in rows
+                ],
+            )
+
+    def graph_edges(self, *, active_only: bool = True) -> list[dict]:
+        sql = "SELECT * FROM graph_edges WHERE active=1" if active_only else "SELECT * FROM graph_edges"
+        return self.q(sql)
+
+    def upsert_graph_node_scores(self, rows: list[dict]):
+        if not rows:
+            return
+        with self.transaction():
+            self.conn.executemany(
+                "INSERT INTO graph_node_scores "
+                "(so_tk, risk_score, feature_json, cluster_id, evidence_json, contributions_json, model_version, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(so_tk) DO UPDATE SET "
+                "risk_score=excluded.risk_score, feature_json=excluded.feature_json, "
+                "cluster_id=COALESCE(excluded.cluster_id, graph_node_scores.cluster_id), "
+                "evidence_json=excluded.evidence_json, contributions_json=excluded.contributions_json, "
+                "model_version=excluded.model_version, updated_at=excluded.updated_at",
+                [
+                    (
+                        r["so_tk"],
+                        float(r["risk_score"]),
+                        json.dumps(r.get("features") or {}, ensure_ascii=False),
+                        r.get("cluster_id"),
+                        json.dumps(r.get("evidence") or [], ensure_ascii=False),
+                        json.dumps(r.get("contributions") or {}, ensure_ascii=False),
+                        r.get("model_version"),
+                        float(r.get("updated_at") or time.time()),
+                    )
+                    for r in rows
+                ],
+            )
+
+    def graph_node_score(self, so_tk: str) -> dict | None:
+        rows = self.q("SELECT * FROM graph_node_scores WHERE so_tk=?", (so_tk,))
+        if not rows:
+            return None
+        r = rows[0]
+        r["features"] = json.loads(r["feature_json"])
+        r["evidence"] = json.loads(r["evidence_json"])
+        r["contributions"] = json.loads(r["contributions_json"])
+        return r
+
+    def graph_node_scores(self) -> list[dict]:
+        rows = self.q("SELECT * FROM graph_node_scores ORDER BY risk_score DESC, so_tk")
+        for r in rows:
+            r["features"] = json.loads(r["feature_json"])
+            r["evidence"] = json.loads(r["evidence_json"])
+            r["contributions"] = json.loads(r["contributions_json"])
+        return rows
+
+    def replace_graph_clusters(self, rows: list[dict]):
+        now = time.time()
+        with self.transaction():
+            self.conn.execute("DELETE FROM graph_clusters")
+            if rows:
+                self.conn.executemany(
+                    "INSERT INTO graph_clusters (cluster_id, risk_score, accounts_json, summary_json, updated_at) "
+                    "VALUES (?,?,?,?,?)",
+                    [
+                        (
+                            r["cluster_id"],
+                            float(r["risk_score"]),
+                            json.dumps(r["accounts"], ensure_ascii=False),
+                            json.dumps(r["summary"], ensure_ascii=False),
+                            float(r.get("updated_at") or now),
+                        )
+                        for r in rows
+                    ],
+                )
+
+    def graph_clusters(self) -> list[dict]:
+        rows = self.q("SELECT * FROM graph_clusters ORDER BY risk_score DESC, cluster_id")
+        for r in rows:
+            r["accounts"] = json.loads(r["accounts_json"])
+            r["summary"] = json.loads(r["summary_json"])
+        return rows
+
+    def clear_graph_tables(self):
+        with self.transaction():
+            self.conn.execute("DELETE FROM graph_edges")
+            self.conn.execute("DELETE FROM graph_node_scores")
+            self.conn.execute("DELETE FROM graph_clusters")
