@@ -12,9 +12,14 @@ app/build_world.py
 !e7/service.py
 !e7/one_step.py
 !e7/graph_engine.py
+!e7/multigraph.py
+!e7/scorer.py
+!e7/worker.py
+!e7/artifacts/graph_gbdt.joblib
 !scenarios/*.yaml
 !web/*.html
 !web/*.css
+!web/*.js
 !web/fonts/*.ttf
 !web/fonts/OFL.txt
 !web/samples/*.png
