@@ -98,17 +98,17 @@ real images to Docker Hub, under the rehearsal tag's name.
 Requirements: one NVIDIA GPU with at least 16 GB (rehearsed on a 16 GB card; 24 GB gives the OCR more room), driver
 580 or newer (the torch build needs CUDA 13.0: pick a CUDA 13 image/host), outbound internet, and disk for
 `STATE_DIR`: on an ordinary disk 40 GB (26 GB used on the rehearsal server: 14 GB of venvs, 3 GB of package cache,
-8 GB of base model); on a rented pod's network volume 80 GB, because the same install took about 35 GB there, about
-44 GB with uv's cache (the venvs about 1.8 times their size on an ordinary disk), and a 50 GB volume ran into its
-quota. `STATE_DIR/uv-cache` may be deleted after a successful install: it only speeds up a later reinstall. No inbound
-port. Root is not needed if `ssh`, `curl` and `gcc` are there (Triton compiles a small C stub when vLLM starts); as
-root on a bare image the script installs them.
+8 GB of base model); on a rented pod's volume disk (a network mount) 80 GB, because the same install took about 35
+GB there, about 44 GB estimated with uv's cache (the venvs about 1.8 times their size on an ordinary disk), and a 50
+GB volume disk ran into its quota. `STATE_DIR/uv-cache` may be deleted after a successful install: it only speeds up
+a later reinstall. No inbound port. Root is not needed if `ssh`, `curl` and `gcc` are there (Triton compiles a small
+C stub when vLLM starts); as root on a bare image the script installs them.
 
 1. `git clone -b release <this repository> && cd pretransfer-scam-assistant`, or unpack the submission archive and
    `cd` into its folder
 2. The private tunnel key: copy it to `STATE_DIR/tunnel_key` (default `/workspace/pretransfer-gpu/tunnel_key` when
    `/workspace` exists, else `.cache/gpu/tunnel_key` in the checkout), or set `TUNNEL_KEY` to where it is. Some rented
-   volumes ignore `chmod`: on a rented pod `/workspace` is a network mount where every file stays mode 666, and ssh
+   disks ignore `chmod`: on a rented pod `/workspace` is a network mount where every file stays mode 666, and ssh
    refuses a private key that others can read. So `start.sh` never runs ssh from this file: at each start it copies
    the key with mode 600 to `/dev/shm/pretransfer-gpu-<uid>/tunnel_key` (memory of the box itself, a directory of mode
    700), checks that ssh accepts it, and removes the copy when it stops.
@@ -121,7 +121,7 @@ root on a bare image the script installs them.
    TUNNEL_HOST=<app box public IP>
    TUNNEL_HOSTKEY=ssh-ed25519 AAAA...   # from step 7 of the app box; without it the first key seen is trusted
    ```
-   `chmod 600 deploy/gpu/gpu.env`. On a volume that ignores `chmod` this has no effect: on a rented pod the checkout
+   `chmod 600 deploy/gpu/gpu.env`. On a disk that ignores `chmod` this has no effect: on a rented pod the checkout
    itself sits on `/workspace`, so `gpu.env`, which holds the model-repo token, stays readable by any user of the box;
    such a pod has one user.
 4. Start: `nohup bash deploy/gpu/start.sh > start.log 2>&1 &`, then `tail -f start.log` until `running`. A last line
@@ -133,11 +133,16 @@ The first start installs uv, vLLM 0.34.0 and the OCR packages into venvs on uv's
 minutes on the rehearsal server, whose link gave about 4 MB/s: a pod's link is usually much faster, so expect less),
 downloads the base model (8 GB, at `BASE_REVISION`) and the adapter (66,127,776 bytes, its sha256 checked; any other
 file stops the script), loads vLLM (95 s) and the OCR models (86 s, including their 158 MB download). A second start
-reuses all of it: 54 s from start to `running` (vLLM 41 s, OCR 10 s). If an install step fails on the network, run
-step 4 again: finished downloads stay in the package cache. On a rented pod (measured parts of the trial, not one
-clean cold run) the vLLM install took 2 min 14 s and the OCR install 1 min 23 s, and the downloads (8 GB) were done
-within 12 minutes of the start; on the next start the adapter was checked after 7 s, vLLM was ready after 8.5 minutes
-(first load from the network volume, plus compile) and the OCR service 2.5 minutes later (with its models' download).
+reuses all of it: on the rehearsal server (an ordinary disk) 54 s from start to `running` (vLLM 41 s, OCR 10 s); on a
+rented pod about 12 minutes per restart, during which the chat runs on the fallback model. If an install step fails
+on the network, run step 4 again: finished downloads stay in the package cache. On a rented pod (measured parts of
+the trial, not one clean cold run) the vLLM install took 2 min 14 s and the OCR install 1 min 23 s, and the downloads
+(8 GB) were done within 12 minutes of their start; on the next start the adapter was checked after 7 s, vLLM was
+ready after 8.5 minutes (from the network mount, plus compile) and the OCR service 2.5 minutes later (with
+its models' download). A later restart with nothing reinstalled took 11 min 39 s from `stop.sh` to `running`: vLLM
+was ready 8 min 55 s after "starting vLLM" (about 6 minutes of Python imports from the venv on the network mount, 17 s
+the weights, 111 s the engine's start, 50 s of it torch.compile, whose cache sits on the container's own disk and is
+lost when the container restarts) and the OCR service 1 min 39 s after vLLM.
 From these parts, a fresh pod is estimated at 25-30 minutes to the first local answer.
 Right after `running` the script sends one chat completion to vLLM and one phone screenshot (the first
 `web/samples/*.png`, in the request format of `core/ocr_check.py`) to the OCR service, so the first visitor does not
@@ -193,13 +198,14 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 | Jev on or off | `JEV=on` or `JEV=` in `.env`, then `docker compose up -d` |
 | OCR cross-check off | a line `OCR_URL=` (empty) in `.env`, then `docker compose up -d`; on the GPU box `OCR=off` in `gpu.env` and restart `start.sh` frees its GPU memory |
 | new code | built on the box: `git pull && docker compose up -d --build`; prebuilt: the new digests in `APP_IMAGE` and `TUNNEL_IMAGE`, then `docker compose pull && docker compose up -d --no-build` |
-| demo reset | staff page, "Khôi phục dữ liệu mẫu" (keeps sessions, so open chats finish); or, deleting every session too, `docker compose exec app python -m app.seed --reset` |
+| demo reset | any staff page, "Khôi phục dữ liệu mẫu" in its top bar (keeps sessions, so open chats finish); or, deleting every session too, `docker compose exec app python -m app.seed --reset` |
 | change the password | new `DEMO_PASSWORD` in `.env`, then `docker compose up -d` (logged-in visitors stay logged in until `SESSION_SECRET` changes too) |
 | restore a backup | `docker compose stop app watcher`, copy the file over `/data/app.sqlite` (below), `docker compose start app watcher` |
 
-**Logins.** Customers `user1`, `user2`, `user3` use the transfer page, staff `admin` the staff page (a customer gets
-403 there), all with `DEMO_PASSWORD`; the login page lists the names, never the password. Logins last 14 days; 10
-wrong passwords from one IP block that IP for 10 minutes (in memory: a restart forgets it). `/healthz` needs no login.
+**Logins.** Customers `user1`, `user2`, `user3` use the transfer page, staff `admin` the three staff pages (a
+customer gets 403 there), all with `DEMO_PASSWORD`; the login page lists the names, never the password. Logins last
+14 days; 10 wrong passwords from one IP block that IP for 10 minutes (in memory: a restart forgets it). `/healthz`
+needs no login.
 
 **Demo data and what visitors change.** The app's first start adds the demo accounts and five demo reports for the
 staff pages, and the demo world: about 300 synthetic accounts with their transfers, reports and staff-confirmed red
@@ -214,11 +220,11 @@ familiar. Visitors share one database: "giống chiêu lừa" sessions from two 
 accounts on the staff graph. While the session's phone numbers or links are shared with a staff-confirmed account, or
 the receiver is yellow from the account graph, a check never ends "giống bình thường": it ends "chưa đủ căn cứ" with
 a fixed sentence and two fixed checks (no wording model call), and the staff queue marks the report (`san_do_thi`,
-the model's guess in `du_doan`). A "Bỏ qua, chuyển" is listed on the staff page under "Chuyển không kiểm tra" and
-never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the account looks worse. The staff
-page's "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips, "do not remind" marks and transfers
-of the seed, the demo world loaded again (about 0.2 s); `python -m app.seed --reset` does the same and also deletes
-every session and message.
+the model's guess in `du_doan`). A "Bỏ qua, chuyển" is listed on the staff page "Tổng quan" under "Chuyển không kiểm
+tra" and never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the account looks worse.
+The staff pages' "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips, "do not remind" marks
+and transfers of the seed, the demo world loaded again (about 0.2 s); `python -m app.seed --reset` does the same and
+also deletes every session and message.
 
 **Data.** Everything lives in the `appdata` volume, mounted at `/data` in the app and watcher containers:
 `app.sqlite` (sessions, reports, labels), `usage.jsonl` (one line per model call: no text, no account numbers) and

@@ -19,7 +19,8 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
 ## How to try it
 
 The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. On the transfer
-page, "Gợi ý dùng thử" lists five try-outs, each with the account to type and what to expect:
+page, "Gợi ý dùng thử" (a column beside the transfer form on a wide screen, a folding card above it on a phone) lists
+five try-outs, each with the account to type and what to expect:
 
 1. Việc làm cộng tác viên online: a job offer on Telegram; send the sample screenshot when asked. Expect "giống chiêu
    lừa".
@@ -30,8 +31,9 @@ page, "Gợi ý dùng thử" lists five try-outs, each with the account to type 
    the story also appears in reports about a staff-confirmed scam account. Expect the graph warning, and never
    "giống giao dịch bình thường".
 
-Then log in as `admin` to see the report, confirm or clear the account, and watch the warning change for the next
-sender. Each try-out was run three times through the live chain ([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
+Then log in as `admin`: the report is on the staff page "Báo cáo", the account waits on "Phê duyệt" to be confirmed
+or cleared, and the warning changes for the next sender. Each try-out was run three times through the live chain
+([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
 
 ## What is real and what is simulated
 
@@ -106,7 +108,7 @@ Reading order for a first look: this file, then [`EXPERIMENTS.md`](EXPERIMENTS.m
 |---|---|
 | `app/` | FastAPI app: routes, SQLite store, logins, demo world. Not used by the experiments |
 | `core/` | The product's logic: session, chat prompt, reader, OCR check, account lookup, model chain |
-| `web/` | The transfer page, the staff page, the try-outs, fonts |
+| `web/` | The transfer page, the three staff pages (Tổng quan, Báo cáo, Phê duyệt), the try-outs, fonts |
 | `scenarios/` | The 25 scenarios: the 15 scams written from published police and news warnings, the 10 ordinary ones written by the team ([`scenarios/README.md`](scenarios/README.md)) |
 | `e7/` | The account graph (`one_step.py`, `service.py`), the synthetic world generator (`gen_graph.py`) and the replays; [`e7/README.md`](e7/README.md) lists what the app imports and the commands that regenerate the numbers |
 | `sim/` | Simulated users, test set v2 (`sim/cases_v2/`), chat experiment runners ([`sim/README.md`](sim/README.md)) |
@@ -151,7 +153,7 @@ secret no login is valid). The logins `user1`, `user2`, `user3` (customers) and 
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.lock
-./run_app.sh                         # http://localhost:8000/ ; staff page /web/staff.html
+./run_app.sh                         # http://localhost:8000/ ; staff pages from /web/staff.html
 .venv/bin/python -m pytest -q        # tests, no model calls
 ```
 

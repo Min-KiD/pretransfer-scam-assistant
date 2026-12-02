@@ -47,7 +47,7 @@ const showError = (e) => { $("loi").textContent = `Không tải được dữ li
 let parts = [];
 function refresh() { $("loi").textContent = ""; for (const p of parts) p().catch(showError); }
 // Each page passes the functions that load its parts; "Tải lại" and a label action run them again (a table keeps its
-// page), "Khôi phục dữ liệu mẫu" as on the single staff page before.
+// page), and so does "Khôi phục dữ liệu mẫu" once it has reset the data (it also closes an open detail).
 function startPage(loaders) {
   parts = loaders;
   $("reload").onclick = refresh;

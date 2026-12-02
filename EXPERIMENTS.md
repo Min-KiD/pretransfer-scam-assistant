@@ -1101,11 +1101,17 @@ rehearsed end to end with the fine-tuned model and the OCR service on one GPU (R
   the GPU start script runs ssh from a mode-600 copy of the key in the pod's own memory (`/dev/shm`). Measured on the
   next trial run: with the key only on that mount (mode 666), the copy had mode 600 in a mode-700 directory, the
   tunnel came up, both warm-ups passed and the app box's health check showed the local model not skipped and OCR on
-  and answering. Measured disk on that volume: about 35 GB after the install, about 44 GB with uv's cache (the venvs
-  about 1.8 times their size on the rehearsal server's disk); a 50 GB volume ran into its quota. Measured times, not
-  one clean cold run: installs 2 min 14 s (vLLM) and 1 min 23 s (OCR), downloads done within 12 minutes; on a later
-  start vLLM was ready after 8.5 minutes (first load from the network volume, plus compile) and OCR 2.5 minutes later.
-  A fresh pod is estimated at 25-30 minutes to the first local answer.
+  and answering. Measured disk on that pod's volume disk (a network mount): about 35 GB after the install, about 44
+  GB estimated with uv's cache (the venvs about 1.8 times their size on the rehearsal server's disk); a 50 GB volume
+  disk ran into its quota. After the volume disk was grown to 80 GB the container restarted and the state directory
+  was kept (34 GB in use, no reinstall, uv's cache not recreated). Measured times, not one clean cold run: installs
+  2 min 14 s (vLLM) and 1 min 23 s (OCR), downloads done within 12 minutes of their start; on a later start vLLM was
+  ready after 8.5 minutes (from the network mount, plus compile) and OCR 2.5 minutes later. A restart with
+  nothing reinstalled took 11 min 39 s from `stop.sh` to `running` (vLLM ready 8 min 55 s after it started: about 6
+  minutes of Python imports from the network mount, 17 s weights, 111 s engine start of which 50 s torch.compile;
+  OCR 1 min 39 s later), against 54 s on the rehearsal server's ordinary disk; the chat runs on the fallback model
+  meanwhile. A run started with `nohup` from an ssh session that then closed went on to `running`. A fresh pod is
+  estimated at 25-30 minutes to the first local answer.
 
 Run / report: `deploy/README.md` holds the runbook. The rehearsal scripts are not in the archive.
 

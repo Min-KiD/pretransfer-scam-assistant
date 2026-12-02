@@ -75,7 +75,7 @@ def load(db: DB, world: dict[str, Any], now: float | None = None) -> list[str]:
 
 
 def _content(r: dict[str, Any]) -> dict[str, Any]:
-    """A world report has no chat: the staff page shows its verdict, scenario and distribution only."""
+    """A world report has no chat: its staff report detail shows its verdict, scenario and distribution only."""
     return {"the_gioi": True, "bang_cau_chuyen": {"bang_chung": [], "khong_chac": [], "chuoi_trich": {}},
             "phan_phoi": r["phan_phoi"], "ket_luan": {"muc": r["muc"], "top": r["kich_ban"]}, "cau_da_hoi": [],
             "hoi_thoai": [], "so_tien": r["so_tien"]}

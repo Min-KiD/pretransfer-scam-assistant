@@ -6,7 +6,7 @@ with their transfers, reports and staff-confirmed red labels.
     python -m app.seed --reset    # deletes every session, message, report, graph alert, account label, skip,
                                   # "do not remind" mark and transfer (visitors' too), then loads the demo data again
 
-The staff page's "Khôi phục dữ liệu mẫu" (POST /staff/reset) is the same reset but keeps sessions and messages, so a
+The staff pages' "Khôi phục dữ liệu mẫu" (POST /staff/reset) is the same reset but keeps sessions and messages, so a
 chat open during the reset still finishes. A reset first copies the database to backups/reset-<time>.sqlite next to
 it (the newest RESET_BACKUPS_KEPT kept; the watcher's daily app-<date>.sqlite copies are separate), then deletes and
 loads in one transaction, so a failure leaves the old data. Id sequences are not restarted: a late Jev score for a
