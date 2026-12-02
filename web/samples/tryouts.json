@@ -13,7 +13,7 @@
   {
     "id": 2,
     "tieu_de": "Người quen nhắn mượn tiền gấp",
-    "mong_doi": "Trợ lý hỏi vài câu rồi kết luận giống chiêu lừa.",
+    "mong_doi": "Trợ lý hỏi thêm rồi kết luận giống chiêu lừa.",
     "so_tk": "000900004015",
     "so_tien": 5000000,
     "cau_chuyen": "Em họ mình nhắn Messenger hỏi mượn gấp 5 triệu để đóng viện phí cho bạn nó, bảo chuyển vào tài khoản của bạn vì tài khoản nó đang bị khoá.",
@@ -22,7 +22,7 @@
   {
     "id": 3,
     "tieu_de": "Trả tiền cho quán quen",
-    "mong_doi": "Trợ lý hỏi vài câu rồi kết luận giống giao dịch bình thường.",
+    "mong_doi": "Trợ lý kết luận giống giao dịch bình thường, thường là ngay sau câu chuyện đầu tiên.",
     "so_tk": "000900002103",
     "so_tien": 360000,
     "cau_chuyen": "Mình đặt 2 ký cà phê rang ở quán Đức Trang gần công ty, tuần nào mình cũng ghé uống. Chủ quán đưa số tài khoản in trên menu để mình chuyển trước, chiều mai qua lấy.",

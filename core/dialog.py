@@ -357,20 +357,22 @@ def matched_points(ket_qua: Conclusion, table: dict) -> list[dict]:
     the others only from MIN_LLR, at most three, each in words (point_words), none saying again what a kept one said
     (SAME_POINT). A point carries the customer's own words when they said it in at most MAX_QUOTE_WORDS words
     (loi_ban_ke: a hint the writer retells in its own sentence, never a quotation), or thay_trong_anh when only a
-    screenshot showed it."""
+    screenshot showed it. Under an ordinary verdict the request to transfer money alone (yeu_cau == ["chuyen_tien"])
+    goes only with the customer's words: bare, it is true of everyone on this page and no reason, so it is left out
+    and the points after it still need MIN_LLR; with no point left the writer names the kind of transaction. A scam
+    verdict keeps it: given no point at all, the writer filled the reason with general words (EXPERIMENTS.md, S2)."""
     said, seen = {}, set()
     for e in table.get("bang_chung", []):
         if e["nguon"] == "anh":
             seen.add(e["truong"])
         elif e["nguon"] in ("tin_mo_dau", "tra_loi") and e["trich"]:
             said[e["truong"]] = e["trich"]
-    out, kept = [], set()
+    out, kept, dropped = [], set(), False
     for c in ket_qua.can_cu[:3]:
         words = point_words(c["truong"], c["gia_tri"])
         key = (c["truong"], c["gia_tri"]) if not FIELDS[c["truong"]].multi else None
-        if words is None or (out and c["llr"] < MIN_LLR) or any(key in s and s & kept for s in SAME_POINT):
+        if words is None or ((out or dropped) and c["llr"] < MIN_LLR) or any(key in s and s & kept for s in SAME_POINT):
             continue
-        kept.add(key)
         p = {"dieu": words}
         quote = said.get(c["truong"], "").strip().strip("\"“”")
         if c["truong"] in said:
@@ -378,6 +380,11 @@ def matched_points(ket_qua: Conclusion, table: dict) -> list[dict]:
                 p["loi_ban_ke"] = quote
         elif c["truong"] in seen:
             p["thay_trong_anh"] = True
+        if (ket_qua.muc == "giong_binh_thuong" and c["truong"] == "yeu_cau" and list(c["gia_tri"]) == ["chuyen_tien"]
+                and "loi_ban_ke" not in p):
+            dropped = True
+            continue
+        kept.add(key)
         out.append(p)
     return out
 

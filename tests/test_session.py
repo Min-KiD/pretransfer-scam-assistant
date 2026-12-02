@@ -173,6 +173,30 @@ def test_template_conclusion_lists_the_usual_signs_except_under_looks_ordinary()
         assert "Trước khi chuyển, bạn nên: việc một." in text
 
 
+def test_writer_gets_no_bare_transfer_request_as_the_reason_for_an_ordinary_verdict():
+    ask = {"truong": "yeu_cau", "gia_tri": ["chuyen_tien"], "llr": 1.589}
+    ask_link = {"truong": "yeu_cau", "gia_tri": ["chuyen_tien", "bam_link"], "llr": 1.589}
+    weak = {"truong": "loai_tai_khoan", "gia_tri": "ca_nhan", "llr": 0.03}
+    strong = {"truong": "ly_do_tien", "gia_tri": "tra_hang", "llr": 0.9}
+    bare = {"bang_chung": []}
+    said = {"bang_chung": [{"truong": "yeu_cau", "nguon": "tra_loi", "trich": "chuyển tiền trả cặp kính"}]}
+
+    def points(muc, can_cu, table):
+        return dialog.matched_points(infer.Conclusion(muc, "x", 0.9, {}, can_cu=can_cu), table)
+
+    def words(c):
+        return {"dieu": dialog.point_words(c["truong"], c["gia_tri"])}
+
+    ordinary, scam = "giong_binh_thuong", "giong_chieu_lua"
+    assert points(ordinary, [ask], bare) == []
+    assert points(ordinary, [ask, weak], bare) == []  # the weak one behind it is not promoted to "the strongest"
+    assert points(ordinary, [ask, strong, weak], bare) == [words(strong)]
+    assert points(ordinary, [ask, weak], said) == [{**words(ask), "loi_ban_ke": "chuyển tiền trả cặp kính"}]
+    assert points(ordinary, [ask_link], bare) == [words(ask_link)]  # more than the transfer itself: kept
+    assert points(scam, [ask, weak], bare) == [words(ask)]
+    assert points(scam, [ask], bare) == [words(ask)]
+
+
 def test_reader_failure_continues_as_text(stub, monkeypatch):
     monkeypatch.setattr(reader, "READERS", [broken])
     stub["turns"] = [("ship", "Ai nhắn trước?"), ("ship", "Qua kênh nào?")]
