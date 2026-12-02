@@ -29,13 +29,24 @@ from datetime import datetime
 from pathlib import Path
 
 from core.lookup import SEED_ACCOUNTS
-from e7.service import apply_report_label, promote_related_accounts
+from e7.service import apply_report_label, promote_related_accounts, rebuild_graph_runtime
 
 from . import world as W
 from .db import DB
 
 DEMO_FILE = Path(__file__).with_name("demo_reports.json")
-DEMO_TABLES = ("reports", "graph_alerts", "account_labels", "skips", "no_remind", "transfers", "khach_tk")  # reset
+DEMO_TABLES = (
+    "reports",
+    "graph_alerts",
+    "graph_edges",
+    "graph_node_scores",
+    "graph_clusters",
+    "account_labels",
+    "skips",
+    "no_remind",
+    "transfers",
+    "khach_tk",
+)  # reset
 SESSION_TABLES = ("sessions", "messages")
 _FILE = object()  # seed(world=...) default: read app/demo_world.json
 RESET_BACKUPS_KEPT = 8
@@ -83,8 +94,10 @@ def _seed(db: DB, reset: bool, keep_sessions: bool, world, now: float) -> int:
         for so_tk in W.load(db, world, now):  # as after each saved report: the public rule
             apply_report_label(db, so_tk)
         added += len(world["bao_cao"])
-    if added:
+    if added or reset:
+        rebuild_graph_runtime(db)
         promote_related_accounts(db)  # as after a customer's report
+        rebuild_graph_runtime(db)
     return added
 
 

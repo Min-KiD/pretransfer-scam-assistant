@@ -42,12 +42,17 @@ from e7.service import (
     SESSION_GRAPH_WARNING,
     apply_report_label,
     build_staff_clusters,
+    extract_backup_accounts,
     extract_clues_from_text,
     is_graph_yellow,
     light_yellow_reporters,
+    on_transfer_recorded,
+    precomputed_account_risk,
     promote_related_accounts,
     reconcile_auto_yellow_accounts,
     session_warning,
+    start_graph_runtime,
+    stop_graph_runtime,
 )
 
 from . import auth
@@ -71,7 +76,12 @@ async def lifespan(_app):
             log.error("scenario file: %s", issue)
         raise RuntimeError(f"{len(SCEN_ISSUES)} problem(s) in scenarios/: the app does not start (see the log above)")
     log.info("models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
-    yield
+    rt = start_graph_runtime(db)
+    log.info("graph: model %s (edges=%d)", rt.scorer.model_version, len(db.graph_edges()))
+    try:
+        yield
+    finally:
+        stop_graph_runtime(db)
 
 
 app = FastAPI(title="Trợ lý hỏi lại trước khi chuyển tiền", lifespan=lifespan)
@@ -216,7 +226,9 @@ def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     if view["tro_chuyen"] == "khong":
         raise HTTPException(400, "Người nhận quen không có bước kiểm tra để bỏ qua.")
     db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
-    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien, nguon=W.SKIP)  # never familiar
+    sender = W.own_account(db, user["ten"])
+    db.add_transfer(sender, view["so_tk"], body.so_tien, nguon=W.SKIP)  # never familiar
+    on_transfer_recorded(db, sender, view["so_tk"], body.so_tien)
     keep = body.khong_nhac and view["canh_bao"] != "do"
     if keep:
         db.set_no_remind(user["ten"], view["so_tk"], muc_of(view))
@@ -237,7 +249,9 @@ def transfer_done(body: TransferIn, user: dict = Depends(auth.current_user)):
         nguon, phien = W.AFTER_NORMAL if s["muc"] == "giong_binh_thuong" else W.AFTER_WARNING, s["session_id"]
     elif view["tro_chuyen"] == "khong":
         nguon = W.TO_FAMILIAR
-    db.add_transfer(W.own_account(db, user["ten"]), view["so_tk"], body.so_tien, nguon=nguon, phien=phien)
+    sender = W.own_account(db, user["ten"])
+    db.add_transfer(sender, view["so_tk"], body.so_tien, nguon=nguon, phien=phien)
+    on_transfer_recorded(db, sender, view["so_tk"], body.so_tien)
     return {"da_ghi": True, "nguon": nguon}
 
 
@@ -290,20 +304,26 @@ def _turn_out(sid: str, turn: dict, state: dict, since: int) -> dict:
     return out
 
 
-def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str], list[str]]:
-    """Phone numbers and link domains the customer gave in this session: chat text and screenshot strings."""
-    phones, domains = set(state["table"]["chuoi_trich"]["phone"]), set(state["table"]["chuoi_trich"]["link"])
+def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str], list[str], list[str]]:
+    """Phone numbers, link domains and secondary/backup bank accounts from screenshot strings and chat text."""
+    extracted = state["table"]["chuoi_trich"]
+    phones = set(extracted.get("phone", ()))
+    domains = set(extracted.get("link", ()))
+    backups = set(extracted.get("account", ()))
     for t in texts:
         p, d = extract_clues_from_text(t, exclude_account=so_tk)
         phones.update(p)
         domains.update(d)
-    return sorted(phones), sorted(domains)
+        backups.update(extract_backup_accounts(t, exclude_account=so_tk, exclude_phones=phones))
+    excl = normalise_account(so_tk)
+    backups = {a for raw in backups if (a := normalise_account(raw)) and a != excl and a not in phones}
+    return sorted(phones), sorted(domains), sorted(backups)
 
 
 def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:
-    """M4, this session only: the clues of this session shared with a staff-confirmed account. No label is written;
-    once true, the session's state keeps it (do_thi_da_canh_bao) for the floor at the conclusion (_graph_floor)."""
-    warn = session_warning(db, so_tk, *_session_clues(so_tk, state, texts))
+    """Hot-path graph warning for this session only (1-row GBDT scoring on RAM, writes nothing)."""
+    phones, domains, backups = _session_clues(so_tk, state, texts)
+    warn = session_warning(db, so_tk, phones, domains, backups)
     if warn:
         state["do_thi_da_canh_bao"] = True
     return warn
@@ -476,11 +496,13 @@ def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
     content = {"bang_cau_chuyen": state["table"], "phan_phoi": c["phan_phoi"], "ket_luan": c,
                "cau_da_hoi": state["asked"], "hoi_thoai": db.messages(sid), "so_tien": so_tien}
     said = [m["text"] for m in content["hoi_thoai"] if m["role"] == "user"]
-    phones, domains = _session_clues(so_tk, state, said)  # the report carries typed clues too (M4)
-    rid = db.add_report(sid, so_tk, c["muc"], c["top"], None, phones, domains, content, c.get("dung_som", False))
+    phones, domains, backups = _session_clues(so_tk, state, said)  # phone, link and backup account clues
+    rid = db.add_report(
+        sid, so_tk, c["muc"], c["top"], None, phones, domains, content, c.get("dung_som", False), tk_phu=backups
+    )
     if c["muc"] == "giong_chieu_lua":
         apply_report_label(db, so_tk)  # yellow for everyone from 2 different customers; 1: light yellow (U2)
-    promote_related_accounts(db)  # M4: graph yellows need saved reports of 2 customers (e7/service.py)
+    promote_related_accounts(db, seed_accounts=[so_tk, *backups])  # local BFS 2-3 hop incremental update
     if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
         jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
     return rid
@@ -535,22 +557,23 @@ def queue():
         return (QUEUE_GROUPS.index(r["muc"]), r["jev_diem"] is None, -(r["jev_diem"] or 0.0), r["tao_luc"])
 
     out = []
+    scores_by_tk = {s["so_tk"]: s for s in db.graph_node_scores()}
     for r in sorted(db.reports(), key=key):
         pick = SCEN.get(r["jev_chon"]) if r["jev_chon"] else None
         khac = JEV_GROUP[pick.nhom] != r["muc"] if pick and r["muc"] in JEV_GROUP.values() else None
         c = r["noi_dung"].get("ket_luan") or {}
-        # kich_ban_tu: where the scenario comes from. mo_hinh: the chat model's guess (also under the look-alike floor,
-        # which keeps it). bang_cau_chuyen: any other chưa đủ căn cứ verdict has no scenario of the model's, so the
-        # report keeps the top of the story table's distribution (core.session._conclude), a reference only; du_doan
-        # is then the model's own last guess.
         similar = c.get("san_kho_phan_biet")
+        ns = scores_by_tk.get(r["so_tk"]) or {}
         out.append({"id": r["id"], "so_tk": r["so_tk"], "muc": r["muc"], "nut": r["nut"], "tao_luc": r["tao_luc"],
                     "kich_ban": SCEN[r["kich_ban"]].ten if r["kich_ban"] in SCEN else r["kich_ban"],
                     "kich_ban_tu": "bang_cau_chuyen" if r["muc"] == "chua_du_can_cu" and not similar else "mo_hinh",
                     "jev_diem": r["jev_diem"], "jev_chon": pick.ten if pick else r["jev_chon"], "jev_p": r["jev_p"],
                     "jev_khac": khac, "dung_som": bool(r["dung_som"]), "san_do_thi": bool(c.get("san_do_thi")),
                     "san_kho_phan_biet": SCEN[similar].ten if similar in SCEN else similar,
-                    "du_doan": c.get("du_doan")})
+                    "du_doan": c.get("du_doan"),
+                    "diem_do_thi": round(float(ns.get("risk_score", 0.0)), 4) if ns else None,
+                    "bang_chung_do_thi": list(ns.get("evidence") or []),
+                    "dong_gop_mo_hinh": dict(ns.get("contributions") or {})})
     return out
 
 
@@ -577,6 +600,11 @@ def report(rid: int):
     r["ho_so"] = W.profile(db, r["so_tk"])
     r["ten_kich_ban"] = scen_names()
     r["bang_cau_chuyen_nhan"] = labelled(r["noi_dung"].get("bang_cau_chuyen") or {})
+    ns = precomputed_account_risk(db, r["so_tk"]) or {}
+    r["diem_do_thi"] = round(float(ns.get("risk_score", 0.0)), 4) if ns else None
+    r["bang_chung_do_thi"] = list(ns.get("evidence") or [])
+    r["dong_gop_mo_hinh"] = dict(ns.get("contributions") or {})
+    r["mo_hinh_do_thi"] = ns.get("model_version")
     return r
 
 
@@ -591,10 +619,10 @@ def set_label(so_tk: str, body: LabelIn):
     promoted, recalled = [], []
     if body.hanh_dong == "duyet":
         db.set_label(so_tk, "da_xac_nhan", "nhan_vien")
-        promoted = promote_related_accounts(db)
+        promoted = promote_related_accounts(db, seed_accounts=[so_tk])
     else:  # "không phải lừa đảo": back to an unlabelled receiver, never promoted by the graph again
         db.set_label(so_tk, "moi", "nhan_vien_go")
-        recalled = reconcile_auto_yellow_accounts(db)
+        recalled = reconcile_auto_yellow_accounts(db, seed_accounts=[so_tk])
     return {**db.account(so_tk), "do_thi_chuyen_vang": promoted, "do_thi_go_vang": recalled}
 
 
