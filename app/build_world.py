@@ -18,8 +18,16 @@ reports about kept accounts; nothing after day 70. Only staff-confirmed red labe
 derive the yellows when the seed loads the file. Fields starting with `gt_` are read to choose accounts and examples
 and never written. Holder names and banks are invented here.
 
-Times in the file are absolute days on the E7 clock (a row {"day", "t"} happened at day - 1 + t; the end of day 70
-is 70.0); the seed turns them into dates with the end of day 70 at the load time.
+Times in the file are absolute days on the E7 clock (the end of day 70 is 70.0): a transfer's `t` in the source is a
+fraction of its day (it happened at day - 1 + t), a report's `tao_luc` is already absolute. The seed turns them into
+dates with the end of day 70 at the load time.
+
+The choice of accounts was made with report times counted twice. The first version of this file added day - 1 to a
+report's `tao_luc` as if it were a fraction of the day, so every report looked up to 69 days later than it was. That
+wrong time decided which accounts were active before their opening (left out of the ordinary picks) and which
+account the graph rule warns about at the end of day 70 (the first ring kept). With the true time the same code picks
+another world, and the accounts the try-outs, tests and documents name would change, so choose() still reads the
+report time as first counted (`at_choice`). Every time written to the file is the true one (`at`).
 """
 from __future__ import annotations
 
@@ -70,7 +78,8 @@ def _at(day: int, frac: float) -> float:
 def load_source(src: Path, transfers: Path) -> dict[str, Any]:
     reports = [r for r in _jsonl(src / "reports.jsonl") if r["day"] <= END]
     for r in reports:
-        r["at"] = _at(r["day"], r["tao_luc"])
+        r["at"] = r["tao_luc"]  # already absolute days on the E7 clock, within [day - 1, day]
+        r["at_choice"] = _at(r["day"], r["tao_luc"])  # counted twice, read only to choose (module docstring)
     rows = [x for x in _jsonl(transfers) if x["day"] <= END]
     for x in rows:
         x["at"] = _at(x["day"], x["t"])
@@ -89,13 +98,15 @@ def red_at_end(events: list[dict[str, Any]]) -> dict[str, float]:
     return {k: float(e["day"]) - 0.5 for k, e in last.items() if e["label"] == "da_xac_nhan"}
 
 
-def first_activity(data: dict[str, Any]) -> dict[str, float]:
+def first_activity(data: dict[str, Any], report_time: str = "at") -> dict[str, float]:
+    """Each account's first transfer or report; report_time "at_choice" gives the report times the choice was made
+    with (module docstring)."""
     first: dict[str, float] = {}
     for x in data["transfers"]:
         for k in (x["from"], x["to"]):
             first[k] = min(first.get(k, x["at"]), x["at"])
     for r in data["reports"]:
-        first[r["so_tk"]] = min(first.get(r["so_tk"], r["at"]), r["at"])
+        first[r["so_tk"]] = min(first.get(r["so_tk"], r[report_time]), r[report_time])
     return first
 
 
@@ -107,11 +118,12 @@ def opened_at(acc: dict[str, Any], first: dict[str, float]) -> float:
 
 def graph_ready(data: dict[str, Any], red: dict[str, float]) -> list[str]:
     """Accounts the app's persistent graph rule (e7/service.py ONE_STEP) turns yellow at the end of day END that the
-    yellow of reports (REPORT_CUSTOMERS different customers with a scam verdict) does not reach first; best first."""
+    yellow of reports (REPORT_CUSTOMERS different customers with a scam verdict) does not reach first; best first.
+    Read with the report times the choice was made with (module docstring)."""
     from e7.one_step import build_clue_index, persistent_score, qualifies
     from e7.service import DAY, ONE_STEP, PUBLIC, REPORT_CUSTOMERS
 
-    rows = [{"so_tk": r["so_tk"], "sdt": r["sdt"], "link": r["link"], "tao_luc": r["at"] * DAY,
+    rows = [{"so_tk": r["so_tk"], "sdt": r["sdt"], "link": r["link"], "tao_luc": r["at_choice"] * DAY,
              "session_id": r["session_id"]} for r in data["reports"]]
     idx = build_clue_index(rows, PUBLIC, day_seconds=DAY)
     scam = collections.Counter(r["so_tk"] for r in data["reports"] if r["muc"] == "giong_chieu_lua")
@@ -127,7 +139,7 @@ def graph_ready(data: dict[str, Any], red: dict[str, float]) -> list[str]:
 def choose(data: dict[str, Any], size: int = SIZE, seed: int = SEED) -> dict[str, Any]:
     rng = random.Random(seed)
     accounts, red = data["accounts"], red_at_end(data["events"])
-    first = first_activity(data)
+    first = first_activity(data, "at_choice")  # the choice keeps the report times it was made with
     skewed = {k for k, a in accounts.items() if first.get(k, float("inf")) < a["created_day"] - 1}
 
     def clean(k: str) -> bool:  # ordinary, and no activity before it was opened (an E7 generator quirk)
@@ -229,7 +241,7 @@ def choose(data: dict[str, Any], size: int = SIZE, seed: int = SEED) -> dict[str
         keep(k, "fill")
     return {"kept": kept, "customers": customers, "rings": picked, "shops": shops,
             "young": [k for k, w in kept.items() if w == "young"], "red": {k: t for k, t in red.items() if k in kept},
-            "first": first, "skewed": skewed}
+            "first": first_activity(data), "skewed": skewed}  # "first" on the true clock, for the opening times
 
 
 def _name(so_tk: str, loai: str, shop: bool) -> tuple[str, str]:

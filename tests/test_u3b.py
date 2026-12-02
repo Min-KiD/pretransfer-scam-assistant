@@ -239,6 +239,27 @@ def test_seed_is_idempotent_and_reset_gives_the_same_state_twice(app_db):
         assert state() == first
 
 
+def test_demo_world_has_nothing_after_the_load_and_a_clear_takes_light_yellow_off(app_db):
+    """The shipped world: no report, transfer or opening time after the load (the first file's report times were a
+    day count too large, so a staff clear looked older than the seed reports), and "Không phải lừa đảo" on each
+    light-yellow seed account takes it out of the staff list."""
+    import time
+
+    from app import seed
+    from e7.service import light_yellow_pending
+    app, db = app_db
+    seed.seed(db)
+    loaded = time.time()
+    for table, col in (("reports", "tao_luc"), ("transfers", "tao_luc"), ("account_labels", "mo_luc")):
+        assert db.q(f"SELECT MAX({col}) AS t FROM {table}")[0]["t"] <= loaded, table
+    light = [x["so_tk"] for x in light_yellow_pending(db)]
+    assert light
+    staff = login(app, "admin")
+    for so_tk in light:
+        assert staff.post(f"/staff/accounts/{so_tk}/label", json={"hanh_dong": "go"}).status_code == 200
+    assert staff.get("/staff/clusters").json()["cho_duyet_vang_nhat"] == []
+
+
 def test_world_file_has_no_ground_truth_and_no_local_path():
     from app import world as W
     text = W.WORLD_FILE.read_text(encoding="utf-8")

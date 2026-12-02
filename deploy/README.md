@@ -211,7 +211,10 @@ needs no login.
 staff pages, and the demo world: about 300 synthetic accounts with their transfers, reports and staff-confirmed red
 labels (`app/demo_world.json`, made offline in a checkout by `python -m app.build_world` from the E7 synthetic data;
 the builder is not in the image; no real person or account). Its yellow accounts come from the app's own rules at
-seeding. The page's "Tài khoản thử" list
+seeding. In the first file every report time was a day count too large, up to 69 days after the load; a hand check of
+the staff page on 2 Dec found that "Không phải lừa đảo" left 21 of the 24 light-yellow seed accounts in the list, as
+if a customer had reported them after the clear. The file now has the true report and opening times, with the same
+accounts. The page's "Tài khoản thử" list
 (`GET /demo/accounts`) names one account per behaviour; `user1`-`user3` each own one world account. A receiver is
 "familiar" for a customer (no check offered) only if that customer paid it in the world, or paid it after their own
 check about it ended "giống bình thường"; a "Bỏ qua, chuyển" or a "Vẫn chuyển" after a warning never makes it

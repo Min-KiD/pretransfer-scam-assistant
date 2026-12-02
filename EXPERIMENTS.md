@@ -1022,7 +1022,11 @@ the first rule run.
 
 **U3b, demo world.** The product's 300 accounts (`app/demo_world.json`) with transfers, reports and red labels, built
 by `python -m app.build_world` from the v2 base preset at day 70 and its mock transfers; the command rebuilds the
-tracked file byte for byte. No measurement.
+tracked file byte for byte. In the first file every report time was a day count too large (235 of the
+409 world reports dated up to 69 days after the load); a hand check of the staff page on 2 Dec found that a staff
+clear left 21 of the 24 light-yellow accounts in the list. The file now has the true report and opening times; the
+accounts, transfers and examples are the ones first chosen (`app/build_world.py` says how), and a fresh seed gives
+the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before.
 
 **Graph floor.** When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
 fixed sentence (`core/session.py`, `tests/test_graph_floor.py`). Replayed on days 71-90 with the two-customer rule:
