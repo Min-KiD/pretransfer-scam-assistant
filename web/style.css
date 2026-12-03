@@ -200,7 +200,7 @@ body:not(.tech-on):not(.customer) .tech { display: none; }
 .tag.floor::before { content: "⇄ "; }
 details { margin: 6px 0; }
 label.inline { display: inline; margin: 0 0 0 6px; }
-/* The three staff pages: navigation, count cards, filters, row tables with a pager, and the detail panel (a dialog
+/* The four staff pages: navigation, count cards, filters, row tables with a pager, and the detail panel (a dialog
    at the right edge, the whole width on a phone). */
 .staff-nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 14px; border-radius: 999px;
   background: rgba(255, 255, 255, .85); color: var(--ink); font-size: 14px; font-weight: 500; }
@@ -284,9 +284,29 @@ body.wide table.rows { display: table; width: 100%; }
 .queue-table .sub .tag { margin-left: 4px; font-size: 12px; }
 .queue-table th.num, .queue-table td.num { white-space: nowrap; padding-left: 24px; }
 th.act, td.act { text-align: right; white-space: nowrap; }
-/* the cluster table: the accounts column takes the slack, so the numbers sit together on the right */
-#clusters table.rows tr > :nth-child(2) { width: 100%; }
-#clusters table.rows .num { white-space: nowrap; padding-left: 24px; }
+/* "Nhóm liên quan": the legend of the distance tags, then one row per group (the accounts column takes the slack);
+   the distance to a confirmed scam account is a word in a tag, never a bare score. The deeper the purple, the
+   closer; the word carries the meaning on its own. */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 10px 0 2px; padding: 0; list-style: none; font-size: 14px;
+  color: var(--muted); }
+.legend .tag { margin-right: 4px; }
+.tag.near { white-space: nowrap; font-weight: 500; }
+.tag.near.n1 { background: var(--graph); color: #fff; font-weight: 700; }
+.tag.near.n2 { background: var(--graph-bg); color: var(--graph); }
+.tag.near.n0 { background: #EFEFF3; color: #57545B; }
+.group-table td { vertical-align: middle; padding-top: 10px; padding-bottom: 10px; }
+.group-table td:first-child { white-space: nowrap; }
+.group-table td:nth-child(2) { width: 100%; }
+.group-table th:not(:first-child):not(:nth-child(2)), .group-table td:not(:first-child):not(:nth-child(2)) {
+  white-space: nowrap; padding-left: 24px; }
+.group-table .sub { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.panel-body .lead { margin: 10px 0 4px; font-size: 15px; max-width: 75ch; }
+.panel-body h3 { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.panel-body h3 .n { min-width: 24px; padding: 0 8px; border-radius: 999px; background: #EFEFF3; font-size: 13px;
+  line-height: 22px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.panel-table td.why { font-size: 14px; line-height: 1.5; text-wrap: pretty; min-width: 260px; }
+.panel-table td.why .reps { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.panel-body details.about { margin-top: 14px; }
 td.act button + button { margin-left: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 body.wide button.quiet { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
@@ -328,6 +348,61 @@ body.wide .stack-act button + button { margin: 6px 0 0; }
   body.wide table.rows td.num::before { display: inline; }
   body.wide table.rows tr > td[colspan] { padding: 4px 0 8px; }
 }
+
+/* Lists scroll inside their card, not the page: the top bar, the card's title, filters and count stay in view, the
+   table's header row stays at the top of the list, and a soft shade at the top or bottom edge says there is more.
+   A list page (body.fill) fills the window: the card takes the height left and its list the rest of the card. On a
+   phone or a short window the page scrolls as before (a scroll inside a scroll traps the thumb). */
+.scroll-area:focus-visible { outline-offset: -2px; border-radius: 8px; }
+@media (min-width: 701px) and (min-height: 560px) {
+  body.wide.fill { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+  body.wide.fill .topbar, body.wide.fill footer.demo { flex: none; }
+  body.wide.fill footer.demo { padding-top: 0; padding-bottom: 12px; }
+  body.wide.fill main { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; padding-bottom: 12px; }
+  body.wide.fill main > :not(.card.fill) { flex: none; }
+  body.wide.fill .card.fill { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+  body.wide.fill .card.fill > :not(.scroll-area) { flex: none; }
+  body.wide.fill .card.fill > .scroll-area { flex: 1 1 auto; min-height: 220px; }
+  .scroll-area { overflow: auto; overscroll-behavior: contain; margin: 4px -8px 0; padding: 0 8px;
+    background: linear-gradient(var(--card) 30%, rgba(252, 252, 252, 0)) top / 100% 28px no-repeat local,
+      linear-gradient(rgba(252, 252, 252, 0), var(--card) 70%) bottom / 100% 28px no-repeat local,
+      radial-gradient(farthest-side at 50% 0, rgba(48, 42, 48, .14), transparent) top / 100% 10px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, rgba(48, 42, 48, .14), transparent) bottom / 100% 10px no-repeat scroll; }
+  .scroll-area.short { max-height: 420px; }
+  .scroll-area table { margin-top: 0; }
+  /* the header row stays put; a sticky cell loses its collapsed border, so the rule under it is a shadow */
+  .scroll-area table.rows tr:first-child > th { position: sticky; top: 0; z-index: 1; background: var(--card);
+    border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
+  .scroll-area .queue h3 { margin-top: 14px; }
+}
+/* Above a list: its filters (the search takes the room left), then the count and "Xoá lọc"; under it the pager:
+   the range, then previous, page numbers and next, the current page filled. */
+.filters label.grow { flex: 1 1 150px; }
+body.wide table.rows td .sub { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.filters label.grow input { width: 100%; }
+.filters select { min-width: 120px; max-width: 210px; }
+body.wide .filters { gap: 8px 12px; }
+.filters label { white-space: nowrap; }
+.list-bar { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 4px 0 2px; }
+.count-line { margin: 0; font-variant-numeric: tabular-nums; }
+.list-bar .new-link { font-size: 14px; }
+body.wide .list-bar button.ghost { min-height: 32px; padding: 4px 10px; color: var(--brand); }
+.pager { justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pager:empty { display: none; }
+.pager .range { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pager .pages { display: flex; align-items: center; gap: 4px; }
+body.wide .pager button { min-width: 36px; min-height: 36px; padding: 4px 8px; background: transparent; color: var(--ink);
+  font-weight: 500; font-variant-numeric: tabular-nums; }
+body.wide .pager button:hover:not(:disabled):not([aria-current]) { background: #F3EEF1; filter: none; }
+body.wide .pager button[aria-current="page"] { background: var(--brand); color: #fff; font-weight: 700; }
+body.wide .pager button:disabled { background: transparent; color: #B9B7BE; }
+.pager .gap { min-width: 20px; text-align: center; color: var(--muted); }
+/* Phê duyệt: one queue at a time, as tabs with their counts; the note under them says why an account is there. */
+body.wide .tabs { align-self: flex-start; display: inline-flex; margin: 10px 0 2px; }
+body.wide .tabs [role=tab] { min-height: 36px; padding: 6px 14px; font-size: 14px; color: #57545B; }
+body.wide .tabs [role=tab][aria-selected=true] { color: var(--ink); }
+.badge.zero { background: #D9D7DD; color: #57545B; }
+.tab-note { margin: 6px 0 0; max-width: 75ch; }
 
 @media (min-width: 900px) {
   .topbar { padding-top: 20px; }

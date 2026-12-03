@@ -202,7 +202,7 @@ The watcher also logs today's paid USD each round (no cap): `docker compose logs
 | change the password | new `DEMO_PASSWORD` in `.env`, then `docker compose up -d` (logged-in visitors stay logged in until `SESSION_SECRET` changes too) |
 | restore a backup | `docker compose stop app watcher`, copy the file over `/data/app.sqlite` (below), `docker compose start app watcher` |
 
-**Logins.** Customers `user1`, `user2`, `user3` use the transfer page, staff `admin` the three staff pages (a
+**Logins.** Customers `user1`, `user2`, `user3` use the transfer page, staff `admin` the four staff pages (a
 customer gets 403 there), all with `DEMO_PASSWORD`; the login page lists the names, never the password. Logins last
 14 days; 10 wrong passwords from one IP block that IP for 10 minutes (in memory: a restart forgets it). `/healthz`
 needs no login.

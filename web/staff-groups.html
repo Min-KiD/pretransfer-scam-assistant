@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trang nhân viên · Nhóm liên quan</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="wide fill">
+<header class="topbar"><div class="row"><h1>Trang nhân viên</h1>
+  <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload" class="pill">Tải lại</button>
+  <button id="reset" class="pill">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
+  <nav class="sub staff-nav"><a href="staff.html">Tổng quan</a><a href="staff-reports.html">Báo cáo</a>
+    <a href="staff-approvals.html">Phê duyệt</a><a href="staff-groups.html" aria-current="page">Nhóm liên quan</a></nav></header>
+<main>
+  <p id="loi" class="warn do" role="alert"></p>
+  <section class="card fill">
+    <h2>Nhóm tài khoản liên quan</h2>
+    <p class="muted">Khi khách báo cáo nhiều tài khoản kèm cùng một số điện thoại hoặc đường link, các tài khoản đó vào chung
+      một nhóm. Nhóm nằm gần một tài khoản đã xác nhận lừa đảo thì các tài khoản còn lại trong nhóm nên được xem trước.</p>
+    <ul class="legend" aria-label="Cột Gần tài khoản lừa đảo">
+      <li><span class="tag near n1">Nối thẳng</span> dùng chung trực tiếp SĐT hoặc link với tài khoản đã xác nhận lừa đảo</li>
+      <li><span class="tag near n2">Cách 2 bước</span> qua một tài khoản ở giữa (3 bước: qua hai)</li>
+      <li><span class="tag near n0">Không nối</span> không có đường tới tài khoản đã xác nhận lừa đảo</li>
+    </ul>
+    <details class="about"><summary>Cách tính (kỹ thuật)</summary>
+    <p class="muted">Nhóm được tách bằng thuật toán Louvain trên đồ thị tài khoản và SĐT/link lấy từ báo cáo, sau khi bỏ
+      các đầu mối công cộng mà nhiều tài khoản bình thường cũng dùng (Shopee, tổng đài...). Thứ tự nhóm theo điểm đồ thị
+      (lan nhiều bước từ tài khoản đã xác nhận lừa đảo, cao nhất trong nhóm): điểm chỉ để xếp thứ tự, không gắn nhãn tài
+      khoản nào. "Gần tài khoản lừa đảo" là số bước ngắn nhất trong đồ thị, tối đa 3. Tài khoản lẻ (không dùng chung SĐT hay
+      link với tài khoản nào khác) không thành nhóm nên không hiện ở đây.</p>
+    <p id="hubs" class="muted"></p>
+    </details>
+    <div class="filters">
+      <label class="grow">Tìm số tài khoản trong nhóm <input id="f_q" type="text" autocomplete="off" placeholder="000900000257"></label>
+      <label>Gần tài khoản lừa đảo <select id="f_gan">
+        <option value="">Tất cả</option>
+        <option value="1">Nối thẳng</option>
+        <option value="23">Cách 2 hoặc 3 bước</option>
+        <option value="0">Không nối</option>
+      </select></label>
+      <label>Tài khoản đã xác nhận lừa đảo <select id="f_do">
+        <option value="">Tất cả</option>
+        <option value="co">Nhóm có</option>
+        <option value="khong">Nhóm chưa có</option>
+      </select></label>
+      <label>Số tài khoản <select id="f_co">
+        <option value="">Tất cả</option>
+        <option value="nho">2-4 tài khoản</option>
+        <option value="lon">Từ 5 tài khoản</option>
+      </select></label>
+    </div>
+    <div class="list-bar"><p id="groups_count" class="muted count-line" aria-live="polite"></p>
+      <button type="button" id="f_clear" class="ghost hidden">Xoá lọc</button></div>
+    <div id="groups" class="scroll-area" tabindex="0" role="region" aria-label="Danh sách nhóm"></div>
+    <div id="groups_pager" class="pager"></div>
+  </section>
+</main>
+<footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
+<script src="staff.js"></script>
+<script>
+// Groups of related accounts from /staff/clusters (in the route's order, closest to a confirmed scam account first),
+// 10 a page, filters kept in the address (urlFilters); only groups of two accounts or more: a single account shares nothing with another, and its reports are on "Báo cáo".
+// A row opens the group in the panel: its undecided accounts first, each with the sentence of its shortest path to a
+// confirmed scam account, the confirmed ones folded, then its reports. After a label action the list loads again and
+// stays on its page.
+const SIZE = 10;
+let G = [], HOLDER = {}, page = 0, singles = 0;
+const RED = "da_xac_nhan";
+const hopsOf = (a) => a.duong_toi_do.length ? Math.min(...a.duong_toi_do.map(p => p.so_buoc)) : 0;
+// a group's distance: its closest account that is not confirmed yet
+const groupHops = (c) => {
+  const hs = c.tai_khoan.filter(a => a.nhan !== RED).map(hopsOf).filter(h => h > 0);
+  return hs.length ? Math.min(...hs) : 0;
+};
+const near = (h) => `<span class="tag near n${Math.min(h, 2)}">${h === 1 ? "Nối thẳng" : h ? `Cách ${h} bước` : "Không nối"}</span>`;
+const count = (n, one) => `${n} ${one}`;
+const shared = (c) => [c.sdt.length && count(c.sdt.length, "SĐT"), c.link.length && count(c.link.length, "link")]
+  .filter(Boolean).join(" và ") || "SĐT hoặc link";
+const who = (so_tk) => `${so_tk}${HOLDER[so_tk] ? ` (${esc(HOLDER[so_tk])})` : ""}`;
+// The shortest path as a sentence, from this account towards the confirmed one: "Dùng chung SĐT 032***480 với tài
+// khoản lừa đảo đã xác nhận 000900000254 (NGO HUU GIANG)", one clause per step, then the reports that name the first step.
+function pathWords(p) {
+  const steps = [...p.qua].reverse();
+  const what = (q) => `${q.loai === "sdt" ? "SĐT" : "link"} <b>${esc(q.gia_tri)}</b>`;
+  const to = (q) => q.tu_tk === p.tk_do ? `tài khoản <b>đã xác nhận lừa đảo</b> ${who(q.tu_tk)}` : `tài khoản ${who(q.tu_tk)}`;
+  const text = steps.map((q, i) => `${i ? "; tài khoản này dùng chung" : "Dùng chung"} ${what(q)} với ${to(q)}`).join("");
+  const reps = steps[0].bao_cao;
+  return `${text}.${reps.length ? ` <span class="reps">Báo cáo ${reps.map(id => reportLink(id, true)).join(", ")}</span>` : ""}`;
+}
+// filters: distance to a confirmed scam account, whether the group has one, its size, and an account number in it;
+// a row keeps its group's number in the whole list ("Nhóm 7" stays Nhóm 7 under any filter)
+function shown() {
+  const q = $("f_q").value.trim(), gan = $("f_gan").value, d = $("f_do").value, co = $("f_co").value;
+  return G.map((c, at) => [c, at]).filter(([c]) => {
+    const h = groupHops(c), red = c.tai_khoan.some(a => a.nhan === RED);
+    return (!q || c.tai_khoan.some(a => a.so_tk.includes(q)))
+      && (!gan || (gan === "23" ? h >= 2 : h === +gan))
+      && (!d || (d === "co") === red)
+      && (!co || (co === "lon") === (c.tai_khoan.length >= 5));
+  });
+}
+function draw() {
+  const s = slice(shown(), page, SIZE);
+  page = s.page;
+  $("groups_count").innerHTML = `${s.n === G.length ? `${G.length} nhóm` : `${s.n} / ${G.length} nhóm khớp bộ lọc`}${
+    singles ? ` · ẩn ${singles} tài khoản lẻ, xem ở trang <a href="staff-reports.html">Báo cáo</a>` : ""}`;
+  $("groups").innerHTML = s.n ? `<table class="rows group-table"><tr><th>Nhóm</th><th>Tài khoản</th><th>Dùng chung</th>
+    <th>Gần tài khoản lừa đảo</th><th class="num">Báo cáo</th></tr>${s.rows.map(([c, at]) => {
+      const red = c.tai_khoan.filter(a => a.nhan === RED).length, open = c.tai_khoan.length - red;
+      return `<tr data-k="${at}"><td><a href="#">Nhóm ${at + 1}</a></td>
+        <td><b>${count(c.tai_khoan.length, "tài khoản")}</b><span class="sub">${red ? `${red} đã xác nhận lừa đảo · ` : ""}${
+          open} chưa xác nhận</span></td>
+        <td>${shared(c)}</td><td>${near(groupHops(c))}</td>
+        <td class="num">${c.so_bao_cao}<span class="sub">${c.giong_chieu_lua} giống chiêu lừa</span></td></tr>`;
+    }).join("")}</table>` : `<p class='muted'>${G.length ? "Không có nhóm nào khớp bộ lọc."
+      : "Chưa có nhóm nào: chưa có hai tài khoản nào dùng chung SĐT hoặc link."}</p>`;
+  pager($("groups_pager"), s, (p) => { page = p; draw(); $("groups").scrollTop = 0; });
+}
+function openGroup(at) {
+  const c = G[+at];
+  if (!c) return;
+  const red = c.tai_khoan.filter(a => a.nhan === RED);
+  const open = c.tai_khoan.filter(a => a.nhan !== RED)
+    .sort((x, y) => ((hopsOf(x) || 9) - (hopsOf(y) || 9)) || (y.diem_do_thi - x.diem_do_thi));
+  const account = (a) => `<b>${a.so_tk}</b><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}${
+    a.dat_boi === "do_thi_tu_dong" ? ` <span class="tag floor">Đồ thị tự gắn vàng</span>` : ""}</span>`;
+  const why = (a) => a.duong_toi_do.length ? pathWords(a.duong_toi_do[0])
+    : '<span class="muted">Không dùng chung trực tiếp với tài khoản đã xác nhận lừa đảo nào; vào nhóm vì dùng chung SĐT hoặc link với tài khoản khác trong nhóm.</span>';
+  const chips = (xs) => `<dd class="chips">${xs.map(x => `<span>${esc(x)}</span>`).join("")}</dd>`;
+  showDetail(`Nhóm ${+at + 1}`, `
+    <p class="lead">${count(c.tai_khoan.length, "tài khoản")} dùng chung ${shared(c)}. ${red.length
+      ? `${red.length} tài khoản trong số đó đã xác nhận lừa đảo.` : "Chưa có tài khoản nào trong nhóm đã xác nhận lừa đảo."}</p>
+    <dl class="fact-rows">
+      <dt>Báo cáo</dt><dd>${c.so_bao_cao}, trong đó ${c.giong_chieu_lua} kết luận "giống chiêu lừa"</dd>
+      ${c.sdt.length ? `<dt>SĐT dùng chung</dt>${chips(c.sdt)}` : ""}
+      ${c.link.length ? `<dt>Link dùng chung</dt>${chips(c.link)}` : ""}
+    </dl>
+    <h3>Tài khoản chưa xác nhận <span class="n">${open.length}</span></h3>
+    ${open.length ? `<table class="rows panel-table"><tr><th>Tài khoản</th><th>Vì sao liên quan</th><th>Gần tài khoản lừa đảo</th>
+      <th class="act"><span class="sr">Quyết định</span></th></tr>${open.map(a => `<tr><td>${account(a)}</td>
+      <td class="why">${why(a)}</td><td class="nowrap">${near(hopsOf(a))}</td>
+      <td class="act stack-act">${labelButtons(a.so_tk)}</td></tr>`).join("")}</table>` : "<p class='muted'>Không có.</p>"}
+    ${red.length ? `<details class="about"><summary>${red.length} tài khoản đã xác nhận lừa đảo</summary>
+      <table class="rows panel-table"><tr><th>Tài khoản</th><th class="act"><span class="sr">Quyết định</span></th></tr>${
+        red.map(a => `<tr><td>${account(a)}</td><td class="act">${labelButtons(a.so_tk, true)}</td></tr>`).join("")}</table>
+    </details>` : ""}
+    <h3>Báo cáo trong nhóm</h3>${reportTable(c.bao_cao)}`);
+}
+rowClicks($("groups"), openGroup);
+urlFilters(["f_q", "f_gan", "f_do", "f_co"], () => { page = 0; $("groups").scrollTop = 0; draw(); });
+async function load() {
+  const r = await call("/staff/clusters");
+  HOLDER = {};
+  for (const c of r.cum) for (const a of c.tai_khoan) if (a.chu_tk) HOLDER[a.so_tk] = a.chu_tk;
+  G = r.cum.filter(c => c.tai_khoan.length > 1);
+  singles = r.cum.length - G.length;
+  const hubs = r.hub_da_loc || [];
+  $("hubs").textContent = hubs.length ? `Đầu mối công cộng đã bỏ (${hubs.length}): ${hubs.slice(0, 8).map(h => h.value_masked)
+    .join(", ")}${hubs.length > 8 ? "..." : "."}` : "";
+  draw();
+}
+startPage([load]);
+</script>
+</body>
+</html>

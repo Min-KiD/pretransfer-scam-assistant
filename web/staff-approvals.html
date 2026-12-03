@@ -6,15 +6,15 @@
 <title>Trang nhân viên · Phê duyệt</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="wide">
+<body class="wide fill">
 <header class="topbar"><div class="row"><h1>Trang nhân viên</h1>
   <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload" class="pill">Tải lại</button>
   <button id="reset" class="pill">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
   <nav class="sub staff-nav"><a href="staff.html">Tổng quan</a><a href="staff-reports.html">Báo cáo</a>
-    <a href="staff-approvals.html" aria-current="page">Phê duyệt</a></nav></header>
+    <a href="staff-approvals.html" aria-current="page">Phê duyệt</a><a href="staff-groups.html">Nhóm liên quan</a></nav></header>
 <main>
   <p id="loi" class="warn do" role="alert"></p>
-  <section class="card" id="cho-duyet">
+  <section class="card fill" id="cho-duyet">
     <h2>Chờ nhân viên quyết định</h2>
     <details class="about"><summary>Hai nhóm tài khoản này là gì</summary>
     <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: dùng chung trực tiếp một số điện thoại
@@ -24,62 +24,96 @@
       riêng; khách khác thấy một lời nhắc nhẹ, không có băng vàng (tắt bằng LIGHT_YELLOW_OTHERS=khong). Khách thứ hai thì
       tài khoản chuyển vàng cho mọi người. Gỡ thì xoá số đếm, xoá lời nhắc và không tự gắn vàng lại.</p>
     </details>
-    <div id="pending"></div>
-  </section>
-  <section class="card" id="cum">
-    <h2>Cụm báo cáo</h2>
-    <p class="muted">Cụm được tách bằng đồ thị Louvain sau khi lọc siêu nút công cộng (Shopee, tổng đài...). Điểm đồ thị
-      (lan nhiều bước từ tài khoản đỏ) chỉ để xếp thứ tự, không gắn nhãn.</p>
-    <p id="hubs_note" class="muted"></p>
-    <h3>Cụm vụ việc từ báo cáo</h3>
-    <div id="clusters"></div>
-    <div id="clusters_pager" class="pager"></div>
+    <div class="tabs" role="tablist" aria-label="Hàng chờ">
+      <button type="button" role="tab" id="tab_do-thi" data-tab="do-thi" aria-controls="pending">Đồ thị gắn vàng <span class="badge" id="n_do-thi">0</span></button>
+      <button type="button" role="tab" id="tab_vang-nhat" data-tab="vang-nhat" aria-controls="pending">Vàng nhạt <span class="badge" id="n_vang-nhat">0</span></button>
+    </div>
+    <p id="tab_note" class="muted tab-note"></p>
+    <div class="filters">
+      <label class="grow">Tìm số tài khoản hoặc tên chủ tài khoản <input id="f_q" type="text" autocomplete="off" placeholder="000900000257 hoặc BUI THI"></label>
+      <label>Số báo cáo <select id="f_bc">
+        <option value="">Tất cả</option>
+        <option value="1">1 báo cáo</option>
+        <option value="2">Từ 2 báo cáo</option>
+      </select></label>
+      <label>Xếp theo <select id="f_xep">
+        <option value="">Thứ tự hàng chờ</option>
+        <option value="bc">Nhiều báo cáo trước</option>
+        <option value="tk">Số tài khoản</option>
+      </select></label>
+    </div>
+    <div class="list-bar"><p id="pending_count" class="muted count-line" aria-live="polite"></p>
+      <button type="button" id="f_clear" class="ghost hidden">Xoá lọc</button></div>
+    <div id="pending" class="scroll-area" tabindex="0" role="tabpanel"></div>
+    <div id="pending_pager" class="pager"></div>
   </section>
 </main>
 <footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
 <script src="staff.js"></script>
 <script>
-// The accounts waiting for a staff decision (graph-yellow first, then light-yellow) and the clusters, 20 a page, from
-// /staff/clusters; each account's reports from /staff/queue. A row opens its detail in the panel; after a label
-// action the lists load again and the cluster table stays on its page.
+// The accounts waiting for a staff decision from /staff/clusters, one queue at a time in a tab (graph-yellow,
+// light-yellow; the tab is kept in the address: #do-thi, #vang-nhat), 20 rows a page; each account's reports from
+// /staff/queue. Search, a report-count filter and the order are kept in the address too. A row opens its detail in the
+// panel; after a label action the lists load again and stay on their tab. The groups of related accounts have their
+// own page (staff-groups.html).
 const SIZE = 20;
-let R = null, BY_TK = {}, page = 0, first = true;
+let R = null, BY_TK = {}, tab = location.hash === "#vang-nhat" ? "vang-nhat" : location.hash === "#do-thi" ? "do-thi" : "", page = 0;
 const reportsOf = (so_tk) => BY_TK[so_tk] || [];
-// Reports inside a detail panel: a table, one report a row (its link opens the report over the panel).
-const reportTable = (reps) => reps.length ? `<table class="rows panel-table"><tr><th>Báo cáo</th><th>Kết luận</th>
-  <th>Tình huống</th><th>Người dùng bấm</th></tr>${reps.map(b => `<tr><td>${reportLink(b.id, true)}</td><td>${muc(b.muc)}</td>
-  <td>${esc(b.kich_ban)}</td><td class="nowrap">${nut(b.nut)}</td></tr>`).join("")}</table>` : "<p class='muted'>Không có.</p>";
-// One table per queue, each with only the columns that queue has: the queue's heading says why an account is there,
-// so a row carries the account (holder and label under it), its numbers and the two decisions.
+// Each queue with only the columns it has: the tab says why an account is there, so a row carries the account (holder
+// and label under it), its numbers and the two decisions.
+const QUEUES = {
+  "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm đồ thị", "Báo cáo"],
+    cells: (a) => [a.diem_do_thi, reportsOf(a.so_tk).length], empty: "Không có tài khoản nào chờ.",
+    note: "Dùng chung trực tiếp một SĐT hoặc link hiếm với tài khoản đã xác nhận lừa đảo, trong báo cáo của ít nhất 2 khách khác nhau."},
+  "vang-nhat": {items: () => R.cho_duyet_vang_nhat, key: "l", heads: ['Khách kết luận "giống chiêu lừa"', "Báo cáo"],
+    cells: (a) => [a.so_khach, reportsOf(a.so_tk).length], empty: "Không có tài khoản nào.",
+    note: 'Mới 1 khách có kết luận "giống chiêu lừa". Khách thứ hai thì tài khoản chuyển vàng cho mọi người.'},
+};
+function shown(Qd) {
+  const q = $("f_q").value.trim().toLowerCase(), bc = +$("f_bc").value, xep = $("f_xep").value;
+  const rows = Qd.items().filter(a => (!q || a.so_tk.includes(q) || (a.chu_tk || "").toLowerCase().includes(q))
+    && (!bc || (bc === 1 ? reportsOf(a.so_tk).length === 1 : reportsOf(a.so_tk).length >= 2)));
+  if (xep === "bc") rows.sort((x, y) => reportsOf(y.so_tk).length - reportsOf(x.so_tk).length);
+  if (xep === "tk") rows.sort((x, y) => x.so_tk.localeCompare(y.so_tk));
+  return rows;
+}
 function drawPending() {
-  const g = R.cho_duyet_tu_do_thi, l = R.cho_duyet_vang_nhat;
-  const who = (a) => `<a href="#"><b>${a.so_tk}</b></a><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}</span>`;
-  const queue = (title, note, items, heads, cells, empty) => `<section class="queue">
-    <h3>${title} <span class="n">${items.length}</span></h3>${note ? `<p class="muted">${note}</p>` : ""}
-    ${items.length ? `<table class="rows queue-table"><tr><th>Tài khoản</th>${heads.map(h => `<th class="num">${h}</th>`).join("")
-      }<th class="act"><span class="sr">Quyết định</span></th></tr>${items.map(([k, a]) => `<tr data-k="${k}"><td>${who(a)}</td>${
-      cells(a).map(c => `<td class="num">${c}</td>`).join("")}<td class="act">${labelButtons(a.so_tk)}</td></tr>`).join("")}</table>`
-      : `<p class="muted">${empty}</p>`}</section>`;
-  $("pending").innerHTML =
-    queue("Tài khoản đồ thị gắn vàng", "", g.map(a => [`g${a.so_tk}`, a]), ["Điểm đồ thị", "Báo cáo"],
-      (a) => [a.diem_do_thi, reportsOf(a.so_tk).length], "Không có tài khoản nào chờ.")
-    + queue("Tài khoản vàng nhạt", 'Mới 1 khách có kết luận "giống chiêu lừa".', l.map(a => [`l${a.so_tk}`, a]),
-      ['Khách kết luận "giống chiêu lừa"', "Báo cáo"], (a) => [a.so_khach, reportsOf(a.so_tk).length],
-      "Không có tài khoản nào.");
-}
-function drawClusters() {
-  const s = slice(R.cum, page, SIZE);
+  for (const [k, Qd] of Object.entries(QUEUES)) {
+    const n = Qd.items().length, t = $(`tab_${k}`);
+    $(`n_${k}`).textContent = n;
+    $(`n_${k}`).classList.toggle("zero", !n);
+    t.setAttribute("aria-selected", k === tab);
+    t.tabIndex = k === tab ? 0 : -1;
+  }
+  const Qd = QUEUES[tab], all = Qd.items().length;
+  $("pending").setAttribute("aria-labelledby", `tab_${tab}`);
+  $("tab_note").textContent = Qd.note;
+  const s = slice(shown(Qd), page, SIZE);
   page = s.page;
-  const accounts = (c) => c.tai_khoan.slice(0, 3).map(a => a.so_tk).join(", ") +
-    (c.tai_khoan.length > 3 ? ` và ${c.tai_khoan.length - 3} tài khoản khác` : "");
-  $("clusters").innerHTML = s.n ? `<table class="rows"><tr><th>Cụm</th><th>Tài khoản trong cụm</th><th class="num">Báo cáo</th>
-    <th class="num">Kết luận "giống chiêu lừa"</th><th class="num">Điểm đồ thị cụm</th></tr>${s.rows.map((c, i) => {
-      const at = s.from - 1 + i;
-      return `<tr data-k="${at}"><td><a href="#">${at + 1}</a></td><td>${accounts(c)}</td><td class="num">${c.so_bao_cao}</td>
-        <td class="num">${c.giong_chieu_lua}</td><td class="num">${c.diem_do_thi > 0 ? `<b>${c.diem_do_thi}</b>` : "-"}</td></tr>`;
-    }).join("")}</table>` : "<p class='muted'>Chưa có báo cáo.</p>";
-  pager($("clusters_pager"), s, (p) => { page = p; drawClusters(); $("cum").scrollIntoView({block: "start"}); });
+  $("pending_count").textContent = s.n === all ? `${all} tài khoản` : `${s.n} / ${all} tài khoản khớp bộ lọc`;
+  const who = (a) => `<a href="#"><b>${a.so_tk}</b></a><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}</span>`;
+  $("pending").innerHTML = s.n ? `<table class="rows queue-table"><tr><th>Tài khoản</th>${Qd.heads.map(h => `<th class="num">${h}</th>`).join("")
+    }<th class="act"><span class="sr">Quyết định</span></th></tr>${s.rows.map(a => `<tr data-k="${Qd.key}${a.so_tk}"><td>${who(a)}</td>${
+    Qd.cells(a).map(c => `<td class="num">${c}</td>`).join("")}<td class="act">${labelButtons(a.so_tk)}</td></tr>`).join("")}</table>`
+    : `<p class="muted">${all ? "Không có tài khoản nào khớp bộ lọc." : Qd.empty}</p>`;
+  pager($("pending_pager"), s, (p) => { page = p; drawPending(); $("pending").scrollTop = 0; });
 }
+function pick(k) {
+  tab = k; page = 0;
+  history.replaceState(null, "", location.search + "#" + k);
+  $("pending").scrollTop = 0;
+  drawPending();
+}
+for (const t of document.querySelectorAll("[role=tab]")) {
+  t.onclick = () => pick(t.dataset.tab);
+  t.onkeydown = (e) => {  // arrow keys move between the two tabs
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const other = document.querySelector(`[role=tab]:not([data-tab="${t.dataset.tab}"])`);
+    pick(other.dataset.tab);
+    other.focus();
+  };
+}
+urlFilters(["f_q", "f_bc", "f_xep"], () => { page = 0; $("pending").scrollTop = 0; drawPending(); });
 async function openAccount(k) {
   const graph = k[0] === "g", so_tk = k.slice(1);
   const a = (graph ? R.cho_duyet_tu_do_thi : R.cho_duyet_vang_nhat).find(x => x.so_tk === so_tk);
@@ -100,32 +134,7 @@ async function openAccount(k) {
     <h3>Báo cáo về tài khoản này</h3>${reportTable(reps)}
     <div class="actions-row">${labelButtons(so_tk)}</div>`);
 }
-// A cluster: its numbers and shared contacts as label and value rows, then its accounts (one row each: who, the
-// account's facts and its path to a red account, its graph score, the two decisions) and its reports.
-function openCluster(at) {
-  const c = R.cum[+at];
-  if (!c) return;
-  const score = (a) => a.diem_do_thi > 0 ? a.diem_do_thi : "-";
-  const acc = (a) => `<tr><td><b>${a.so_tk}</b><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}${
-      a.dat_boi === "do_thi_tu_dong" ? ` <span class="tag floor">Đồ thị tự gắn vàng</span>` : ""}</span></td>
-    <td class="muted small">${a.ho_so ? esc(a.ho_so.cau.join(" ")) : ""}${a.bang_chung_do_thi && a.bang_chung_do_thi.length
-      ? `<span class="path">${esc(a.bang_chung_do_thi[0])}</span>` : ""}</td>
-    <td class="num">${score(a)}</td><td class="act stack-act">${labelButtons(a.so_tk, a.nhan === "da_xac_nhan")}</td></tr>`;
-  showDetail(`Cụm ${+at + 1}`, `
-    <dl class="fact-rows">
-      <dt>Tài khoản</dt><dd>${c.tai_khoan.length}</dd>
-      <dt>Báo cáo</dt><dd>${c.so_bao_cao}, trong đó ${c.giong_chieu_lua} kết luận "giống chiêu lừa"</dd>
-      ${c.diem_do_thi > 0 ? `<dt>Điểm đồ thị cụm</dt><dd><b>${c.diem_do_thi}</b></dd>` : ""}
-      ${c.sdt.length ? `<dt>SĐT dùng chung</dt><dd class="chips">${c.sdt.map(x => `<span>${esc(x)}</span>`).join("")}</dd>` : ""}
-      ${c.link.length ? `<dt>Link dùng chung</dt><dd class="chips">${c.link.map(x => `<span>${esc(x)}</span>`).join("")}</dd>` : ""}
-    </dl>
-    <h3>Tài khoản trong cụm</h3>
-    <table class="rows panel-table"><tr><th>Tài khoản</th><th>Hồ sơ và đường tới tài khoản đỏ</th><th class="num">Điểm đồ thị</th>
-      <th class="act"><span class="sr">Quyết định</span></th></tr>${c.tai_khoan.map(acc).join("")}</table>
-    <h3>Báo cáo trong cụm</h3>${reportTable(c.bao_cao)}`);
-}
 rowClicks($("pending"), openAccount);
-rowClicks($("clusters"), openCluster);
 async function load() {
   const r = await call("/staff/clusters");
   const q = await call("/staff/queue");
@@ -133,13 +142,8 @@ async function load() {
   BY_TK = {};
   for (const b of q) (BY_TK[b.so_tk] = BY_TK[b.so_tk] || []).push(b);
   R = r;
-  $("hubs_note").textContent = r.hub_da_loc && r.hub_da_loc.length
-    ? `Đã lọc ${r.hub_da_loc.length} đầu mối công cộng/siêu nút: ${r.hub_da_loc.slice(0, 6).map(h => h.value_masked).join(", ")}${r.hub_da_loc.length > 6 ? "..." : ""}`
-    : "";
+  if (!tab) tab = r.cho_duyet_tu_do_thi.length || !r.cho_duyet_vang_nhat.length ? "do-thi" : "vang-nhat";  // the first queue with work
   drawPending();
-  drawClusters();
-  if (first && location.hash) $(location.hash.slice(1))?.scrollIntoView();  // a link from "Tổng quan", once
-  first = false;
 }
 startPage([load]);
 </script>

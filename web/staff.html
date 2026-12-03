@@ -11,7 +11,7 @@
   <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload" class="pill">Tải lại</button>
   <button id="reset" class="pill">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
   <nav class="sub staff-nav"><a href="staff.html" aria-current="page">Tổng quan</a><a href="staff-reports.html">Báo cáo</a>
-    <a href="staff-approvals.html">Phê duyệt</a></nav></header>
+    <a href="staff-approvals.html">Phê duyệt</a><a href="staff-groups.html">Nhóm liên quan</a></nav></header>
 <main>
   <p id="loi" class="warn do" role="alert"></p>
   <section class="card">
@@ -23,13 +23,13 @@
     <h2>Phiên bỏ dở</h2>
     <p class="muted">Khách đã nhắn ít nhất một câu, chưa có kết luận và không hoạt động 10 phút. Chỉ để xem, không đổi
       nhãn tài khoản.</p>
-    <div id="abandoned"></div>
+    <div id="abandoned" class="scroll-area short" tabindex="0" role="region" aria-label="Phiên bỏ dở"></div>
   </section>
   <section class="card" id="chuyen-khong-kiem-tra">
     <h2>Chuyển không kiểm tra</h2>
     <p class="muted">Khách bấm "Bỏ qua, chuyển" (hoặc chuyển khi đã chọn không nhắc lại). Lượt bỏ qua không đổi nhãn tài
       khoản. Tài khoản có lượt chuyển khi đã bị xác nhận lừa đảo đứng đầu: khách đó có thể là nạn nhân.</p>
-    <div id="skips"></div>
+    <div id="skips" class="scroll-area short" tabindex="0" role="region" aria-label="Chuyển không kiểm tra"></div>
   </section>
 </main>
 <footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
@@ -44,11 +44,11 @@ function counts() {
   const card = (href, n, title, sub = "") => `<div class="count${n === 0 ? " zero" : ""}"><a href="${href}"><b class="n">${num(n)}</b>
     <span>${title}</span></a>${sub ? `<small class="muted">${sub}</small>` : ""}</div>`;
   $("counts").innerHTML = [
-    card("staff-approvals.html#cho-duyet", C.graph, "Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định"),
-    card("staff-approvals.html#cho-duyet", C.light, 'Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")'),
+    card("staff-approvals.html#do-thi", C.graph, "Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định"),
+    card("staff-approvals.html#vang-nhat", C.light, 'Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")'),
     card("staff-reports.html", C.reports, "Báo cáo trong hàng chờ báo cáo", verdicts),
-    card("staff-reports.html?loc=moi", C.newTricks, 'Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")'),
-    card("staff-approvals.html#cum", C.clusters, "Cụm vụ việc từ báo cáo"),
+    card("staff-reports.html?muc=moi", C.newTricks, 'Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")'),
+    card("staff-groups.html", C.groups, "Nhóm tài khoản liên quan (dùng chung SĐT hoặc link)"),
     card("#bo-do", C.abandoned, "Phiên bỏ dở"),
     card("#chuyen-khong-kiem-tra", C.skips, "Tài khoản có lượt chuyển không kiểm tra",
       C.skipsRed == null ? "" : `${C.skipsRed} tài khoản có lượt chuyển khi đã xác nhận lừa đảo`),
@@ -56,7 +56,7 @@ function counts() {
 }
 async function loadClusters() {
   const r = await call("/staff/clusters");
-  Object.assign(C, {graph: r.cho_duyet_tu_do_thi.length, light: r.cho_duyet_vang_nhat.length, clusters: r.cum.length,
+  Object.assign(C, {graph: r.cho_duyet_tu_do_thi.length, light: r.cho_duyet_vang_nhat.length, groups: r.cum.filter(c => c.tai_khoan.length > 1).length,
                     newTricks: r.co_the_la_chieu_moi.length});
   counts();
 }

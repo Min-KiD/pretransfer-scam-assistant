@@ -6,15 +6,15 @@
 <title>Trang nhân viên · Báo cáo</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body class="wide">
+<body class="wide fill">
 <header class="topbar"><div class="row"><h1>Trang nhân viên</h1>
   <span class="pill"><a href="index.html">Trang chuyển tiền</a></span><button id="reload" class="pill">Tải lại</button>
   <button id="reset" class="pill">Khôi phục dữ liệu mẫu</button><span class="pill"><a href="/logout">Đăng xuất</a></span></div>
   <nav class="sub staff-nav"><a href="staff.html">Tổng quan</a><a href="staff-reports.html" aria-current="page">Báo cáo</a>
-    <a href="staff-approvals.html">Phê duyệt</a></nav></header>
+    <a href="staff-approvals.html">Phê duyệt</a><a href="staff-groups.html">Nhóm liên quan</a></nav></header>
 <main>
   <p id="loi" class="warn do" role="alert"></p>
-  <section class="card">
+  <section class="card fill">
     <h2>Hàng chờ báo cáo</h2>
     <details class="about"><summary>Cách xếp và điểm tham khảo (Jev)</summary>
     <p class="muted">Xếp theo kết luận (giống chiêu lừa, chưa đủ căn cứ, giống bình thường); trong mỗi nhóm theo điểm
@@ -23,74 +23,111 @@
     <p class="muted">Báo cáo mẫu (có sẵn và sau khi khôi phục dữ liệu mẫu) không kèm cuộc trò chuyện nên không có điểm
       tham khảo: cột Jev của chúng là "-". Báo cáo mới có điểm khi Jev được bật.</p>
     </details>
-    <div id="new_block" class="hidden"><h3>Có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")</h3>
-    <div id="new"></div></div>
     <div class="filters">
-      <label>Lọc <select id="f_loc">
-        <option value="">Tất cả báo cáo</option>
+      <label class="grow">Tìm kiếm <input id="f_q" type="text" autocomplete="off" placeholder="Số tài khoản hoặc #12" aria-label="Tìm số tài khoản hoặc mã báo cáo (#12)"></label>
+      <label>Kết luận <select id="f_muc">
+        <option value="">Tất cả</option>
         <option value="giong_chieu_lua">Giống chiêu lừa</option>
         <option value="chua_du_can_cu">Chưa đủ căn cứ</option>
         <option value="giong_binh_thuong">Giống bình thường</option>
         <option value="moi">Có thể là chiêu mới</option>
       </select></label>
-      <label>Tìm số tài khoản hoặc mã báo cáo <input id="f_q" type="text" autocomplete="off" placeholder="000900000252 hoặc #12"></label>
+      <label>Tình huống <select id="f_kb"><option value="">Tất cả</option></select></label>
+      <label>Người dùng bấm <select id="f_nut">
+        <option value="">Tất cả</option>
+        <option value="dung_lai">Dừng lại</option>
+        <option value="kiem_tra_them">Sẽ kiểm tra thêm</option>
+        <option value="van_chuyen">Vẫn chuyển</option>
+        <option value="none">Chưa chọn</option>
+      </select></label>
+      <label>Thời gian <select id="f_tg">
+        <option value="">Mọi lúc</option>
+        <option value="1">24 giờ qua</option>
+        <option value="7">7 ngày qua</option>
+        <option value="30">30 ngày qua</option>
+      </select></label>
+      <label>Ghi chú <select id="f_ghi">
+        <option value="">Tất cả</option>
+        <option value="jev">Jev chọn nhóm khác</option>
+        <option value="do_thi">Hạ do đồ thị</option>
+        <option value="kho">Hạ do khó phân biệt</option>
+        <option value="dung_som">Khách dừng sớm</option>
+      </select></label>
     </div>
-    <div id="queue"></div>
+    <div class="list-bar"><p id="queue_count" class="muted count-line" aria-live="polite"></p>
+      <button type="button" id="f_clear" class="ghost hidden">Xoá lọc</button>
+      <a id="new_link" class="new-link hidden" href="?muc=moi"></a></div>
+    <div id="queue" class="scroll-area" tabindex="0" role="region" aria-label="Danh sách báo cáo"></div>
     <div id="queue_pager" class="pager"></div>
   </section>
 </main>
 <footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
 <script src="staff.js"></script>
 <script>
-// The queue in the order the route gives (/staff/queue), 25 rows a page; filter and search kept in the address so a
-// link (from "Tổng quan") or a reload opens the same view. A row opens the report's detail in the panel.
+// The queue in the order the route gives (/staff/queue), 25 rows a page; the list scrolls inside the card under a header
+// that stays put. Filters (verdict, scenario, the customer's button, time, notes) and the search are kept in the address
+// (urlFilters), so a link from "Tổng quan" or a reload opens the same view. A row opens the report's detail in the panel.
 const SIZE = 25;
 let Q = [], NEW = new Set(), page = 0;
-const params = new URLSearchParams(location.search);
-$("f_loc").value = params.get("loc") === "moi" ? "moi" : (params.get("muc") || "");
-$("f_q").value = params.get("q") || "";
+if (new URLSearchParams(location.search).get("loc") === "moi") history.replaceState(null, "", "?muc=moi");  // old links
+const NOTE = {jev: (b) => b.jev_khac, do_thi: (b) => b.san_do_thi, kho: (b) => b.san_kho_phan_biet, dung_som: (b) => b.dung_som};
 function shown() {
   // "#12" finds report 12 only; a bare number also matches account numbers that contain it
-  const loc = $("f_loc").value, raw = $("f_q").value.trim(), byId = raw.startsWith("#"), q = raw.replace(/^#/, "");
-  return Q.filter(b => (!loc || (loc === "moi" ? NEW.has(b.id) : b.muc === loc))
+  const m = $("f_muc").value, kb = $("f_kb").value, n = $("f_nut").value, days = +$("f_tg").value, note = NOTE[$("f_ghi").value];
+  const raw = $("f_q").value.trim(), byId = raw.startsWith("#"), q = raw.replace(/^#/, "");
+  const since = days ? Date.now() / 1000 - days * 86400 : 0;
+  return Q.filter(b => (!m || (m === "moi" ? NEW.has(b.id) : b.muc === m)) && (!kb || b.kich_ban === kb)
+    && (!n || (n === "none" ? !b.nut : b.nut === n)) && (!since || b.tao_luc >= since) && (!note || note(b))
     && (!q || String(b.id) === q || (!byId && b.so_tk.includes(q))));
 }
 function draw() {
   const s = slice(shown(), page, SIZE);
   page = s.page;
+  $("queue_count").textContent = s.n === Q.length ? `${Q.length} báo cáo` : `${s.n} / ${Q.length} báo cáo khớp bộ lọc`;
   $("queue").innerHTML = s.n ? `<table class="rows"><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
     <th>Người dùng bấm</th><th class="num">Điểm tham khảo (Jev)</th><th>Ghi chú</th></tr>${s.rows.map(b => `<tr data-k="${b.id}">
-    <td><a href="#">#${b.id}</a></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
+    <td class="nowrap"><a href="#">#${b.id}</a><span class="sub">${shortTime(b.tao_luc)}</span></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
       floor(b.san_do_thi, b.du_doan)}${similar(b.san_kho_phan_biet)}</td>
     <td>${b.kich_ban_tu === "bang_cau_chuyen" ? scenario(true, b.kich_ban, b.du_doan, NAMES) : esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td class="num">${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
     <td>${b.jev_khac ? `Jev chọn tình huống nhóm khác: ${esc(b.jev_chon)}` : ""}</td></tr>`).join("")}</table>`
-    : `<p class='muted'>${Q.length ? "Không có báo cáo nào khớp." : "Chưa có báo cáo."}</p>`;
-  pager($("queue_pager"), s, (p) => { page = p; draw(); $("queue").scrollIntoView({block: "start"}); });
+    : `<p class='muted'>${Q.length ? "Không có báo cáo nào khớp bộ lọc." : "Chưa có báo cáo."}</p>`;
+  pager($("queue_pager"), s, (p) => { page = p; draw(); $("queue").scrollTop = 0; });
 }
-function filtersChanged() {
-  page = 0;
-  const p = new URLSearchParams(), loc = $("f_loc").value, q = $("f_q").value.trim();
-  if (loc === "moi") p.set("loc", "moi"); else if (loc) p.set("muc", loc);
-  if (q) p.set("q", q);
-  history.replaceState(null, "", String(p) ? `?${p}` : location.pathname);
-  draw();
+// the scenario list from the reports themselves, most reported first, each with its count
+function scenarios() {
+  const n = {};
+  for (const b of Q) n[b.kich_ban] = (n[b.kich_ban] || 0) + 1;
+  const keep = kb0 ?? $("f_kb").value;  // on the first load the address's scenario, which had no option to land on yet
+  kb0 = null;
+  $("f_kb").innerHTML = '<option value="">Tất cả</option>' + Object.entries(n).sort((a, b) => b[1] - a[1])
+    .map(([k, c]) => `<option value="${esc(k)}">${esc(k)} (${c})</option>`).join("");
+  $("f_kb").value = keep;
+  if (keep && $("f_kb").value === keep) $("f_kb").onchange();  // puts it back in the address
 }
-$("f_loc").onchange = filtersChanged;
-$("f_q").oninput = filtersChanged;
+let kb0 = new URLSearchParams(location.search).get("kb");
+$("new_link").onclick = (e) => {
+  e.preventDefault();
+  $("f_muc").value = "moi";
+  $("f_muc").onchange();
+  $("new_link").classList.add("hidden");
+};
+urlFilters(["f_q", "f_muc", "f_kb", "f_nut", "f_tg", "f_ghi"], () => { page = 0; $("queue").scrollTop = 0; draw(); });
 rowClicks($("queue"), (id) => openReport(+id));
 async function loadQueue() {
   const q = await call("/staff/queue");
   await loadNames(q);
   Q = q;
+  scenarios();
   draw();
 }
 async function loadNew() {
   const r = await call("/staff/clusters");
   NEW = new Set(r.co_the_la_chieu_moi.map(b => b.id));
-  // shown only when there is one: the filter's "Có thể là chiêu mới" and the overview's count say when there is none
-  $("new_block").classList.toggle("hidden", !r.co_the_la_chieu_moi.length);
-  $("new").innerHTML = `<p>${r.co_the_la_chieu_moi.map(b => `${reportLink(b.id)} (tài khoản ${b.so_tk})`).join(", ")}</p>`;
-  if ($("f_loc").value === "moi") draw();
+  // a shortcut to the "Có thể là chiêu mới" filter, shown only when there is one and that filter is not already on
+  const n = r.co_the_la_chieu_moi.length;
+  $("new_link").textContent = `${n} báo cáo có thể là chiêu mới (kết thúc ở "chưa đủ căn cứ")`;
+  $("new_link").classList.toggle("hidden", !n || $("f_muc").value === "moi");
+  if ($("f_muc").value === "moi") draw();
 }
 startPage([loadQueue, loadNew]);
 </script>

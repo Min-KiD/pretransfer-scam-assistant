@@ -1,5 +1,5 @@
-// Shared by the three staff pages (staff.html "Tổng quan", staff-reports.html "Báo cáo", staff-approvals.html "Phê
-// duyệt"): the API's codes in words, the fetch helper, the buttons of the top bar, the label action, the detail panel
+// Shared by the four staff pages (staff.html "Tổng quan", staff-reports.html "Báo cáo", staff-approvals.html "Phê
+// duyệt", staff-groups.html "Nhóm liên quan"): the API's codes in words, the fetch helper, the buttons of the top bar, the label action, the detail panel
 // and the pager. Code only: every piece of data comes from the /staff/* routes, which need the admin login.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -136,6 +136,10 @@ async function openReport(id, over = false) {
 }
 // A report link inside a detail opens over it; elsewhere it opens a fresh detail.
 const reportLink = (id, over = false) => `<a href="#" onclick="openReport(${id}, ${over});return false">#${id}</a>`;
+// Reports inside a detail panel: a table, one report a row (its link opens the report over the panel).
+const reportTable = (reps) => reps.length ? `<table class="rows panel-table"><tr><th>Báo cáo</th><th>Kết luận</th>
+  <th>Tình huống</th><th>Người dùng bấm</th></tr>${reps.map(b => `<tr><td>${reportLink(b.id, true)}</td><td>${muc(b.muc)}</td>
+  <td>${esc(b.kich_ban)}</td><td class="nowrap">${nut(b.nut)}</td></tr>`).join("")}</table>` : "<p class='muted'>Không có.</p>";
 
 // Tables in pages of `size` rows: page (from 0) clamped to the rows there are; the pager reads "x-y / n".
 function slice(items, page, size) {
@@ -144,13 +148,41 @@ function slice(items, page, size) {
   return {rows: items.slice(page * size, (page + 1) * size), page, pages, from: items.length ? page * size + 1 : 0,
           to: Math.min(items.length, (page + 1) * size), n: items.length};
 }
-function pager(el, s, go) {
-  if (s.pages < 2) { el.innerHTML = ""; return; }  // one page: nothing to page through
-  el.innerHTML = s.n > 0 ? `<button type="button" ${s.page === 0 ? "disabled" : ""}>‹ Trước</button>
-    <span>${s.from}-${s.to} / ${s.n}</span><button type="button" ${s.page >= s.pages - 1 ? "disabled" : ""}>Sau ›</button>` : "";
-  const [prev, next] = el.querySelectorAll("button");
-  if (prev) { prev.onclick = () => go(s.page - 1); next.onclick = () => go(s.page + 1); }
+// The pager under a list: "26-50 / 415", then previous, page numbers (the first, the last, two around the current one,
+// "…" for the rest) and next. One page: nothing.
+function pageNumbers(at, pages) {
+  const keep = new Set([0, pages - 1, at - 1, at, at + 1].filter(p => p >= 0 && p < pages));
+  const out = [];
+  [...keep].sort((a, b) => a - b).forEach((p, i, a) => { if (i && p - a[i - 1] > 1) out.push(null); out.push(p); });
+  return out;
 }
+function pager(el, s, go) {
+  if (s.pages < 2) { el.innerHTML = ""; return; }
+  el.innerHTML = `<span class="range">${s.from}-${s.to} / ${s.n}</span><nav class="pages" aria-label="Trang">
+    <button type="button" data-p="${s.page - 1}" ${s.page === 0 ? "disabled" : ""} aria-label="Trang trước">‹</button>${
+    pageNumbers(s.page, s.pages).map(p => p === null ? '<span class="gap" aria-hidden="true">…</span>'
+      : `<button type="button" data-p="${p}" ${p === s.page ? 'aria-current="page"' : ""} aria-label="Trang ${p + 1}">${p + 1}</button>`).join("")}
+    <button type="button" data-p="${s.page + 1}" ${s.page >= s.pages - 1 ? "disabled" : ""} aria-label="Trang sau">›</button></nav>`;
+  for (const b of el.querySelectorAll("button[data-p]")) b.onclick = () => go(+b.dataset.p);
+}
+// Filters kept in the address, so a link (from "Tổng quan") or a reload opens the same view: each control's id without
+// "f_" is its key. A change saves them and calls apply(); "Xoá lọc" (#f_clear) shows only while one is set.
+function urlFilters(ids, apply) {
+  const p = new URLSearchParams(location.search);
+  for (const id of ids) if (p.has(id.slice(2))) $(id).value = p.get(id.slice(2));
+  const active = () => ids.some(id => $(id).value.trim());
+  const save = () => {
+    const out = new URLSearchParams();
+    for (const id of ids) if ($(id).value.trim()) out.set(id.slice(2), $(id).value.trim());
+    history.replaceState(null, "", (String(out) ? `?${out}` : location.pathname) + location.hash);
+    $("f_clear")?.classList.toggle("hidden", !active());
+  };
+  for (const id of ids) $(id)[$(id).tagName === "INPUT" ? "oninput" : "onchange"] = () => { save(); apply(); };
+  if ($("f_clear")) $("f_clear").onclick = () => { for (const id of ids) $(id).value = ""; save(); apply(); };
+  save();
+  return {active};
+}
+const shortTime = (t) => new Date(t * 1000).toLocaleString("vi-VN", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
 // Each cell of a row table gets its column's name (data-label): on a phone the table stacks, one block per row,
 // and the name shows above the value. Any table.rows a page draws is labelled when it lands in the page.
 function labelRows(t) {

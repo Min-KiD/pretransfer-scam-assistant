@@ -447,7 +447,8 @@ def test_staff_report_story_table_has_words_next_to_the_ids(client, monkeypatch)
 
 # ---------------------------------------------------------------- login (U1)
 OPEN = {"/healthz", "/login", "/logout", "/"}  # every other route needs the login cookie
-STAFF_PAGES = ("/web/staff.html", "/web/staff-reports.html", "/web/staff-approvals.html")  # Tổng quan, Báo cáo, Phê duyệt
+STAFF_PAGES = ("/web/staff.html", "/web/staff-reports.html", "/web/staff-approvals.html",
+               "/web/staff-groups.html")  # Tổng quan, Báo cáo, Phê duyệt, Nhóm liên quan
 
 
 def routes(app):
