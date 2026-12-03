@@ -1132,7 +1132,7 @@ tracked file byte for byte. In the first file every report time was a day count 
 409 world reports dated up to 69 days after the load); a hand check of the staff page on 2 Dec found that a staff
 clear left 21 of the 24 light-yellow accounts in the list. The file now has the true report and opening times; the
 accounts, transfers and examples are the ones first chosen (`app/build_world.py` says how), and a fresh seed gives
-the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (20 of them with 2 or more accounts), not 124: the groups are now built over all four kinds of edge.
+the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (19 with 2 or more accounts on the page, 86 single accounts hidden), not 124: the groups are now built over all four kinds of edge.
 
 **Graph floor.** When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
 fixed sentence (`core/session.py`, `tests/test_graph_floor.py`). Replayed on days 71-90 with the two-customer rule:
