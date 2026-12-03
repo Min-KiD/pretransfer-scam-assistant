@@ -150,7 +150,7 @@
       </details>
     </div>
     <div class="tryouts-scroll hidden" id="panel_tech" role="tabpanel" aria-labelledby="tab_tech">
-      <p class="lead">Hệ thống làm gì ở mỗi bước. Khách hàng không thấy phần này.</p>
+      <p class="lead">Hệ thống làm gì ở mỗi bước. Phần này dành cho người dùng thử; trong ví thật, khách hàng không thấy phần này.</p>
       <ol id="tech_log" class="tech-log"></ol>
       <p id="tech_empty" class="tech-empty">Chưa có bước nào. Chọn một tình huống và bấm Tiếp tục trên điện thoại: nhãn
         của người nhận, lời đoán của mô hình, cách đọc ảnh, mô hình nào trả lời và mất bao lâu sẽ hiện ở đây.</p>
@@ -301,7 +301,7 @@ function markTryout(t) {
   guide();
 }
 function guide() {  // the next step of the picked try-out, after the screen the phone shows
-  if (!active) return;
+  if (!active) { $("guide_bar").classList.add("hidden"); return; }
   const v = current(), img = active.anh && active.anh_luc !== "sau";
   const text = v === "v_nhap" ? (img ? "Bấm Dùng ảnh mẫu nếu muốn gửi kèm ảnh, rồi bấm Tiếp tục trên điện thoại."
       : "Bấm Tiếp tục trên điện thoại.")
@@ -375,7 +375,14 @@ async function api(path, body, form) {
 }
 function add(el) {
   $("log").appendChild(el);
-  requestAnimationFrame(() => $("chat_body").scrollTo({top: $("chat_body").scrollHeight, behavior: REDUCED ? "auto" : "smooth"}));
+  requestAnimationFrame(() => {
+    const body = $("chat_body"), w = $("warn");
+    // the result card under a pinned warning: its verdict just below the warning, not the bottom of the card
+    const top = el.classList.contains("result") && w.classList.contains("pin")
+      ? body.scrollTop + el.getBoundingClientRect().top - body.getBoundingClientRect().top - w.offsetHeight - 8
+      : body.scrollHeight;
+    body.scrollTo({top, behavior: REDUCED ? "auto" : "smooth"});
+  });
   return el;
 }
 function say(role, text, imgUrl) {
@@ -424,6 +431,7 @@ function showTurn(t, secs) {
   }
   if (t.canh_bao_do_thi && !$("warn").classList.contains("do")) {  // this session's clues (M4): one fixed sentence
     showState({cls: "do_thi", title: "Trùng thông tin với tài khoản lừa đảo", text: t.loi_do_thi});
+    $("warn").classList.add("pin");  // stays at the top of the chat while later messages scroll it
   }
   techAdd(t.ket_luan ? "Kết luận" : !$("log").querySelector(".bubble.user") ? "Câu hỏi mở đầu"
     : `Lượt ${++techTurnNo}`, techTurn(t, secs));
@@ -552,7 +560,7 @@ function show(id, dir) {
 }
 function go(id) { if (current() !== id) stack.push(id); show(id, "fwd"); }
 function back() { if (stack.length > 1) { stack.pop(); show(current(), "back"); } }
-function home() { if (current() !== "v_nhap") { stack.length = 1; show("v_nhap", "back"); } }
+function home() { const was = current(); stack.splice(0, stack.length, "v_nhap"); if (was !== "v_nhap") show("v_nhap", "back"); }
 document.querySelectorAll(".view .back").forEach(b => b.onclick = back);
 show("v_nhap", "fwd");
 // the status bar shows this computer's time, as a phone would
@@ -639,8 +647,8 @@ function confirmTransfer(c, mode, noRemind) {
     $("xong_tien").textContent = money(amount());
     $("xong_den").textContent = c.chu_tk ? `đến ${c.chu_tk} · ${c.so_tk}` : `đến tài khoản ${c.so_tk}`;
     $("xong_note").classList.toggle("hidden", r.nguon !== "sau_binh_thuong");
-    stack.length = 0;
-    go("v_xong");
+    stack.splice(0, stack.length, "v_xong");
+    show("v_xong", "fwd");
   };
   go("v_xacnhan");
 }
@@ -686,12 +694,13 @@ document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
   let r;
   try { r = await api(`/sessions/${sid}/decision`, {nut: b.dataset.nut}); }
   catch (e) { $("done_note").textContent = e.message; return; }
-  $("end").classList.add("hidden");
   $("done_note").textContent = `${r.report_id == null ? "Đã ghi lựa chọn của bạn. Dữ liệu mẫu vừa được khôi phục nên "
     + "báo cáo của phiên này không còn trong danh sách của nhân viên." : `Đã ghi lựa chọn của bạn (báo cáo #${
     r.report_id}).`} Tài khoản nhận hiện là ${NHAN[r.nhan_tai_khoan] || "người nhận mới"}.`;
-  if (b.dataset.nut === "van_chuyen") confirmTransfer(cur, "done");
-  else $("ve_dau").classList.remove("hidden");
+  // "Vẫn chuyển" keeps the three buttons: back from the confirm screen can still choose (pressing again changes it)
+  if (b.dataset.nut === "van_chuyen") { confirmTransfer(cur, "done"); return; }
+  $("end").classList.add("hidden");
+  $("ve_dau").classList.remove("hidden");
 });
 </script>
 </body>

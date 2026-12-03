@@ -1,8 +1,11 @@
 """U3b: the demo world (app/demo_world.json, app/build_world.py) loaded by the seed, the receiver's profile shown at
 the transfer, and "familiar" per customer (paid in the world's history, or after the customer's own clean check)."""
-import fnmatch
 import importlib
 import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -281,22 +284,71 @@ def test_world_file_has_no_ground_truth_and_no_local_path():
     assert "gt_" not in text and str(Path.home()) not in text and str(ROOT) not in text
 
 
+def _image_lets_in():
+    """.dockerignore as Docker reads it: an allow-list, the last matching line wins, a line that matches a parent
+    directory matches every file under it, and * stops at /."""
+    rules = []
+    for line in (ROOT / ".dockerignore").read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            rx = re.escape(line.lstrip("!").strip("/")).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+            rules.append((line.startswith("!"), re.compile(rx.replace(r"\?", "[^/]"))))
+
+    def lets_in(rel):
+        parts = rel.split("/")
+        heads = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        ok = True
+        for keep, rx in rules:
+            if any(rx.fullmatch(h) for h in heads):
+                ok = keep
+        return ok
+    return lets_in
+
+
 def test_every_data_file_the_seed_reads_goes_into_the_image():
-    """.dockerignore is an allow-list (last matching line wins)."""
     from app import seed
     from app import world as W
-    lines = [x.strip() for x in (ROOT / ".dockerignore").read_text().splitlines() if x.strip()
-             and not x.startswith("#")]
-
-    def allowed(rel):
-        ok = True
-        for line in lines:
-            if fnmatch.fnmatch(rel, line.lstrip("!")):
-                ok = line.startswith("!")
-        return ok
-
+    lets_in = _image_lets_in()
     for f in (seed.DEMO_FILE, W.WORLD_FILE):
-        assert f.exists() and allowed(f.relative_to(ROOT).as_posix()), f
+        assert f.exists() and lets_in(f.relative_to(ROOT).as_posix()), f
+
+
+def test_every_file_the_app_needs_at_run_time_goes_into_the_image(tmp_path):
+    """Checks run on the source tree, where every file is there; in the image only what .dockerignore lets in is.
+    Every file a page loads (script src, link href, img src, fetch, the try-outs' samples, style.css's fonts), every
+    project module the app and the seed import, the scenarios and the watcher must be let in, and every Dockerfile
+    COPY source must bring at least one file."""
+    from core.scenarios import SCENARIO_DIR
+    lets_in = _image_lets_in()
+    web = ROOT / "web"
+    need = {*web.glob("*.html"), web / "style.css", ROOT / "deploy" / "watcher.py", *SCENARIO_DIR.glob("*.yaml")}
+    for page in sorted(web.glob("*.html")):
+        text = page.read_text()
+        for ref in re.findall(r'(?:src|href)="([^"]+)"', text) + re.findall(r'fetch\(["`]([^"`]+)["`]', text):
+            ref = ref.split("#")[0].split("?")[0]
+            if ref and "${" not in ref and not ref.startswith(("/", "http:", "https:", "mailto:", "data:")):
+                need.add(web / ref)
+    for ref in re.findall(r'url\(["\']?([^"\')]+)', (web / "style.css").read_text()):
+        if not ref.startswith(("data:", "http:", "https:")):
+            need.add(web / ref)
+    for t in json.loads((web / "samples" / "tryouts.json").read_text()):
+        if t.get("anh"):
+            need.add(web / "samples" / t["anh"])
+    code = ("import sys, app.main, app.seed\n"
+            "print('\\n'.join(m.__file__ for m in list(sys.modules.values()) if getattr(m, '__file__', None)))")
+    out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True,
+                         env={**os.environ, "APP_DB": str(tmp_path / "app.sqlite")}).stdout
+    for f in out.splitlines():
+        p = Path(f).resolve()
+        if p.is_relative_to(ROOT) and "site-packages" not in p.parts:
+            need.add(p)
+    rels = sorted(p.resolve().relative_to(ROOT).as_posix() for p in need)
+    assert "web/staff.js" in rels and "core/session.py" in rels  # the scan found the pages' script and the modules
+    assert [r for r in rels if not (ROOT / r).is_file()] == []
+    assert [r for r in rels if not lets_in(r)] == []
+    for src in re.findall(r"^COPY\s+(\S+)\s+\S+\s*$", (ROOT / "Dockerfile").read_text(), re.M):
+        files = [ROOT / src] if (ROOT / src).is_file() else [p for p in (ROOT / src).rglob("*") if p.is_file()]
+        assert any(lets_in(p.relative_to(ROOT).as_posix()) for p in files), src
 
 
 def test_demo_accounts_list_behaves_as_it_says(app_db):

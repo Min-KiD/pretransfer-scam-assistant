@@ -18,9 +18,10 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
 
 ## How to try it
 
-The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. On the transfer
-page, "Gợi ý dùng thử" (a column beside the transfer form on a wide screen, a folding card above it on a phone) lists
-seven try-outs, each with the account to type and what to expect:
+The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. The transfer
+page is a simulated phone. "Gợi ý dùng thử" (a column beside the phone on a wide screen, a sheet opened from the
+header on a phone) lists seven try-outs, each with the account to type and what to expect; the tab "Chi tiết kỹ
+thuật" beside it shows what the system did at each step:
 
 1. Việc làm cộng tác viên online: a job offer on Telegram; send the sample screenshot when asked. Expect "giống chiêu
    lừa".
@@ -36,8 +37,8 @@ seven try-outs, each with the account to type and what to expect:
    a confirmed account. Same expectation as 5.
 
 Then log in as `admin`: the report is on the staff page "Báo cáo", the account waits on "Phê duyệt" to be confirmed
-or cleared, and the warning changes for the next sender. Try-outs 1 to 5 were run three times each through the live chain on 2 Dec, and try-outs 5 to 7 three times each on
-3 Dec on a different chain ([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
+or cleared, and the warning changes for the next sender. Try-outs 1 to 5 were run three times each through the live
+chain on 2 Dec, and try-outs 5 to 7 three times each on 3 Dec on a different chain ([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
 
 ## What is real and what is simulated
 

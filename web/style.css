@@ -98,6 +98,7 @@ button.block, .btn.block { display: flex; width: 100%; margin-top: 10px; }
 .state.vang_nhat::before, .state.nhac::before { content: "i"; background: #C99A12; font-style: italic; }
 .state.do_thi { background: var(--graph-bg); border-color: #D9CCF2; color: #2E1F4F; }
 .state.do_thi::before { content: "⇄"; background: var(--graph); }
+#warn.pin { position: sticky; top: -12px; z-index: 2; box-shadow: 0 4px 12px rgba(46, 31, 79, .12); }
 
 /* Bottom sheet (the red confirm question), after the app's sheet: dimmed page, handle, title, actions. */
 .sheet-bg { position: fixed; inset: 0; background: rgba(30, 20, 30, .45); display: flex; align-items: flex-end;
@@ -627,6 +628,13 @@ body.customer .sheet button:not(.primary) { color: var(--brand); }
 @media (max-width: 899px) {
   body.customer footer.demo { display: none; }
 }
+@media (max-width: 560px) {  /* one header line on a phone: the try-outs button shrinks first, "Đăng xuất" stays whole;
+  for staff the login name gives way */
+  body.customer .topbar .pill, body.customer .topbar .pill-btn { white-space: nowrap; flex: none; font-size: 13px; }
+  body.customer .topbar .pill { padding: 6px 10px; }
+  body.customer #open_tryouts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  body.customer .topbar .row:has(#staff_link:not(.hidden)) #who { display: none; }
+}
 @media (min-width: 900px) { .guide-bar { display: none !important; } }
 @media (min-width: 900px) {
   body.customer { height: auto; min-height: 100vh; overflow: visible; display: block;
@@ -636,7 +644,7 @@ body.customer .sheet button:not(.primary) { color: var(--brand); }
   body.customer .topbar h1 { position: static; width: auto; height: auto; clip: auto; overflow: visible; flex: 1; }
   body.customer #open_tryouts { display: none; }
   body.customer #who { margin-left: 0; }
-  body.customer main.stage { --ph: clamp(640px, calc(100vh - 120px), 844px); max-width: 1000px; margin: 0 auto; padding: 8px 24px 0;
+  body.customer main.stage { --ph: clamp(480px, calc(100vh - 110px), 844px); max-width: 1000px; margin: 0 auto; padding: 8px 24px 0;
     display: grid; grid-template-columns: 414px minmax(0, 1fr); gap: 40px; align-items: start; }
   .device { flex: none; padding: 12px; border-radius: 56px; background: #1E1A1F;
     box-shadow: 0 0 0 1px #3A333B inset, 0 30px 60px -24px rgba(48, 30, 44, .45), 0 8px 20px -10px rgba(48, 30, 44, .3); }

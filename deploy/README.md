@@ -223,8 +223,10 @@ familiar. Visitors share one database: "giống chiêu lừa" sessions from two 
 accounts on the staff graph. While the session's phone numbers, links or backup accounts are linked to a staff-confirmed account (and the trained
 score is at its threshold), or the receiver is yellow from the account graph, a check never ends "giống bình thường": it ends "chưa đủ căn cứ" with
 a fixed sentence and two fixed checks (no wording model call), and the staff queue marks the report (`san_do_thi`,
-the model's guess in `du_doan`). A "Bỏ qua, chuyển" is listed on the staff page "Tổng quan" under "Chuyển không kiểm
-tra" and never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the account looks worse.
+the model's guess in `du_doan`). "Bỏ qua, chuyển" and "Vẫn chuyển" open a confirm screen; only its "Xác nhận"
+records the (mock) transfer, and the back arrow leaves nothing recorded. A confirmed "Bỏ qua, chuyển" is listed on the
+staff page "Tổng quan" under "Chuyển không kiểm tra" and never changes a label; "Không nhắc lại với tài khoản này"
+holds per customer until the account looks worse.
 The staff pages' "Khôi phục dữ liệu mẫu" puts back the labels, reports, graph alerts, skips, "do not remind" marks
 and transfers of the seed, the demo world loaded again (about 0.2 s); `python -m app.seed --reset` does the same and
 also deletes every session and message.
