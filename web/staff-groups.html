@@ -75,18 +75,26 @@ const groupHops = (c) => {
 };
 const near = (h) => `<span class="tag near n${Math.min(h, 2)}">${h === 1 ? "Nối thẳng" : h ? `Cách ${h} bước` : "Không nối"}</span>`;
 const count = (n, one) => `${n} ${one}`;
-const shared = (c) => [c.sdt.length && count(c.sdt.length, "SĐT"), c.link.length && count(c.link.length, "link")]
-  .filter(Boolean).join(" và ") || "SĐT hoặc link";
+const shared = (c) => [c.sdt.length && count(c.sdt.length, "SĐT"), c.link.length && count(c.link.length, "link"),
+  c.tk_phu.length && count(c.tk_phu.length, "tài khoản phụ"), c.dong_tien.length && count(c.dong_tien.length, "dòng tiền")]
+  .filter(Boolean).join(", ") || "SĐT, link, tài khoản phụ hoặc dòng tiền";
 const who = (so_tk) => `${so_tk}${HOLDER[so_tk] ? ` (${esc(HOLDER[so_tk])})` : ""}`;
-// The shortest path as a sentence, from this account towards the confirmed one: "Dùng chung SĐT 032***480 với tài
-// khoản lừa đảo đã xác nhận 000900000254 (NGO HUU GIANG)", one clause per step, then the reports that name the first step.
+// The shortest path as a sentence, from this account towards the confirmed one, one clause per step: "Dùng chung SĐT
+// 032***480 với tài khoản đã xác nhận lừa đảo 000900000254 (NGO HUU GIANG)", then the reports that name the first step.
+// A step is a phone, a link, a backup account, money received or two accounts paying the same account (`loai`).
 function pathWords(p) {
   const steps = [...p.qua].reverse();
-  const what = (q) => `${q.loai === "sdt" ? "SĐT" : "link"} <b>${esc(q.gia_tri)}</b>`;
   const to = (q) => q.tu_tk === p.tk_do ? `tài khoản <b>đã xác nhận lừa đảo</b> ${who(q.tu_tk)}` : `tài khoản ${who(q.tu_tk)}`;
-  const text = steps.map((q, i) => `${i ? "; tài khoản này dùng chung" : "Dùng chung"} ${what(q)} với ${to(q)}`).join("");
+  const clause = (q) => ({
+    sdt: () => `dùng chung SĐT <b>${esc(q.gia_tri)}</b> với ${to(q)}`,
+    link: () => `dùng chung link <b>${esc(q.gia_tri)}</b> với ${to(q)}`,
+    tk_phu: () => `được nối bằng tài khoản phụ với ${to(q)}`,
+    chuyen_tien: () => `nhận tiền chuyển (<b>${esc(q.gia_tri)}</b>) từ ${to(q)}`,
+    cung_nhan: () => `cùng chuyển tiền về tài khoản <b>${esc(q.gia_tri)}</b> với ${to(q)}`,
+  }[q.loai] || (() => `nối với ${to(q)}`))();
+  const text = steps.map((q, i) => `${i ? "; tài khoản này " : ""}${clause(q)}`).join("");
   const reps = steps[0].bao_cao;
-  return `${text}.${reps.length ? ` <span class="reps">Báo cáo ${reps.map(id => reportLink(id, true)).join(", ")}</span>` : ""}`;
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.${reps.length ? ` <span class="reps">Báo cáo ${reps.map(id => reportLink(id, true)).join(", ")}</span>` : ""}`;
 }
 // filters: distance to a confirmed scam account, whether the group has one, its size, and an account number in it;
 // a row keeps its group's number in the whole list ("Nhóm 7" stays Nhóm 7 under any filter)
@@ -105,7 +113,7 @@ function draw() {
   page = s.page;
   $("groups_count").innerHTML = `${s.n === G.length ? `${G.length} nhóm` : `${s.n} / ${G.length} nhóm khớp bộ lọc`}${
     singles ? ` · ẩn ${singles} tài khoản lẻ, xem ở trang <a href="staff-reports.html">Báo cáo</a>` : ""}`;
-  $("groups").innerHTML = s.n ? `<table class="rows group-table"><tr><th>Nhóm</th><th>Tài khoản</th><th>Dùng chung</th>
+  $("groups").innerHTML = s.n ? `<table class="rows group-table"><tr><th>Nhóm</th><th>Tài khoản</th><th>Nối qua</th>
     <th>Gần tài khoản lừa đảo</th><th class="num">Báo cáo</th></tr>${s.rows.map(([c, at]) => {
       const red = c.tai_khoan.filter(a => a.nhan === RED).length, open = c.tai_khoan.length - red;
       return `<tr data-k="${at}"><td><a href="#">Nhóm ${at + 1}</a></td>
@@ -114,7 +122,7 @@ function draw() {
         <td>${shared(c)}</td><td>${near(groupHops(c))}</td>
         <td class="num">${c.so_bao_cao}<span class="sub">${c.giong_chieu_lua} giống chiêu lừa</span></td></tr>`;
     }).join("")}</table>` : `<p class='muted'>${G.length ? "Không có nhóm nào khớp bộ lọc."
-      : "Chưa có nhóm nào: chưa có hai tài khoản nào dùng chung SĐT hoặc link."}</p>`;
+      : "Chưa có nhóm nào: chưa có hai tài khoản nào nối với nhau qua SĐT, link, tài khoản phụ hoặc dòng tiền."}</p>`;
   pager($("groups_pager"), s, (p) => { page = p; draw(); $("groups").scrollTop = 0; });
 }
 function openGroup(at) {
@@ -127,15 +135,17 @@ function openGroup(at) {
     a.dat_boi === "do_thi_tu_dong" ? ` <span class="tag floor">Đồ thị tự gắn vàng</span>` : ""}</span>`;
   const why = (a) => a.duong_toi_do.length ? pathWords(a.duong_toi_do[0])
     : a.bang_chung_do_thi && a.bang_chung_do_thi.length ? esc(a.bang_chung_do_thi[0])
-    : '<span class="muted">Không dùng chung trực tiếp với tài khoản đã xác nhận lừa đảo nào; vào nhóm vì dùng chung SĐT hoặc link với tài khoản khác trong nhóm.</span>';
+    : '<span class="muted">Không nối trực tiếp với tài khoản đã xác nhận lừa đảo nào; vào nhóm vì nối với tài khoản khác trong nhóm qua SĐT, link, tài khoản phụ hoặc dòng tiền.</span>';
   const chips = (xs) => `<dd class="chips">${xs.map(x => `<span>${esc(x)}</span>`).join("")}</dd>`;
   showDetail(`Nhóm ${+at + 1}`, `
-    <p class="lead">${count(c.tai_khoan.length, "tài khoản")} dùng chung ${shared(c)}. ${red.length
+    <p class="lead">${count(c.tai_khoan.length, "tài khoản")} nối với nhau qua ${shared(c)}. ${red.length
       ? `${red.length} tài khoản trong số đó đã xác nhận lừa đảo.` : "Chưa có tài khoản nào trong nhóm đã xác nhận lừa đảo."}</p>
     <dl class="fact-rows">
       <dt>Báo cáo</dt><dd>${c.so_bao_cao}, trong đó ${c.giong_chieu_lua} kết luận "giống chiêu lừa"</dd>
       ${c.sdt.length ? `<dt>SĐT dùng chung</dt>${chips(c.sdt)}` : ""}
       ${c.link.length ? `<dt>Link dùng chung</dt>${chips(c.link)}` : ""}
+      ${c.tk_phu.length ? `<dt>Tài khoản phụ</dt>${chips(c.tk_phu)}` : ""}
+      ${c.dong_tien.length ? `<dt>Dòng tiền</dt>${chips(c.dong_tien.map(t => `${t.tu} chuyển ${Number(t.so_tien).toLocaleString("vi-VN")} đ cho ${t.den}`))}` : ""}
     </dl>
     <h3>Tài khoản chưa xác nhận <span class="n">${open.length}</span></h3>
     ${open.length ? `<table class="rows panel-table"><tr><th>Tài khoản</th><th>Vì sao liên quan</th><th>Gần tài khoản lừa đảo</th>

@@ -46,6 +46,7 @@ from e7.service import (
     extract_clues_from_text,
     is_graph_yellow,
     light_yellow_reporters,
+    normalise_backup_accounts,
     on_transfer_recorded,
     precomputed_account_risk,
     promote_related_accounts,
@@ -309,19 +310,19 @@ def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str]
     extracted = state["table"]["chuoi_trich"]
     phones = set(extracted.get("phone", ()))
     domains = set(extracted.get("link", ()))
-    backups = set(extracted.get("account", ()))
+    own = [state["tk_khach"]] if state.get("tk_khach") else []
+    backups = set(normalise_backup_accounts(extracted.get("account", ()), exclude_account=so_tk,
+                                            exclude_phones=phones, exclude_accounts=own))
     for t in texts:
         p, d = extract_clues_from_text(t, exclude_account=so_tk)
         phones.update(p)
         domains.update(d)
-        backups.update(extract_backup_accounts(t, exclude_account=so_tk, exclude_phones=phones))
-    excl = normalise_account(so_tk)
-    backups = {a for raw in backups if (a := normalise_account(raw)) and a != excl and a not in phones}
-    return sorted(phones), sorted(domains), sorted(backups)
+        backups.update(extract_backup_accounts(t, exclude_account=so_tk, exclude_phones=phones, exclude_accounts=own))
+    return sorted(phones), sorted(domains), sorted(a for a in backups if a not in phones)
 
 
 def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:
-    """Hot-path graph warning for this session only (1-row GBDT scoring on RAM, writes nothing)."""
+    """Graph warning for this session only: one live row scored in RAM; the warning writes nothing."""
     phones, domains, backups = _session_clues(so_tk, state, texts)
     warn = session_warning(db, so_tk, phones, domains, backups)
     if warn:
@@ -389,6 +390,7 @@ def create_session(body: SessionIn, request: Request, user: dict = Depends(auth.
     state = S.new_state(acc["nhan"], acc["loai"], body.ten_khop, body.so_tien)
     sid = uuid.uuid4().hex[:12]
     state["so_tk"], state["sid"] = so_tk, sid  # sid: the usage log's session id
+    state["tk_khach"] = db.own_account(user["ten"])  # the customer's own account: never read as a backup account
     turn = S.start(state, SCEN, body.tin_mo_dau, graph_floor=_graph_floor(so_tk))
     if body.tin_mo_dau:  # rows are written once the turn has an answer, so a retried request leaves no duplicate
         db.add_message(sid, "user", body.tin_mo_dau)

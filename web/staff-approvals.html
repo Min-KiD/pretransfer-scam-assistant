@@ -125,6 +125,7 @@ async function openAccount(k) {
     <dl class="fact-rows">
       <dt>Nhãn</dt><dd>${nhan(a.nhan)}${graph ? ` <span class="muted">[đồ thị gắn vàng]</span>` : ""}</dd>
       ${graph ? `<dt>Điểm GBDT</dt><dd>${gbdtScore(a.diem_do_thi)}</dd>` : ""}
+      ${graph && (a.bang_chung_do_thi || []).length ? `<dt>Bằng chứng</dt><dd><ul class="evidence">${a.bang_chung_do_thi.map(x => `<li>${esc(x)}</li>`).join("")}</ul></dd>` : ""}
       ${ho_so ? `<dt>Tài khoản</dt><dd>${esc(ho_so.cau.join(" "))}</dd>` : ""}
       ${!graph ? `<dt>Vì sao ở đây</dt><dd>${esc(a.ly_do)}</dd>` : ""}
       ${!graph && a.khach.length ? `<dt>Khách</dt><dd>${a.khach.map(esc).join(", ")}</dd>` : ""}

@@ -10,7 +10,10 @@ Addresses all three historical failure modes documented in docs/decisions.md:
 2. PU sign inversion:
    - Trains strictly with future-safe staff labels (positive: confirmed red strictly after snapshot day d within
      days 1..55; clean negative: staff-cleared or unflagged accounts outside 1-hop red neighborhood by day 55).
-   - Never reads any `gt_*` column as an input feature or training label.
+   - Reads no `gt_*` column as a feature, and no label outside the staff events as a training label. It does read
+     `gt_ring_id` and `gt_is_scam` to make up the backup accounts (`augment_backup_accounts`): a scam account names
+     a peer of its own ring, an ordinary one now and then an ordinary account. The train and test sets thus carry a
+     backup-account signal that the generator wrote, not one measured from customers.
 3. Weak 1-hop money rule (U3a):
    - Uses directed net-outflow transfer propagation (`ppr_transfer_out`, 1-2 hops) + non-hub co-collector links
      (`ppr_co_collector`) + secondary/backup account links (`ppr_backup`) alongside phones and domains.
@@ -26,7 +29,7 @@ import random
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import joblib
 import numpy as np
@@ -158,9 +161,11 @@ def build_temporal_snapshots(
     train_end_day: int = 55,
     val_end_day: int = 70,
     horizon_days: int = 90,
+    observe: Callable[[MultiRelationGraph, dict[str, Any], float], dict[str, Any]] | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Chronologically replay days 1..90 with zero future leakage, producing event-time 12-feature snapshots
-    for Train (days 1..55), Validation (days 56..70), and Test (days 71..90)."""
+    for Train (days 1..55), Validation (days 56..70), and Test (days 71..90). `observe(graph, report, now)`, when
+    given, is called for each live session at the graph state it is scored in; its dict is stored under `observed`."""
     ds = load_dataset(data_dir / preset_name)
     accounts = ds["accounts"]
     reports = augment_backup_accounts(accounts, ds["reports"], seed=20261202 + sum(ord(c) for c in preset_name))
@@ -264,6 +269,7 @@ def build_temporal_snapshots(
             domains = r.get("domains") or r.get("link") or []
             backups = r.get("tk_phu") or []
             live = mg.score_live_session(so_tk, phones, domains, backups, now_t, dummy_scorer)
+            observed = observe(mg, r, now_t) if observe else None
 
             meta = acc_by_id.get(so_tk, {})
             # Staff labels of day `d` take effect on day `d + 1`, so `day <= staff_red_day[so_tk]` has zero leakage:
@@ -286,6 +292,8 @@ def build_temporal_snapshots(
                 "confirmed_red_by_val": confirmed_red_by_val,
                 "flagged_by_val": flagged_by_val,
                 "has_red_link": live.has_red_link,
+                "observed": observed,
+                "direct_red": bool(live.direct_red_clues or live.direct_red_backups),
             })
 
         # 3) Every 3 days (or on any day with newly ingested reports), snapshot post-report non-red accounts
@@ -397,7 +405,8 @@ def train_and_evaluate(
     for p in EVAL_PRESETS:
         all_splits[p] = build_temporal_snapshots(p, data_dir, transfers_dir)
 
-    # Assemble PU-safe training set from TRAIN_PRESETS (days 1..55 only — zero gt_* used!)
+    # Assemble the training set from TRAIN_PRESETS (days 1..55 only; labels from staff events; gt_* only in the made-up
+    # backup accounts, see the module docstring)
     train_rows = [r for p in TRAIN_PRESETS for r in all_splits[p]["train"] if r.get("pu_label", -1) in (0, 1)]
     pos_rows = [r for r in train_rows if r["pu_label"] == 1]
     neg_rows = [r for r in train_rows if r["pu_label"] == 0]
@@ -526,7 +535,7 @@ def train_and_evaluate(
     )
     clf_report_only.fit(X_train[:, 8:], y_train, sample_weight=w_train)
 
-    # Calibrate operating thresholds strictly on Validation (days 56..70, zero gt_* used):
+    # Calibrate operating thresholds on Validation (days 56..70, staff events only):
     # GBDT pushes confident negatives down (<0.20) and confident positives up (>0.70), while ~2-4% of unflagged
     # validation sessions are real heldout-ring scams not yet flagged by day 70. Placing the threshold at the
     # midpoint of the validation separation valley between the 95th percentile of observable-clean unflagged

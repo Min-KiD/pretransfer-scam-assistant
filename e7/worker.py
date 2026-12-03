@@ -1,15 +1,17 @@
 """Sequential background graph worker, in-RAM runtime cache, and SQLite persistence coordinator.
 
-Separates graph execution into 3 tiers:
-1. Hot path (customer /transfer/check, /sessions, /messages):
-   - Reads precomputed scores from SQLite/RAM or runs 1-row live GBDT scoring on RAM (<1 ms, writes nothing).
-2. Event-driven incremental updates (reports, transfers, staff labels):
-   - Updates only the newly added edges in RAM & `graph_edges`, runs bounded 2-3 hop BFS (`affected_neighborhood`)
-     to recompute multi-relation PPR + GBDT + Dijkstra evidence only for affected nodes, and updates
-     `graph_node_scores` + yellow promotions/recalls.
-3. Periodic / background global refresh:
-   - Single sequential daemon worker drains queued events (`transfer`, `clusters`, `rebuild`) without SQLite write
-     contention; periodic timer refreshes time decay and global weighted multi-layer Louvain into `graph_clusters`.
+Three kinds of work:
+1. A customer's check (/transfer/check, /sessions, /messages): reads a stored score, or scores one live row in RAM
+   (a few milliseconds; the line below says when it waits). The scoring itself writes nothing, but if the database
+   changed since the last look, the graph is first rebuilt from it and its tables are written (`ensure_synced`).
+2. A change (report, transfer, staff label): the whole graph is loaded again from the database (`full_rebuild`, 0.2 s
+   on the demo data), so a score never depends on the order of the changes that led to it. The accounts around the
+   changed ones are then looked at for yellow promotions and recalls (`affected_neighborhood`).
+3. A background worker and a timer: one daemon thread drains queued events (`transfer`, `clusters`, `rebuild`); the
+   timer rebuilds the graph and the weighted multi-layer Louvain clusters into `graph_clusters`.
+
+Lock order everywhere: the runtime's lock first, the database's lock second. Code that holds the database lock must
+not ask for the runtime's (`app/seed.py` takes the graph steps after its transaction for this reason).
 """
 from __future__ import annotations
 
@@ -68,8 +70,6 @@ class GraphRuntime:
 
         self._watermark: tuple | None = None
         self._clusters_watermark: tuple | None = None
-        self._last_transfer_id: int = 0
-        self._last_report_id: int = 0
         self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._stop = threading.Event()
         self._worker_thread: threading.Thread | None = None
@@ -141,93 +141,27 @@ class GraphRuntime:
         while not self._stop.wait(timeout=max(1, self.periodic_seconds)):
             self._queue.put(("periodic_refresh", None))
 
-    def _ingest_new_db_rows_locked(self) -> set[str]:
-        """Incrementally ingest only unseen report/transfer rows from SQLite (never double-counting)."""
-        touched: set[str] = set()
-        new_txs = self.db.q(
-            "SELECT id, tu, den, so_tien, tao_luc FROM transfers WHERE id > ? ORDER BY id",
-            (self._last_transfer_id,),
-        )
-        for x in new_txs:
-            touched |= self.graph.add_transfer(x["tu"], x["den"], x["so_tien"], x["tao_luc"])
-            self._last_transfer_id = max(self._last_transfer_id, int(x["id"]))
-
-        new_reps = self.db.q(
-            "SELECT id, session_id, so_tk, muc, kich_ban, nut, sdt, link, tk_phu, tao_luc, khach, "
-            "json_extract(noi_dung, '$.ket_luan.san_kho_phan_biet') AS san_kho_phan_biet "
-            "FROM reports WHERE id > ? ORDER BY id",
-            (self._last_report_id,),
-        )
-        if new_reps:
-            import json
-            for r in new_reps:
-                r["sdt"] = json.loads(r["sdt"])
-                r["link"] = json.loads(r["link"])
-                r["tk_phu"] = json.loads(r.get("tk_phu") or "[]")
-                touched |= self.graph.add_report(r)
-                self._last_report_id = max(self._last_report_id, int(r["id"]))
-        return touched
-
     def _handle_event(self, kind: str, payload: Any) -> None:
         now = time.time()
-        if kind == "transfer":
-            src, dst, amount, ts = payload
+        if kind in ("transfer", "report", "periodic_refresh", "rebuild"):
+            # Every change loads the whole graph again from the database (0.2 s on the demo data): a score then
+            # never depends on the order of the changes that led to it.
             with self.lock:
-                if self._watermark is None:
-                    self.full_rebuild(now=now, build_clusters=False)
-                else:
-                    touched = self._ingest_new_db_rows_locked()
-                    if not touched:
-                        touched = self.graph.add_transfer(src, dst, amount, ts)
-                    if touched:
-                        self._recompute_neighborhood_locked(touched, now, persist_edges=True)
-                    self._watermark = self.db.graph_watermark()
-        elif kind == "report":
-            row = payload
-            with self.lock:
-                if self._watermark is None:
-                    self.full_rebuild(now=now, build_clusters=False)
-                else:
-                    touched = self._ingest_new_db_rows_locked()
-                    if not touched and row:
-                        touched = self.graph.add_report(row)
-                    if touched:
-                        self._recompute_neighborhood_locked(touched, now, persist_edges=True)
-                    self._watermark = self.db.graph_watermark()
+                self.full_rebuild(now=now, build_clusters=kind in ("periodic_refresh", "rebuild"))
         elif kind == "clusters":
             with self.lock:
                 self.ensure_synced(build_clusters=False)
                 self._rebuild_clusters_locked(now)
-        elif kind == "periodic_refresh":
-            with self.lock:
-                self.full_rebuild(now=now)
-        elif kind == "rebuild":
-            with self.lock:
-                self.full_rebuild(now=now)
 
     # ------------------------------------------------------------------ synchronization & full rebuild
     def ensure_synced(self, *, build_clusters: bool = False) -> None:
-        """Ensure in-RAM graph matches SQLite state; O(1) when watermark matches, O(delta) when only new
-        reports/transfers were appended, and full rebuild only on startup or reset/deletions."""
+        """Make the in-RAM graph match SQLite: nothing to do when the watermark matches, otherwise a full rebuild."""
         with self.lock:
             wm = self.db.graph_watermark()
             if wm == self._watermark:
                 if build_clusters and self._clusters_watermark != wm:
                     self._rebuild_clusters_locked(time.time())
                 return
-            if self._watermark is not None:
-                prev_rc, _, prev_rnut, prev_tc, _, prev_amax, prev_ac = self._watermark
-                rc, _, rnut, tc, _, amax, ac = wm
-                # Append-only reports/transfers with no resets or label deletions -> true O(delta) incremental sync!
-                if rc >= prev_rc and tc >= prev_tc and rnut == prev_rnut and amax == prev_amax and ac == prev_ac:
-                    now = time.time()
-                    touched = self._ingest_new_db_rows_locked()
-                    if touched:
-                        self._recompute_neighborhood_locked(touched, now, persist_edges=True)
-                    self._watermark = wm
-                    if build_clusters and self._clusters_watermark != wm:
-                        self._rebuild_clusters_locked(now)
-                    return
             self.full_rebuild(build_clusters=build_clusters)
 
     def full_rebuild(self, *, now: float | None = None, build_clusters: bool = True) -> None:
@@ -238,8 +172,7 @@ class GraphRuntime:
             reports = self.db.report_clues()
             transfers = self.db.all_transfers()
             self.graph.load_all(accounts, reports, transfers)
-            self._last_report_id = max((int(r["id"]) for r in reports if r.get("id") is not None), default=0)
-            self._last_transfer_id = max((int(x["id"]) for x in transfers if x.get("id") is not None), default=0)
+            self._clusters_watermark = None  # load_all emptied the clusters: they are stale until built again
 
             self.db.replace_graph_edges(self.graph.export_edges_rows(now_ts))
 
@@ -262,7 +195,8 @@ class GraphRuntime:
         nodes = sorted({normalise_account(n) for n in target_nodes if normalise_account(n)})
         if not nodes:
             return {}
-        feats_map, evidence_map = self.graph.compute_subgraph_features_and_evidence(nodes, now_ts)
+        paths_map: dict[str, list[dict[str, Any]]] = {}
+        feats_map, evidence_map = self.graph.compute_subgraph_features_and_evidence(nodes, now_ts, paths_out=paths_map)
         ordered_feats = [feats_map[n] for n in nodes]
         scored_list = self.scorer.score_batch(ordered_feats, with_contributions=True)
 
@@ -276,6 +210,7 @@ class GraphRuntime:
                 "features": feats_map[n],
                 "cluster_id": prev_cid,
                 "evidence": evidence_map.get(n, []),
+                "paths": paths_map.get(n, []),  # in RAM only; the staff groups page reads them
                 "contributions": sc.contributions,
                 "model_version": sc.model_version,
                 "updated_at": now_ts,
@@ -291,16 +226,12 @@ class GraphRuntime:
         self,
         seeds: Iterable[str],
         now_ts: float,
-        *,
-        persist_edges: bool = True,
     ) -> dict[str, dict[str, Any]]:
-        """Bounded 2-3 hop BFS incremental update: touches only the affected neighborhood!"""
-        self.graph._refresh_filtered_hubs()
-        if persist_edges:
-            # Upsert/sync edges cleanly
-            self.db.replace_graph_edges(self.graph.export_edges_rows(now_ts))
+        """After a change around `seeds`: the full rebuild (same scores as from scratch, whatever the order of changes),
+        returning the fresh entries of the 2-3 hop neighbourhood of the seeds."""
+        self.full_rebuild(now=now_ts, build_clusters=False)
         affected = self.graph.affected_neighborhood(seeds, now_ts)
-        return self._score_and_persist_nodes_locked(affected, now_ts)
+        return {n: self.graph.node_scores[n] for n in sorted(affected) if n in self.graph.node_scores}
 
     def _rebuild_clusters_locked(self, now_ts: float) -> list[dict[str, Any]]:
         clusters = self.graph.compute_multilayer_clusters(now_ts)
@@ -339,7 +270,7 @@ class GraphRuntime:
         backup_accounts: list[str],
         now_ts: float | None = None,
     ) -> LiveScoreResult:
-        """Hot path (<1 ms, read-only on RAM): score current session's clues + backup accounts with 1-row GBDT."""
+        """Score this session's clues and backup accounts as one row; first brings the graph up to date with the database."""
         now = time.time() if now_ts is None else now_ts
         with self.lock:
             self.ensure_synced(build_clusters=False)
@@ -360,7 +291,7 @@ class GraphRuntime:
         with self.lock:
             # Reload new report(s) cleanly and run local BFS neighborhood scoring
             self.ensure_synced(build_clusters=False)
-            updated = self._recompute_neighborhood_locked([so_tk], now, persist_edges=True)
+            updated = self._recompute_neighborhood_locked([so_tk], now)
             self._watermark = self.db.graph_watermark()
         self.enqueue_clusters_refresh()
         return updated
@@ -379,7 +310,7 @@ class GraphRuntime:
         with self.lock:
             self.ensure_synced(build_clusters=False)
             self.graph.set_account_label(so_tk, nhan, dat_boi, cap_nhat=now)
-            updated = self._recompute_neighborhood_locked([so_tk], now, persist_edges=True)
+            updated = self._recompute_neighborhood_locked([so_tk], now)
             self._watermark = self.db.graph_watermark()
         self.enqueue_clusters_refresh()
         return updated

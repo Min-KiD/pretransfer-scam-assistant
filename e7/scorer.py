@@ -40,6 +40,11 @@ def features_to_vector(features: Mapping[str, float], names: tuple[str, ...] = F
     return np.array([float(features.get(k, 0.0)) for k in names], dtype=np.float64)
 
 
+FALLBACK_VERSION = "fallback-monotonic-v1"
+FALLBACK_SESSION_WARN = 0.45  # the fallback formula's own thresholds; the trained model's come from its artifact
+FALLBACK_PROMOTE = 0.50
+
+
 class GraphScorer:
     """Wrapper around the single `HistGradientBoostingClassifier` model (with deterministic fallback)."""
 
@@ -47,9 +52,9 @@ class GraphScorer:
         self.model_path = model_path
         self.model: Any = None
         self.feature_names: tuple[str, ...] = FEATURE_NAMES
-        self.session_warn_threshold: float = 0.45
-        self.promote_threshold: float = 0.50
-        self.model_version: str = "fallback-monotonic-v1"
+        self.session_warn_threshold: float = FALLBACK_SESSION_WARN
+        self.promote_threshold: float = FALLBACK_PROMOTE
+        self.model_version: str = FALLBACK_VERSION
         self.metrics: dict[str, Any] = {}
         self._zero_row = np.zeros((1, len(FEATURE_NAMES)), dtype=np.float64)
         self._base_prob: float = 0.0
@@ -57,12 +62,10 @@ class GraphScorer:
 
     def reload(self) -> bool:
         """Load the trained GBDT joblib artifact if present and valid."""
-        self.model = None
-        self.feature_names = FEATURE_NAMES
-        self.model_version = "fallback-monotonic-v1"
-        self.metrics = {}
+        self._use_fallback()
         if self.model_path is None or not Path(self.model_path).exists():
-            self._base_prob = self._fallback_prob(self._zero_row[0])
+            log.warning("graph model artifact %s is missing; using the fallback formula %s (session warning at %.2f, "
+                        "promotion at %.2f)", self.model_path, FALLBACK_VERSION, FALLBACK_SESSION_WARN, FALLBACK_PROMOTE)
             return False
         try:
             import joblib
@@ -71,8 +74,8 @@ class GraphScorer:
             payload = joblib.load(self.model_path)
             saved_names = tuple(payload.get("feature_names") or ())
             if saved_names != FEATURE_NAMES:
-                log.warning("graph_gbdt feature mismatch (%s != %s); using fallback", saved_names, FEATURE_NAMES)
-                self._base_prob = self._fallback_prob(self._zero_row[0])
+                log.warning("graph_gbdt feature mismatch (%s != %s); using the fallback formula %s",
+                            saved_names, FEATURE_NAMES, FALLBACK_VERSION)
                 return False
             self.model = payload["model"]
             self.session_warn_threshold = float(payload.get("session_warn_threshold", 0.45))
@@ -83,10 +86,20 @@ class GraphScorer:
             self._base_prob = float(self.model.predict_proba(self._zero_row)[0, 1])
             return True
         except Exception as exc:
-            log.warning("Failed to load %s (%s); using fallback scorer", self.model_path, exc)
-            self.model = None
-            self._base_prob = self._fallback_prob(self._zero_row[0])
+            log.warning("Failed to load %s (%s); using the fallback formula %s", self.model_path, exc, FALLBACK_VERSION)
+            self._use_fallback()
             return False
+
+    def _use_fallback(self) -> None:
+        """The fallback's own name and thresholds, never the trained model's."""
+        self.model = None
+        self.feature_names = FEATURE_NAMES
+        self.model_version = FALLBACK_VERSION
+        self.session_warn_threshold = FALLBACK_SESSION_WARN
+        self.promote_threshold = FALLBACK_PROMOTE
+        self.metrics = {}
+        self._zero_row = np.zeros((1, len(FEATURE_NAMES)), dtype=np.float64)
+        self._base_prob = self._fallback_prob(self._zero_row[0])
 
     @property
     def is_trained_model(self) -> bool:
@@ -118,7 +131,12 @@ class GraphScorer:
         if X.shape[0] == 0:
             return np.zeros((0,), dtype=np.float64)
         if self.model is not None:
-            return np.asarray(self.model.predict_proba(X)[:, 1], dtype=np.float64)
+            try:
+                return np.asarray(self.model.predict_proba(X)[:, 1], dtype=np.float64)
+            except Exception as exc:
+                log.warning("graph model predict failed (%s); using the fallback formula %s from now on",
+                            exc, FALLBACK_VERSION)
+                self._use_fallback()
         return np.array([self._fallback_prob(row) for row in X], dtype=np.float64)
 
     def _contributions_for(self, x: np.ndarray, full_prob: float) -> dict[str, float]:

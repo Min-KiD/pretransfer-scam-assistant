@@ -39,8 +39,8 @@
   },
   {
     "id": 5,
-    "tieu_de": "Tài khoản mới — SĐT trùng ổ lừa đảo (chấm nóng GBDT)",
-    "mong_doi": "Tài khoản nhận mới tinh, nhưng SĐT 0322448981 trùng tài khoản đỏ → GBDT chấm điểm vượt ngưỡng, bật cảnh báo ngay trong chat và chặn kết luận bình thường. Bên trang nhân viên hiện điểm GBDT.",
+    "tieu_de": "Số điện thoại người bán trùng với một tài khoản lừa đảo đã xác nhận",
+    "mong_doi": "Số điện thoại 0322448981 trong lời kể từng xuất hiện trong báo cáo về một tài khoản lừa đảo đã được nhân viên xác nhận. Ngay trong chat có dòng cảnh báo, và kết luận không bao giờ là giống giao dịch bình thường.",
     "so_tk": "000900002949",
     "so_tien": 1000000,
     "cau_chuyen": "Mình định mua lại cái máy ảnh cũ của một bạn bán trên nhóm Facebook, bạn ấy bảo cọc trước 1 triệu để giữ hàng, có gì gọi số 0322448981.",
@@ -49,17 +49,17 @@
   },
   {
     "id": 6,
-    "tieu_de": "Tài khoản mới — kèm số TK phụ là tài khoản đỏ (chấm nóng GBDT)",
-    "mong_doi": "Tài khoản nhận chưa từng bị báo cáo, nhưng lời kể nhắc stk dự phòng 000123450010 (tài khoản đỏ) → GBDT chấm điểm vượt ngưỡng, bật cảnh báo ngay trong chat và không cho kết luận bình thường. Bên trang nhân viên hiện điểm GBDT.",
+    "tieu_de": "Người bán dặn chuyển sang một tài khoản phụ đã bị xác nhận lừa đảo",
+    "mong_doi": "Tài khoản dự phòng 000123450010 trong lời kể là một tài khoản đã được nhân viên xác nhận lừa đảo. Ngay trong chat có dòng cảnh báo, và kết luận không bao giờ là giống giao dịch bình thường.",
     "so_tk": "999001122334",
     "so_tien": 2000000,
-    "cau_chuyen": "Mình đặt mua điện thoại cũ của người bán trên Zalo, họ đưa tài khoản mới này và dặn nếu chuyển lỗi thì chuyển sang stk 000123450010.",
+    "cau_chuyen": "Mình đặt mua điện thoại cũ của người bán trên Zalo, họ đưa tài khoản mới này và dặn nếu chuyển lỗi thì chuyển sang tài khoản dự phòng 000123450010.",
     "neu_duoc_hoi": "Người bán chỉ nhắn qua Zalo, chưa gặp bao giờ, bảo ngân hàng đang lỗi nên gửi thêm số dự phòng 000123450010 và giục cọc gấp trong 20 phút."
   },
   {
     "id": 7,
-    "tieu_de": "Tài khoản mới — đường link trùng đường dây lừa đảo (chấm nóng GBDT)",
-    "mong_doi": "Tài khoản nhận mới tinh, nhưng đường link ctv-don-hang-9-0.online trùng ổ lừa đảo đã xác nhận → GBDT bật cảnh báo ngay trong chat. Bên trang nhân viên hiện điểm GBDT.",
+    "tieu_de": "Đường link người bán gửi trùng với đường dây lừa đảo đã biết",
+    "mong_doi": "Link ctv-don-hang-9-0.online từng xuất hiện trong báo cáo về một tài khoản lừa đảo đã được nhân viên xác nhận. Ngay trong chat có dòng cảnh báo, và kết luận không bao giờ là giống giao dịch bình thường.",
     "so_tk": "999002233445",
     "so_tien": 1200000,
     "cau_chuyen": "Mình được mời làm nhiệm vụ trên trang ctv-don-hang-9-0.online, bên hỗ trợ bảo nạp trước 1,2 triệu vào tài khoản này để mở cấp rút hoa hồng.",

@@ -70,7 +70,14 @@ def seed(db: DB, reset: bool = False, keep_sessions: bool = False, world=_FILE) 
         if reset:
             backup_before_reset(db)
         with db.transaction():
-            return _seed(db, reset, keep_sessions, world, now)
+            added = _seed(db, reset, keep_sessions, world, now)
+    # One lock order everywhere: the graph runtime's lock first, the database's second (the worker does it so). So
+    # the graph steps run here, after the database lock is let go, never inside it.
+    if added or reset:
+        rebuild_graph_runtime(db)
+        promote_related_accounts(db)  # as after a customer's report
+        rebuild_graph_runtime(db)
+    return added
 
 
 def _seed(db: DB, reset: bool, keep_sessions: bool, world, now: float) -> int:
@@ -94,10 +101,6 @@ def _seed(db: DB, reset: bool, keep_sessions: bool, world, now: float) -> int:
         for so_tk in W.load(db, world, now):  # as after each saved report: the public rule
             apply_report_label(db, so_tk)
         added += len(world["bao_cao"])
-    if added or reset:
-        rebuild_graph_runtime(db)
-        promote_related_accounts(db)  # as after a customer's report
-        rebuild_graph_runtime(db)
     return added
 
 

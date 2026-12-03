@@ -166,3 +166,31 @@ def test_healthz_probes_the_ocr_service_once_per_window(client, monkeypatch):
     finally:
         srv.shutdown()
     assert hits == ["/health"]
+
+
+def test_resets_while_the_graph_worker_is_busy_all_return(client):
+    """One lock order (graph runtime first, database second): 20 resets in a row, with the worker running and
+    events queued, must all return and leave the database answering."""
+    import app.main
+    from e7 import service
+    db = app.main.db
+    service.start_graph_runtime(db)
+    done = []
+
+    def resets():
+        for _ in range(20):
+            service.on_transfer_recorded(db, "000123450004", "000999900001", 50000)
+            service.runtime(db).enqueue_clusters_refresh()
+            assert client.post("/staff/reset").status_code == 200
+            service.on_transfer_recorded(db, "000123450004", "000999900002", 70000)
+        done.append(True)
+
+    t = threading.Thread(target=resets, daemon=True)
+    t.start()
+    t.join(timeout=120)
+    try:
+        assert done == [True], "a reset never returned"
+        assert db.q("SELECT 1 AS k")[0]["k"] == 1
+        assert client.get("/healthz").status_code == 200
+    finally:
+        service.stop_graph_runtime(db)

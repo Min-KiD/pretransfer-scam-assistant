@@ -51,9 +51,41 @@ MONOTONIC_CST: tuple[int, ...] = (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 # without false-matching money amounts or phone numbers.
 _BACKUP_ACC_RE = re.compile(
     r"(?i)(?:số\s*tài\s*khoản|số\s*tk|stk|tài\s*khoản\s*(?:phụ|mới|dự\s*phòng|khác)|"
-    r"tk\s*(?:phụ|mới|dự\s*phòng|khác)|số\s*dự\s*phòng|chuyển\s*(?:sang|qua|vào)\s*(?:số|tk|stk)?)\s*"
-    r"[:#\-]?\s*(\d{8,19})(?!\d)"
+    r"tk\s*(?:phụ|mới|dự\s*phòng|khác)|số\s*dự\s*phòng|"
+    r"chuyển\s*(?:sang|qua|vào)\s*(?:số\s*tài\s*khoản|số\s*tk|tk|stk))\s*"
+    r"[:#\-]?\s*(\d{8,19})(?!\d)(?!\s*(?:đ\b|đồng|vnd|vnđ|k\b|nghìn|ngàn|tr\b|triệu|trăm|%))"
 )
+
+
+def _is_date_digits(acc: str) -> bool:
+    """Eight digits that read as a calendar date (ddmmyyyy or yyyymmdd): a date, not an account."""
+    if len(acc) != 8:
+        return False
+    for d, m, y in ((acc[:2], acc[2:4], acc[4:]), (acc[6:], acc[4:6], acc[:4])):
+        if 1 <= int(d) <= 31 and 1 <= int(m) <= 12 and 1900 <= int(y) <= 2100:
+            return True
+    return False
+
+
+def _backup_candidates(
+    raw: Iterable[str],
+    exclude_account: str,
+    exclude_phones: Iterable[str],
+    exclude_accounts: Iterable[str],
+) -> list[str]:
+    """Account numbers worth linking: 8 to 19 digits, not a date, not the receiver, a phone of the story, or one of
+    the customer's own accounts."""
+    excl = {normalise_account(x) for x in (exclude_account, *exclude_accounts) if x}
+    phones = {normalise_phone(p) for p in exclude_phones if p}
+    out: set[str] = set()
+    for m in raw:
+        acc = normalise_account(str(m))
+        if not acc or len(acc) < 8 or len(acc) > 19 or _is_date_digits(acc):
+            continue
+        if acc in excl or acc in phones:
+            continue
+        out.add(acc)
+    return sorted(out)
 
 
 def extract_backup_accounts_from_text(
@@ -61,21 +93,13 @@ def extract_backup_accounts_from_text(
     *,
     exclude_account: str = "",
     exclude_phones: Iterable[str] = (),
+    exclude_accounts: Iterable[str] = (),
 ) -> list[str]:
-    """Extract secondary bank account numbers explicitly referenced in plain customer text."""
+    """Secondary bank account numbers explicitly named in plain customer text ("stk ...", "tài khoản phụ ...").
+    Not amounts, dates, phone numbers, the receiver or the customer's own accounts (`exclude_accounts`)."""
     if not text or not text.strip():
         return []
-    excl = normalise_account(exclude_account) if exclude_account else ""
-    phones = {normalise_phone(p) for p in exclude_phones if p}
-    out: set[str] = set()
-    for m in _BACKUP_ACC_RE.findall(text):
-        acc = normalise_account(m)
-        if not acc or len(acc) < 8 or len(acc) > 19:
-            continue
-        if acc == excl or acc in phones:
-            continue
-        out.add(acc)
-    return sorted(out)
+    return _backup_candidates(_BACKUP_ACC_RE.findall(text), exclude_account, exclude_phones, exclude_accounts)
 
 
 def normalise_backup_accounts(
@@ -83,19 +107,11 @@ def normalise_backup_accounts(
     *,
     exclude_account: str = "",
     exclude_phones: Iterable[str] = (),
+    exclude_accounts: Iterable[str] = (),
 ) -> list[str]:
-    """Normalise screenshot/stored backup account strings, dropping receiver's own account and phones."""
-    excl = normalise_account(exclude_account) if exclude_account else ""
-    phones = {normalise_phone(p) for p in exclude_phones if p}
-    out: set[str] = set()
-    for raw in raw_accounts or ():
-        acc = normalise_account(str(raw))
-        if not acc or len(acc) < 8 or len(acc) > 19:
-            continue
-        if acc == excl or acc in phones:
-            continue
-        out.add(acc)
-    return sorted(out)
+    """Normalise screenshot/stored backup account strings, dropping the receiver, phones, dates and the customer's own
+    accounts."""
+    return _backup_candidates(raw_accounts or (), exclude_account, exclude_phones, exclude_accounts)
 
 
 @dataclass(frozen=True)
@@ -521,7 +537,7 @@ class MultiRelationGraph:
             out.setdefault(nbr, []).append((etype, w, lbl))
 
         # phone & domain clues (undirected)
-        for clue in self.account_clues.get(node, ()):
+        for clue in sorted(self.account_clues.get(node, ())):  # sorted: a set's order moves with PYTHONHASHSEED
             w = self._clue_weight(clue, now_ts)
             if w <= 0.0:
                 continue
@@ -603,7 +619,7 @@ class MultiRelationGraph:
         Never traverses backward to victims (`victim -> red`)."""
         hops_limit = self.config.max_hops if max_hops is None else max_hops
         node_limit = self.config.bfs_max_nodes if max_nodes is None else max_nodes
-        start = [normalise_account(s) for s in seeds if normalise_account(s)]
+        start = sorted({normalise_account(s) for s in seeds if normalise_account(s)})
         visited: set[str] = set(start)
         q: deque[tuple[str, int]] = deque((s, 0) for s in start)
 
@@ -643,18 +659,18 @@ class MultiRelationGraph:
         # Include immediate backward risk sources of `nodes` so seeds right outside `nodes` still feed into `nodes`
         source_pool = set(nodes)
         if expand_backward:
-            for u in list(nodes):
-                for src in self._risk_backward_neighbors(u, now_ts):
+            for u in sorted(nodes):
+                for src in sorted(self._risk_backward_neighbors(u, now_ts)):
                     if src in self.red_accounts or src in source_pool:
                         source_pool.add(src)
                     else:
-                        for src2 in self._risk_backward_neighbors(src, now_ts):
+                        for src2 in sorted(self._risk_backward_neighbors(src, now_ts)):
                             if src2 in self.red_accounts:
                                 source_pool.add(src)
                                 source_pool.add(src2)
                                 break
 
-        for src in source_pool:
+        for src in sorted(source_pool):
             fwd = self._risk_forward_neighbors(src, now_ts)
             for dst, edges in fwd.items():
                 if dst not in source_pool:
@@ -753,6 +769,7 @@ class MultiRelationGraph:
         cleared_override: set[str] | None = None,
         with_evidence: bool = True,
         expand_backward: bool = True,
+        paths_out: dict[str, list[dict[str, Any]]] | None = None,
     ) -> tuple[dict[str, dict[str, float]], dict[str, list[str]]]:
         """Compute the exact 12-feature vector and Dijkstra evidence paths for every account in `target_nodes`."""
         nodes = {normalise_account(n) for n in target_nodes if normalise_account(n)}
@@ -828,7 +845,7 @@ class MultiRelationGraph:
             }
 
         evidence_by_node = (
-            self._dijkstra_evidence(unified_fwd, nodes, red_seeds, cleared) if with_evidence else {}
+            self._dijkstra_evidence(unified_fwd, nodes, red_seeds, cleared, paths_out) if with_evidence else {}
         )
         return features_by_node, evidence_by_node
 
@@ -838,6 +855,7 @@ class MultiRelationGraph:
         target_nodes: set[str],
         red_seeds: set[str],
         cleared: set[str],
+        paths_out: dict[str, list[dict[str, Any]]] | None = None,
     ) -> dict[str, list[str]]:
         """Multi-source Dijkstra from confirmed red seeds along risk-valid forward edges (d = -log(min(0.99, w)))."""
         dist: dict[str, float] = {}
@@ -845,7 +863,7 @@ class MultiRelationGraph:
         parent: dict[str, tuple[str, str, str]] = {}  # node -> (prev_node, etype, label)
         pq: list[tuple[float, int, str]] = []
 
-        for r in red_seeds:
+        for r in sorted(red_seeds):
             if r in unified_fwd:
                 dist[r] = 0.0
                 hops[r] = 0
@@ -879,17 +897,22 @@ class MultiRelationGraph:
                 out[n] = []
                 continue
             chain: list[tuple[str, str, str]] = []
+            steps: list[tuple[str, str, str, str]] = []
             cur = n
             guard = 0
             while cur in parent and guard < self.config.max_hops + 1:
                 prev, etype, lbl = parent[cur]
                 chain.append((prev, lbl, cur))
+                steps.append((prev, etype, lbl, cur))
                 cur = prev
                 guard += 1
             chain.reverse()
+            steps.reverse()
             if not chain:
                 out[n] = []
                 continue
+            if paths_out is not None:
+                paths_out[n] = [self._path_fields(steps)]
             seed_red = chain[0][0]
             if len(chain) == 1:
                 _, lbl, _ = chain[0]
@@ -901,6 +924,32 @@ class MultiRelationGraph:
                 out[n] = [f"Chuỗi {len(chain)} bước: " + " ".join(parts)]
         return out
 
+    def _path_fields(self, steps: list[tuple[str, str, str, str]]) -> dict[str, Any]:
+        """One evidence path as fields the staff groups page writes a sentence from: the confirmed account it starts
+        at (`tk_do`), the steps from there to the account (`qua`, in that order: kind `loai`, the masked phone or link,
+        the amount or the other account in `gia_tri`, `tu_tk` the account on the confirmed side of the step, and the
+        reports of the account that name the step in `bao_cao`) and the step count."""
+        kinds = {"phone": "sdt", "domain": "link", "backup_acc": "tk_phu", "transfer": "chuyen_tien",
+                 "co_collector": "cung_nhan"}
+        qua = []
+        for prev, etype, lbl, cur in steps:
+            value = lbl.split(" ", 1)[1] if etype in ("phone", "domain", "transfer") and " " in lbl else lbl
+            if etype == "backup_acc":
+                value = prev
+            if etype == "co_collector":
+                value = lbl.rsplit(" ", 1)[-1]
+            ids = []
+            for r in self.report_rows.get(cur, ()):
+                named = (
+                    (etype == "phone" and any(mask_entity("phone", normalise_phone(x) or "") == value for x in r["sdt"]))
+                    or (etype == "domain" and value in r["link"])
+                    or (etype == "backup_acc" and prev in r["tk_phu"])
+                )
+                if named and r.get("id") is not None:
+                    ids.append(r["id"])
+            qua.append({"loai": kinds.get(etype, etype), "gia_tri": value, "tu_tk": prev, "bao_cao": ids})
+        return {"so_buoc": len(steps), "tk_do": steps[0][0], "qua": qua}
+
     # ------------------------------------------------------------------ hot-path single-row live scoring
     def score_live_session(
         self,
@@ -911,7 +960,7 @@ class MultiRelationGraph:
         now_ts: float,
         scorer: Any,
     ) -> LiveScoreResult:
-        """Hot-path scoring (<1 ms, read-only on RAM, writes nothing to DB).
+        """Scoring of one live row (read-only on the graph in RAM; writes nothing).
 
         Merges `so_tk`'s cached graph state + saved report stats with live clues/backup accounts typed or read from
         screenshots in the current session, then calls the single GBDT model on that 1 row.
@@ -950,7 +999,7 @@ class MultiRelationGraph:
         dom_red_w, dom_tot_w = 0.0, 0.0
 
         # Include dilution from existing clues of `so_tk`
-        for existing_clue in self.account_clues.get(so_tk, ()):
+        for existing_clue in sorted(self.account_clues.get(so_tk, ())):
             if existing_clue in live_clues or not self._is_valid_clue(existing_clue):
                 continue
             w = self._clue_weight(existing_clue, now_ts)

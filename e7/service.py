@@ -2,19 +2,18 @@
 - 4 edge types: shared rare phones, link domains, secondary/backup accounts (`tk_phu`), and directed money transfers.
 - 2-layer engine: multi-relation absorbing-seed PPR + Dijkstra evidence + weighted multi-layer Louvain (`e7/multigraph.py`),
   combined by ONE trained `HistGradientBoostingClassifier` GBDT scorer (`e7/scorer.py`) over 8 graph + 4 report features.
-- 3-tier execution (`e7/worker.py`):
-  1. Hot path (`/transfer/check`, `/sessions`, `/messages`): reads precomputed scores or scores 1 live row on RAM (<1 ms,
-     writes nothing to DB).
-  2. Event-driven incremental BFS (2-3 hops around changed accounts): updates `graph_edges` & `graph_node_scores` and
-     promotes/recalls auto-yellows without recomputing the whole graph.
-  3. Sequential background worker & periodic timer: updates async transfers and global Louvain `graph_clusters`.
+- Execution (`e7/worker.py`): a customer's check scores one live row in RAM; every change (report, transfer, label)
+  loads the whole graph again from the database, so a score does not depend on the path that computed it; a
+  background worker and a timer refresh the Louvain clusters.
 
 Safety rules preserved:
 - Only staff make an account red (`da_xac_nhan`). The graph alone raises an account at most to yellow (`do_thi_tu_dong`).
-- Live session warnings never write to DB.
-- Persistent graph yellow requires saved reports from at least 2 distinct customers (`ONE_STEP.min_sessions`),
-  direct confirmed-red linkage, and GBDT/1-step qualification; `quen` and staff-cleared (`nhan_vien_go`) accounts are
-  never touched.
+- A session warning writes nothing (`session_warning_holds`: a link to a confirmed account in this session and the
+  trained score at the stored session threshold).
+- Persistent graph yellow requires saved reports from at least 2 distinct customers (`ONE_STEP.min_sessions`) and
+  either the one-step rule (`one_step.qualifies`) or a saved backup account that is a confirmed one with the trained
+  score over the promote threshold. Money flow (transfers, shared receivers) never promotes an account.
+  `quen` and staff-cleared (`nhan_vien_go`) accounts are never touched.
 - Customers only ever receive booleans and fixed Vietnamese sentences; scores, clues, model attributions and evidence
   paths go to staff only.
 """
@@ -210,9 +209,11 @@ def extract_backup_accounts(
     *,
     exclude_account: str = "",
     exclude_phones: Iterable[str] = (),
+    exclude_accounts: Iterable[str] = (),
 ) -> list[str]:
     """Secondary/backup bank accounts referenced in plain chat text."""
-    return extract_backup_accounts_from_text(text, exclude_account=exclude_account, exclude_phones=exclude_phones)
+    return extract_backup_accounts_from_text(text, exclude_account=exclude_account, exclude_phones=exclude_phones,
+                                             exclude_accounts=exclude_accounts)
 
 
 # ------------------------------------------------------------------ GraphRuntime lifecycle helpers
@@ -288,16 +289,30 @@ def session_warning(
 
     rt = runtime(db)
     res = rt.hot_score_session(so_tk, phones, domains, backups)
-    if not rt.graph.red_accounts:
-        return False
+    return session_warning_holds(
+        direct_red=bool(res.direct_red_clues or res.direct_red_backups),
+        has_backups=bool(backups),
+        ppr_backup=res.features["ppr_backup"],
+        risk=res.risk_score,
+        threshold=rt.scorer.session_warn_threshold,
+        any_red=bool(rt.graph.red_accounts),
+    )
 
-    # Require verified red linkage in this session so an unconfirmed 2-hop phone chain never false-alarms;
-    # trust the calibrated GBDT threshold cleanly without loose manual PPR overrides.
-    if res.direct_red_clues or res.direct_red_backups:
-        return res.risk_score >= rt.scorer.session_warn_threshold
-    if backups and res.features["ppr_backup"] >= 0.25 and res.risk_score >= rt.scorer.session_warn_threshold:
-        return True
-    return False
+
+BACKUP_SESSION_PPR = 0.25  # a backup account that leads into a confirmed-linked account, without a direct link
+
+
+def session_warning_holds(*, direct_red: bool, has_backups: bool, ppr_backup: float, risk: float, threshold: float,
+                          any_red: bool) -> bool:
+    """The session rule, as one function the app and `e7/shipped_replay.py` both call. There must be a confirmed
+    account at all. Then either a phone, link or backup account of this session is directly linked to a confirmed
+    account and the trained score is at the stored session threshold, or a backup account of the session carries
+    at least BACKUP_SESSION_PPR of propagation from a confirmed account and the score is at the threshold."""
+    if not any_red:
+        return False
+    if direct_red:
+        return risk >= threshold
+    return has_backups and ppr_backup >= BACKUP_SESSION_PPR and risk >= threshold
 
 
 def _evidence_for_alert(
@@ -352,20 +367,16 @@ def _qualifies_persistent(
         gbdt_sc = float(node_entry["risk_score"]) if node_entry else score_1step
         return True, round(max(gbdt_sc, score_1step), 4), shared
 
-    # Multi-relation path (backup_acc or directed transfer_out/co_collector + 2 distinct customers' saved reports)
+    # Backup-account path: a saved backup account that is a confirmed one, 2 distinct customers' saved reports and the
+    # trained score over the promote threshold. Money flow (transfer_out, co_collector) never promotes an account.
     if node_entry:
         f = node_entry.get("features") or {}
         gbdt_sc = float(node_entry.get("risk_score", 0.0))
         reporters = _all_reporters(rows, so_tk, _cleared_at(acc))
-        has_new_edge = (
-            float(f.get("ppr_backup", 0.0)) >= 0.18
-            or float(f.get("ppr_transfer_out", 0.0)) >= 0.22
-            or float(f.get("ppr_co_collector", 0.0)) >= 0.22
-        )
         if (
             len(reporters) >= ONE_STEP.min_sessions
             and float(f.get("red_1hop_count", 0.0)) >= 1.0
-            and has_new_edge
+            and float(f.get("ppr_backup", 0.0)) >= 0.18
             and gbdt_sc >= promote_threshold
         ):
             return True, round(gbdt_sc, 4), shared
@@ -385,7 +396,7 @@ def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = N
         if seeds:
             with rt.lock:
                 rt.ensure_synced(build_clusters=False)
-                updated_nodes = rt._recompute_neighborhood_locked(seeds, now, persist_edges=True)
+                updated_nodes = rt._recompute_neighborhood_locked(seeds, now)
                 rt._watermark = db.graph_watermark()
             rt.enqueue_clusters_refresh()
             candidates = sorted(updated_nodes.keys())
@@ -444,7 +455,7 @@ def reconcile_auto_yellow_accounts(db: Any, *, seed_accounts: Iterable[str] | No
         if seeds:
             with rt.lock:
                 rt.ensure_synced(build_clusters=False)
-                rt._recompute_neighborhood_locked(seeds, now, persist_edges=True)
+                rt._recompute_neighborhood_locked(seeds, now)
                 rt._watermark = db.graph_watermark()
             rt.enqueue_clusters_refresh()
     else:
@@ -544,8 +555,7 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
                 "diem_do_thi": round(sc, 4),
                 "bang_chung_do_thi": list(ns.get("evidence", [])),
                 "dong_gop_mo_hinh": dict(ns.get("contributions", {})),
-                # the groups page reads structured paths here; the GBDT engine gives text evidence only for now
-                "duong_toi_do": [],
+                "duong_toi_do": list(ns.get("paths", [])),  # structured: the groups page writes the sentence
             })
         rs = cl["reports"]
         out.append({

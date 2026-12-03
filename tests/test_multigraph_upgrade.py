@@ -25,6 +25,7 @@ from e7.multigraph import (
 )
 from e7.scorer import DEFAULT_MODEL_PATH, GraphScorer
 from e7.service import (
+    on_transfer_recorded,
     PUBLIC,
     flush_graph_runtime,
     promote_related_accounts,
@@ -337,3 +338,47 @@ def test_admin_queue_and_report_detail_show_gbdt_score_and_reasons(app_client):
     assert detail["diem_do_thi"] == row["diem_do_thi"]
     assert detail["tk_phu"] == [RED]
     assert detail["bang_chung_do_thi"] and detail["mo_hinh_do_thi"].startswith("hgb-multigraph-")
+
+
+def test_backup_accounts_ignore_amounts_dates_and_the_customers_own_account():
+    mine = "000555666777"
+    text = ("Mình chuyển vào 5000000 đồng, hẹn ngày 12012026, stk 20261203, chuyển sang 3000000k, "
+            f"số tài khoản {mine} là của mình, còn số tài khoản 000111222333 là của người bán, "
+            "stk 5000000đ là tiền cọc.")
+    out = extract_backup_accounts_from_text(text, exclude_account="999000111222", exclude_accounts=[mine])
+    assert out == ["000111222333"]
+    assert extract_backup_accounts_from_text("chuyển vào 500000000 nhé") == []  # a keyword with no account word
+
+
+def test_money_flow_from_a_confirmed_account_never_makes_graph_yellow(app_client):
+    """A new account paid once by a confirmed account, after two customers' checks ended "looks ordinary": the
+    transfer is shown to staff in the group but never promotes the account."""
+    client, db = app_client
+    target = "999003344556"
+    db.add_transfer(RED, target, 15_000_000, loai="demo")
+    on_transfer_recorded(db, RED, target, 15_000_000, time.time())
+    flush_graph_runtime(db)
+    for c in (client, as_user(client, "user1")):
+        s = c.post("/sessions", json={"so_tk": target, "so_tien": 500_000, "tin_mo_dau": "trả tiền ship"}).json()
+        t = c.post(f"/sessions/{s['session_id']}/messages", data={"text": "đúng rồi"}).json()
+        assert t["done"] is True and t["ket_luan"]["muc"] == "giong_binh_thuong"
+    flush_graph_runtime(db)
+    ns = db.graph_node_score(target)
+    assert ns is not None and ns["features"]["ppr_transfer_out"] > 0.2  # the engine sees the transfer
+    acc = db.account(target)
+    assert acc is None or acc["dat_boi"] != "do_thi_tu_dong"
+
+
+def test_a_score_does_not_depend_on_the_order_of_changes(app_client):
+    """The incremental update is the full rebuild: scores after several single changes equal those of one rebuild."""
+    client, db = app_client
+    from e7.service import rebuild_graph_runtime
+    for i, ph in enumerate(("0322448981", "0322448982")):
+        s = client.post("/sessions", json={"so_tk": f"99900770000{i}", "so_tien": 2_000_000,
+                                           "tin_mo_dau": f"gọi {ph}, nếu lỗi chuyển sang stk {RED}"}).json()
+        client.post(f"/sessions/{s['session_id']}/messages", data={"text": "ok"})
+    flush_graph_runtime(db)
+    step = {r["so_tk"]: round(r["risk_score"], 6) for r in db.graph_node_scores()}
+    rebuild_graph_runtime(db)
+    full = {r["so_tk"]: round(r["risk_score"], 6) for r in db.graph_node_scores()}
+    assert step and step == {k: full[k] for k in step}

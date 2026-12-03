@@ -662,3 +662,6 @@ body.customer .sheet button:not(.primary) { color: var(--brand); }
   .tryouts-bg { display: none; }
   body.customer footer.demo { max-width: 1000px; padding: 20px 24px 28px; }
 }
+
+ul.evidence { margin: 0; padding-left: 1.1em; }
+ul.evidence li + li { margin-top: 4px; }
