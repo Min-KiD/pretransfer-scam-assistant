@@ -77,8 +77,11 @@ async def lifespan(_app):
             log.error("scenario file: %s", issue)
         raise RuntimeError(f"{len(SCEN_ISSUES)} problem(s) in scenarios/: the app does not start (see the log above)")
     log.info("models: chat %s; reader %s; writer %s", *(",".join(S._models(k)) for k in ("chat", "reader", "ket_luan")))
-    rt = start_graph_runtime(db)
-    log.info("graph: model %s (edges=%d)", rt.scorer.model_version, len(db.graph_edges()))
+    try:
+        rt = start_graph_runtime(db)
+        log.info("graph: model %s (edges=%d)", rt.scorer.model_version, len(rt.graph.export_edges_rows(time.time())))
+    except Exception:
+        log.warning("graph: the graph runtime did not start; the customer flow runs without it", exc_info=True)
     try:
         yield
     finally:

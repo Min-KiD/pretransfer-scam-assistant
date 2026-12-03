@@ -67,6 +67,13 @@ def _is_date_digits(acc: str) -> bool:
     return False
 
 
+def _is_round_amount(acc: str) -> bool:
+    """A money amount in plain digits ("20000000", "50000000"): at most 3 significant digits followed by at least 4
+    zeros. Leading zeros are kept in account numbers, so only the digits between them count."""
+    body = acc.strip("0")
+    return len(body) <= 3 and len(acc) - len(acc.rstrip("0")) >= 4 and acc[:1] != "0"
+
+
 def _backup_candidates(
     raw: Iterable[str],
     exclude_account: str,
@@ -82,7 +89,7 @@ def _backup_candidates(
         acc = normalise_account(str(m))
         if not acc or len(acc) < 8 or len(acc) > 19 or _is_date_digits(acc):
             continue
-        if acc in excl or acc in phones:
+        if acc in excl or acc in phones or _is_round_amount(acc):
             continue
         out.add(acc)
     return sorted(out)

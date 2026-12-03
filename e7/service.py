@@ -8,12 +8,18 @@
 
 Safety rules preserved:
 - Only staff make an account red (`da_xac_nhan`). The graph alone raises an account at most to yellow (`do_thi_tu_dong`).
-- A session warning writes nothing (`session_warning_holds`: a link to a confirmed account in this session and the
+- A session warning writes no label and no report (`session_warning_holds`: a link to a confirmed account in this session and the
   trained score at the stored session threshold).
 - Persistent graph yellow requires saved reports from at least 2 distinct customers (`ONE_STEP.min_sessions`) and
   either the one-step rule (`one_step.qualifies`) or a saved backup account that is a confirmed one with the trained
   score over the promote threshold. Money flow (transfers, shared receivers) never promotes an account.
   `quen` and staff-cleared (`nhan_vien_go`) accounts are never touched.
+- Known abuses of the one-step path (pinned by `tests/test_m4.py::test_persistent_yellow_needs_saved_reports_of_two_
+  customers` and `tests/test_one_step.py::test_dilution_by_saved_reports_of_one_login`; no rule was changed): two logins
+  can turn an honest account yellow by typing a confirmed account's phone number into checks about it, and one login
+  can lower a scam-linked account's one-step score by saving reports that carry widely shared numbers. Reports are
+  trusted per login; a yellow never becomes red without staff. Whether the trained score resists the second abuse
+  was not tested.
 - Customers only ever receive booleans and fixed Vietnamese sentences; scores, clues, model attributions and evidence
   paths go to staff only.
 """
@@ -273,10 +279,13 @@ def session_warning(
     domains: list[str],
     backup_accounts: Iterable[str] = (),
 ) -> bool:
-    """Hot-path warning for this session only (read-only on RAM, 1-row GBDT scoring, writes nothing to DB).
+    """Warning for this session only: one live row scored in RAM; writes no label and no report. If the database changed
+    since the graph was last loaded, the graph is first loaded again (`GraphRuntime.ensure_synced`), which rewrites the
+    stored edges and node scores.
 
-    Fires when live clues (phones, domains) or backup accounts (`tk_phu`) link directly to confirmed red accounts
-    (or a strong backup link leads into a red-linked mule) and cross the GBDT / direct-clue bar.
+    Fires by `session_warning_holds`: a phone, link or backup account of this session is linked straight to a
+    confirmed account, or a backup account carries enough propagation from one, and the trained score is at the
+    stored session threshold.
     """
     so_tk = normalise_account(so_tk)
     clues = PUBLIC.clues(phones, domains)
@@ -288,14 +297,17 @@ def session_warning(
         return False
 
     rt = runtime(db)
-    res = rt.hot_score_session(so_tk, phones, domains, backups)
+    with rt.lock:  # one hold: a rebuild between the scoring and the read of the confirmed set must not hide a warning
+        res = rt.hot_score_session(so_tk, phones, domains, backups)
+        any_red = bool(rt.graph.red_accounts)
+        threshold = rt.scorer.session_warn_threshold
     return session_warning_holds(
         direct_red=bool(res.direct_red_clues or res.direct_red_backups),
         has_backups=bool(backups),
         ppr_backup=res.features["ppr_backup"],
         risk=res.risk_score,
-        threshold=rt.scorer.session_warn_threshold,
-        any_red=bool(rt.graph.red_accounts),
+        threshold=threshold,
+        any_red=any_red,
     )
 
 
@@ -336,14 +348,14 @@ def _evidence_for_alert(
         c = node_entry["contributions"]
         parts = []
         if c.get("do_thi_tong"):
-            parts.append(f"đồ thị +{c['do_thi_tong']:.2f}")
+            parts.append(f"từ các mối nối +{c['do_thi_tong']:.2f}")
         if c.get("bao_cao_chat"):
-            parts.append(f"báo cáo chat +{c['bao_cao_chat']:.2f}")
+            parts.append(f"từ báo cáo của khách +{c['bao_cao_chat']:.2f}")
         for key, lbl in (("tk_phu", "TK phụ"), ("dong_tien", "dòng tiền"), ("sdt", "SĐT"), ("link", "link")):
             if c.get(key):
                 parts.append(f"{lbl} +{c[key]:.2f}")
         if parts:
-            out.append("Phân tích GBDT: " + ", ".join(parts))
+            out.append("Điểm gồm: " + ", ".join(parts))
     return out
 
 
@@ -356,26 +368,29 @@ def _qualifies_persistent(
     acc: dict[str, Any] | None,
     node_entry: dict[str, Any] | None,
     promote_threshold: float,
+    backup_adj: dict[str, set[str]],
 ) -> tuple[bool, float, list[dict[str, Any]]]:
     """Check whether `so_tk` qualifies for persistent graph yellow (`do_thi_tu_dong`).
 
-    Requires saved reports from >= 2 distinct customers AND direct confirmed-red linkage (via phone, domain,
-    backup account `tk_phu`, or confirmed-red money forwarding), verified by GBDT / 1-step qualification.
+    Requires saved reports from >= 2 distinct customers and one of two paths: the one-step rule over shared phones
+    and links, or a backup account (`tk_phu`) edge to a confirmed account with the trained score over the promote
+    threshold. Money flow is never a path.
     """
     score_1step, shared = persistent_score(idx, so_tk, red, now_days, ONE_STEP)
     if qualifies((score_1step, shared), ONE_STEP):
         gbdt_sc = float(node_entry["risk_score"]) if node_entry else score_1step
         return True, round(max(gbdt_sc, score_1step), 4), shared
 
-    # Backup-account path: a saved backup account that is a confirmed one, 2 distinct customers' saved reports and the
-    # trained score over the promote threshold. Money flow (transfer_out, co_collector) never promotes an account.
+    # Backup-account path: a backup-account edge straight to a confirmed account (either account named the other in a
+    # saved report), 2 distinct customers' saved reports, backup propagation of at least 0.18 and the trained score
+    # over the promote threshold. A transfer from a confirmed account is not an edge of this path.
     if node_entry:
         f = node_entry.get("features") or {}
         gbdt_sc = float(node_entry.get("risk_score", 0.0))
         reporters = _all_reporters(rows, so_tk, _cleared_at(acc))
         if (
             len(reporters) >= ONE_STEP.min_sessions
-            and float(f.get("red_1hop_count", 0.0)) >= 1.0
+            and any(b in red for b in backup_adj.get(so_tk, ()))
             and float(f.get("ppr_backup", 0.0)) >= 0.18
             and gbdt_sc >= promote_threshold
         ):
@@ -384,8 +399,7 @@ def _qualifies_persistent(
 
 
 def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = None) -> list[str]:
-    """After a saved report or staff confirmation: run incremental BFS local update (when `seed_accounts` is given)
-    and promote newly qualifying unlabelled accounts to graph yellow (`do_thi_tu_dong`)."""
+    """After a saved report or staff confirmation: load the graph again (when `seed_accounts` is given) and promote newly qualifying unlabelled accounts to graph yellow (`do_thi_tu_dong`)."""
     accounts = db.accounts()
     red = _red(accounts)
     rt = runtime(db)
@@ -414,16 +428,20 @@ def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = N
     idx, now_days = build_clue_index(rows, PUBLIC, day_seconds=DAY), now / DAY
     promoted: list[str] = []
 
+    with rt.lock:  # one snapshot of what the loop reads from the graph; entries are replaced, never edited
+        entries = {tk: rt.graph.node_scores.get(tk) for tk in candidates}
+        backups = {tk: set(rt.graph.backup_adj.get(tk, ())) for tk in candidates}
+        promote_threshold = rt.scorer.promote_threshold
     for so_tk in candidates:
         if so_tk in red or not _promotable(acc_by_id.get(so_tk)):
             continue
-        node_entry = rt.graph.node_scores.get(so_tk)
         ok, final_score, shared = _qualifies_persistent(
-            so_tk, idx, red, now_days, rows, acc_by_id.get(so_tk), node_entry, rt.scorer.promote_threshold
+            so_tk, idx, red, now_days, rows, acc_by_id.get(so_tk), entries[so_tk], promote_threshold, backups,
         )
         if ok:
             db.set_label(so_tk, YELLOW, BY_GRAPH)
-            rt.graph.set_account_label(so_tk, YELLOW, BY_GRAPH, cap_nhat=now)
+            with rt.lock:
+                rt.graph.set_account_label(so_tk, YELLOW, BY_GRAPH, cap_nhat=now)
             phones = sorted({s["gia_tri"] for s in shared if s["loai"] == "phone"})
             domains = sorted({s["gia_tri"] for s in shared if s["loai"] == "domain"})
             db.save_graph_alert(
@@ -431,7 +449,7 @@ def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = N
                 final_score,
                 phones,
                 domains,
-                _evidence_for_alert(idx, so_tk, shared, node_entry),
+                _evidence_for_alert(idx, so_tk, shared, entries[so_tk]),
             )
             promoted.append(so_tk)
 
@@ -470,11 +488,14 @@ def reconcile_auto_yellow_accounts(db: Any, *, seed_accounts: Iterable[str] | No
     acc_by_id = {a["so_tk"]: a for a in accounts}
     recalled: list[str] = []
 
+    with rt.lock:
+        entries = {tk: rt.graph.node_scores.get(tk) for tk in autos}
+        backups = {tk: set(rt.graph.backup_adj.get(tk, ())) for tk in autos}
+        promote_threshold = rt.scorer.promote_threshold
     for so_tk in autos:
-        node_entry = rt.graph.node_scores.get(so_tk)
         ok, _, _ = (
             _qualifies_persistent(
-                so_tk, idx, red, now_days, rows, acc_by_id.get(so_tk), node_entry, rt.scorer.promote_threshold
+                so_tk, idx, red, now_days, rows, acc_by_id.get(so_tk), entries[so_tk], promote_threshold, backups,
             )
             if red
             else (False, 0.0, [])
@@ -484,10 +505,12 @@ def reconcile_auto_yellow_accounts(db: Any, *, seed_accounts: Iterable[str] | No
         db.delete_graph_alert(so_tk)
         if len(_scam_reporters(rows, so_tk, _cleared_at(acc_by_id.get(so_tk)))) >= REPORT_CUSTOMERS:
             db.set_label(so_tk, YELLOW, BY_REPORTS)
-            rt.graph.set_account_label(so_tk, YELLOW, BY_REPORTS, cap_nhat=now)
+            with rt.lock:
+                rt.graph.set_account_label(so_tk, YELLOW, BY_REPORTS, cap_nhat=now)
         else:
             db.set_label(so_tk, "moi", "do_thi_go_tu_dong")
-            rt.graph.set_account_label(so_tk, "moi", "do_thi_go_tu_dong", cap_nhat=now)
+            with rt.lock:
+                rt.graph.set_account_label(so_tk, "moi", "do_thi_go_tu_dong", cap_nhat=now)
         recalled.append(so_tk)
 
     if recalled:

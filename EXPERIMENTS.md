@@ -914,7 +914,7 @@ through phone numbers and links seen in reports, weighted by how rare each clue 
 list. Red comes only from staff. Two uses:
 
 - **Session warning (M4 rule):** a clue the customer typed or a screenshot showed, shared with a red account, warns
-  that session only and writes nothing.
+  that session only. The warning writes no label and no report.
 - **Persistent graph yellow:** needs saved reports from at least 2 sessions; it orders staff review and never blocks.
 
 **Replay** (`e7/onestep_replay.py`) on three presets of the synthetic world `e7-synth-v2` (8,000 accounts, 90 days):
@@ -922,7 +922,7 @@ staff labels of day k apply from day k+1; the threshold is the (1 - 2%) quantile
 accounts not red or yellow by day 70 (staff labels only); scored on days 71-90. Per-preset thresholds: base 0.1034,
 `s2_high_heterophily` 0.1667, `holdout_mixed` 0.0883. The product takes the largest, 0.1667.
 
-| Preset | Scam / ordinary sessions warned, no graph | With the product's rule |
+| Preset | Scam / ordinary sessions warned, no graph | With the M4 rule |
 |---|---|---|
 | base | 65.3% / 0.27% (6) | 93.2% / 1.51% (34) |
 | `s2_high_heterophily` | 58.6% / 0.66% (15) | 93.8% / 1.88% (43) |
@@ -975,12 +975,18 @@ The change of the session rule was decided by the product owner on 3 Dec after r
 - **Session warning** (`e7/service.py::session_warning_holds`, also what the replay calls): a phone number, link or
   backup account of this session is directly linked to a confirmed account and the trained score is at least the
   stored session threshold (0.5054). Or a backup account of the session carries at least 0.25 of propagation from a
-  confirmed account and the score is at the threshold. It writes nothing.
+  confirmed account and the score is at the threshold. The warning writes no label and no report; but when the database
+  changed since the graph was last loaded, the check first loads the graph again, which rewrites the stored edges
+  (`graph_edges`) and node scores (`graph_node_scores`).
 - **Persistent graph yellow:** saved reports from 2 different customers, and either the one-step rule of M4
-  (`e7/one_step.py`, threshold 0.1667) or a saved backup account that is a confirmed one (propagation at least 0.18,
-  trained score at least the stored promote threshold, 0.5554). Money flow never promotes an account (see below).
+  (`e7/one_step.py`, threshold 0.1667) or a backup-account edge straight to a confirmed account (either account named the other in a saved report;
+  backup propagation at least 0.18, trained score at least the stored promote threshold, 0.5554). Money flow never promotes an account (see below).
 - **Staff pages:** "Nhóm liên quan" groups accounts by weighted multi-layer Louvain over all four kinds of edge, and
   each account in a group carries its shortest path to a confirmed account (`duong_toi_do`).
+- **Start-up and locking:** if the first load of the graph fails at start-up, the log says so and the app starts with an
+  empty graph (`tests/test_multigraph_upgrade.py::test_the_app_starts_when_the_first_graph_load_fails`). Every read of
+  the graph by a warning or a promotion happens inside the runtime's lock, and the database lock is always taken
+  after it; 20 resets with the worker busy all return (`tests/test_runtime_limits.py`).
 - **Customers** get a boolean and fixed sentences only. If the artifact is missing, unreadable or fails on a
   prediction, the log says so and a fixed formula runs under its own name and thresholds
   (`fallback-monotonic-v1`, 0.45 and 0.50); the staff view shows that name, never the trained model's.
@@ -1036,7 +1042,8 @@ The trained score alone, with no condition on a link to a confirmed account, war
 `overall_combined`; PR-AUC 0.9657, 0.9471 and 0.9396). The product does not use that condition-free score.
 
 These rows are not comparable with the M4 table above: M4 replays the exact label state of each day, this replay uses
-the stand-in. Judge M4 against M5 only inside the table above.
+the stand-in. The two rules are compared only inside the M5 table above, on the same sessions: there the shipped rule warns fewer
+ordinary sessions on all three presets and about the same number of scam sessions.
 
 - **No claim beats M4 across the board.** The replay covers three presets. No script or result in the tree covers
   other presets, so no claim is made about them.
@@ -1051,7 +1058,10 @@ the stand-in. Judge M4 against M5 only inside the table above.
 - **Backup accounts typed in a chat** are read only after a word such as "stk", "số tài khoản" or "tài khoản phụ".
   Amounts followed by a unit, dates, phone numbers, the receiver and the customer's own account are dropped
   (`tests/test_multigraph_upgrade.py::test_backup_accounts_ignore_amounts_dates_and_the_customers_own_account`). A
-  review run had read an amount, a date and a customer's own account as backup accounts.
+  review run had read an amount, a date and a customer's own account as backup accounts. Limits: a round amount
+  with no unit (at most 3 significant digits and at least 4 zeros, such as "20000000") is dropped, any other number of 8 to
+  19 digits after those words is kept, and the customer's own account is known only for the three demo logins, so for
+  any other login it is not excluded.
 
 Run / report: `python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed`, `python -m e7.gen_transfers`,
 `python -m e7.train_gbdt`, then `python -m e7.shipped_replay` ([`e7/README.md`](e7/README.md), steps 1, 2, 6 and 7).
@@ -1132,9 +1142,9 @@ tracked file byte for byte. In the first file every report time was a day count 
 409 world reports dated up to 69 days after the load); a hand check of the staff page on 2 Dec found that a staff
 clear left 21 of the 24 light-yellow accounts in the list. The file now has the true report and opening times; the
 accounts, transfers and examples are the ones first chosen (`app/build_world.py` says how), and a fresh seed gives
-the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (19 with 2 or more accounts on the page, 86 single accounts hidden), not 124: the groups are now built over all four kinds of edge.
+the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (in one run on 3 Dec: 106 in the engine, 19 with 2 or more accounts on the page and 86 single accounts hidden), not 124: the groups are now built over all four kinds of edge. The Louvain seed is fixed, yet the count was 105, 106 or 107 between runs and the cause is not found, so quote it as about 105.
 
-**Graph floor.** When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
+**Graph floor.** (Measured in U3 with the M4 session rule; not measured again under M5, so these counts say nothing about the trained scorer's warnings.) When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
 fixed sentence (`core/session.py`, `tests/test_graph_floor.py`). Replayed on days 71-90 with the two-customer rule:
 
 | Preset | Scam sessions with a warning lifted from "ordinary" | Ordinary sessions lowered (of all ordinary) |
@@ -1164,7 +1174,7 @@ product with the fine-tuned chat model, the reader and the OCR service. Try-outs
 | 1. Job offer on Telegram, screenshot sent after one question | looks like a scam | looks like a scam x3, 1 question |
 | 2. Cousin on Messenger, urgent | looks like a scam | looks like a scam x3 |
 | 3. Coffee shop, a known seller | looks ordinary | looks ordinary x3, 0 questions |
-| 4. "Chuyển cho chị Tâm." | not enough evidence | not enough evidence x3, 3 questions |
+| 4. "Chuyển cho chị Tâm." | not enough evidence | not enough evidence x3, 3 questions (the fine-tuned chain of 2 Dec) |
 | 5. Camera from a Facebook group, phone shared with a red account | graph warning; never "looks ordinary" | warning 3/3, looks like a scam x3 |
 
 - Before the graph floor existed, try-out 5 ended "looks ordinary" twice next to the warning; the floor was added
@@ -1180,7 +1190,7 @@ product with the fine-tuned chat model, the reader and the OCR service. Try-outs
 
 Run / report: not in the archive.
 
-**Try-outs 6 and 7, and 5 again, on 3 Dec.** Run through the app of the `release-graph` branch with the demo data
+**Try-outs 6 and 7, and 5 again, on 3 Dec.** Run through the app with the trained scorer and the demo data
 seeded, the chat, reader, table and conclusion all on `gemini-3.5-flash-lite` (no GPU box, no OCR service), each 3
 times, as `user1`, with the answer text of `web/samples/tryouts.json`. Before each run the reports of the receiver
 were deleted. Try-out 6 names the backup account 000123450010 in the story; try-out 7 carries a link.
@@ -1193,6 +1203,8 @@ were deleted. Try-out 6 names the backup account 000123450010 in the story; try-
 
 No run ended "looks ordinary". The wording of try-outs 5 to 7 was changed on 3 Dec to plain words; the stories of 5 and 7
 are as before, and the story of 6 now says "tài khoản dự phòng" and not "stk".
+
+Try-out 4 was not rerun in the three runs of 3 Dec. In one other check on 3 Dec on the fallback chat chain it ended "giống chiêu lừa" after one answer. `core/` was unchanged, so this is the fallback model's variance and is possible on any tip: "not enough evidence" for try-out 4 holds for the runs listed above, not for every chain.
 
 What this does not show: three runs of seven stories are a smoke test; the runs of 3 Dec used a different chat model from
 the runs of 2 Dec.
@@ -1269,8 +1281,8 @@ tree as a first-time reader would; the runtime findings were fixed on the same d
   JPEG or WebP by file signature; account number and amount are checked on every route that takes them; one turn at
   a time per session (a per-session lock); the staff restore button copies the database first and never reuses a
   report id; the app refuses to start with a broken scenario file; the anonymous health check no longer lists the
-  model chains; of `e7/` the image holds only `__init__.py` and the three modules the app imports (`service.py`,
-  `one_step.py`, `graph_engine.py`).
+  model chains; of `e7/` the image holds `__init__.py` and the six modules the app imports (`service.py`, `one_step.py`,
+  `graph_engine.py`, `multigraph.py`, `scorer.py`, `worker.py`) and the trained model `artifacts/graph_gbdt.joblib`.
 - **The bytes sent to models:** `tests/test_prompt_bytes.py` runs six fixed sessions (opening, answers, screenshot
   reading, history, table fill, conclusion, Jev) on two model chains (deployed: local chat, Gemini reader and writer;
   fallback: Gemini chat, Anthropic reader and writer) and pins each by one sha256 over every request body, against

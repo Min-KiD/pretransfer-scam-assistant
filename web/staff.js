@@ -124,7 +124,7 @@ async function openReport(id, over = false) {
       <dt>Người dùng bấm</dt><dd><b>${nut(r.nut)}</b></dd>
       <dt>Số tiền</dt><dd>${money(n.so_tien)}</dd>
       <dt>Tài khoản</dt><dd>${esc(r.ho_so.cau.join(" "))}</dd>
-      <dt>Điểm GBDT</dt><dd>${r.diem_do_thi == null ? "chưa có" : gbdtScore(r.diem_do_thi)}</dd>
+      <dt>Điểm gần TK lừa đảo (0-1)</dt><dd>${r.diem_do_thi == null ? "chưa có" : gbdtScore(r.diem_do_thi)}</dd>
       <dt>Điểm tham khảo (Jev)</dt><dd>${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</dd>
     </dl>
     <h3>Bảng câu chuyện</h3>${rows ? `<table><tr><th>Trường</th><th>Giá trị</th><th>Nguồn</th></tr>${rows}</table>`

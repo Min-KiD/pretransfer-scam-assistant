@@ -53,12 +53,12 @@ FLOOR_TEXT = "Tài khoản nhận này đã được nhân viên xác nhận là
 # GRAPH_FLOOR_ACCOUNT when the receiver is yellow from the account graph (its own saved reports share a clue with a
 # red account's), which GRAPH_YELLOW_FLOOR_TEXT states; any other true value means a phone number or link of this
 # session appears in a red account's reports, which says nothing about whose it is: GRAPH_FLOOR_TEXT.
-GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng số điện thoại hoặc đường link trong câu "
-                    "chuyện của bạn từng xuất hiện trong báo cáo về một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy "
-                    "kiểm tra thêm trước khi chuyển.")
-GRAPH_YELLOW_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này dùng chung số điện "
-                           "thoại hoặc đường link với một tài khoản đã bị xác nhận lừa đảo, nên bạn hãy kiểm tra thêm "
-                           "trước khi chuyển.")
+GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng số điện thoại, đường link hoặc tài "
+                    "khoản phụ trong câu chuyện của bạn có liên quan tới một tài khoản đã bị xác nhận lừa đảo, nên "
+                    "bạn hãy kiểm tra thêm trước khi chuyển.")
+GRAPH_YELLOW_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này có liên quan tới một "
+                           "tài khoản đã bị xác nhận lừa đảo (dùng chung số điện thoại, đường link hoặc tài khoản "
+                           "phụ), nên bạn hãy kiểm tra thêm trước khi chuyển.")
 GRAPH_FLOOR_ACCOUNT = "tai_khoan"
 # The look-alike floor: an ordinary guess of a scenario with kho_phan_biet_voi (its file: from the story alone it
 # cannot be told apart from that scam scenario, and the expected conclusion is chưa đủ căn cứ) ends chua_du_can_cu

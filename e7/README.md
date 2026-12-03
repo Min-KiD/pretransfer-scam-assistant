@@ -24,8 +24,9 @@ Everything else is offline experiment code the app never imports:
 
 ## Regenerating the numbers
 
-Run from the repository root with the app's environment (`requirements.lock`). Every step except step 5 is
-deterministic: the same command writes the same bytes. `data/` is git-ignored; nothing below is committed. Times are
+Run from the repository root with the app's environment (`requirements.lock`). Steps 1 to 4, 7 and 8 are
+deterministic: the same command writes the same bytes. Step 5 is not (below). Step 6 writes a new `trained_at` time
+into the artifact on every run, so its bytes differ; whether two runs give the same model was not checked. `data/` is git-ignored; nothing below is committed. Times are
 on a laptop CPU.
 
 1. **Synthetic world** (standard library and the scenario catalogue only; about 2 s, 35 MB):
@@ -82,8 +83,8 @@ on a laptop CPU.
    python -m e7.train_gbdt
    ```
 
-   Writes `e7/artifacts/graph_gbdt.joblib` (the file the app loads) and prints its metrics. Training is repeatable on
-   one machine with one scikit-learn version; the file is not byte for byte the same across versions. The backup accounts
+   Writes `e7/artifacts/graph_gbdt.joblib` (the file the app loads) and prints its metrics. The file carries the
+   scikit-learn version and a `trained_at` time, so it is never byte for byte the same. The backup accounts
    in the training and test sets are made up by `augment_backup_accounts` from the generator's ring and scam labels
    (EXPERIMENTS.md, M5).
 

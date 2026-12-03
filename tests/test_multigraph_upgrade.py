@@ -348,6 +348,8 @@ def test_backup_accounts_ignore_amounts_dates_and_the_customers_own_account():
     out = extract_backup_accounts_from_text(text, exclude_account="999000111222", exclude_accounts=[mine])
     assert out == ["000111222333"]
     assert extract_backup_accounts_from_text("chuyển vào 500000000 nhé") == []  # a keyword with no account word
+    assert extract_backup_accounts_from_text("chuyển vào tk 20000000 nhé, hoặc stk 50000000.") == []  # round amounts
+    assert extract_backup_accounts_from_text("stk 100200300400") == ["100200300400"]  # a real number is kept
 
 
 def test_money_flow_from_a_confirmed_account_never_makes_graph_yellow(app_client):
@@ -367,6 +369,55 @@ def test_money_flow_from_a_confirmed_account_never_makes_graph_yellow(app_client
     assert ns is not None and ns["features"]["ppr_transfer_out"] > 0.2  # the engine sees the transfer
     acc = db.account(target)
     assert acc is None or acc["dat_boi"] != "do_thi_tu_dong"
+
+
+def test_a_transfer_from_a_confirmed_account_does_not_complete_the_backup_account_path(app_client):
+    """The target is paid by a confirmed account and names, in two customers' reports, a middle account that itself
+    names the confirmed account as backup. It has a confirmed account one step away (the transfer) but no
+    backup-account edge to a confirmed account: it stays unlabelled."""
+    client, db = app_client
+    target, middle = "999005566778", "999005566779"
+    client.post("/sessions", json={"so_tk": middle, "so_tien": 2_000_000,
+                                   "tin_mo_dau": f"shop bảo chuyển sang stk {RED} nếu lỗi"})
+    db.add_transfer(RED, target, 15_000_000, loai="demo")
+    on_transfer_recorded(db, RED, target, 15_000_000, time.time())
+    for c in (client, as_user(client, "user1")):
+        s = c.post("/sessions", json={"so_tk": target, "so_tien": 500_000,
+                                      "tin_mo_dau": f"nó cho tk phụ {middle}"}).json()
+        t = c.post(f"/sessions/{s['session_id']}/messages", data={"text": "đúng rồi"}).json()
+        assert t["done"] is True
+    flush_graph_runtime(db)
+    f = db.graph_node_score(target)["features"]
+    assert f["red_1hop_count"] >= 1.0  # the transfer counts as a step for the trained score, not for promotion
+    acc = db.account(target)
+    assert acc is None or acc["dat_boi"] != "do_thi_tu_dong"
+
+
+def test_the_groups_endpoint_gives_each_account_its_path_to_a_confirmed_account(app_client):
+    client, db = app_client
+    target = "999006677889"
+    for c in (client, as_user(client, "user1")):
+        s = c.post("/sessions", json={"so_tk": target, "so_tien": 2_000_000,
+                                      "tin_mo_dau": f"shop dặn chuyển sang stk {RED} nếu lỗi"}).json()
+        c.post(f"/sessions/{s['session_id']}/messages", data={"text": "đúng rồi"})
+    flush_graph_runtime(db)
+    accounts = [a for g in client.get("/staff/clusters").json()["cum"] for a in g["tai_khoan"] if a["so_tk"] == target]
+    assert len(accounts) == 1
+    paths = accounts[0]["duong_toi_do"]
+    assert paths and paths[0]["tk_do"] == RED and paths[0]["so_buoc"] == 1
+    assert paths[0]["qua"][0]["loai"] == "tk_phu" and paths[0]["qua"][0]["gia_tri"] == RED
+
+
+def test_the_app_starts_when_the_first_graph_load_fails(app_client, monkeypatch):
+    import app.main
+    from e7.worker import GraphRuntime
+
+    def boom(self, *a, **k):
+        raise RuntimeError("no graph today")
+
+    monkeypatch.setattr(GraphRuntime, "ensure_synced", boom)
+    with TestClient(app.main.app) as c:  # runs the lifespan
+        assert c.get("/healthz").status_code == 200
 
 
 def test_a_score_does_not_depend_on_the_order_of_changes(app_client):

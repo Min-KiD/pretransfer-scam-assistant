@@ -78,7 +78,11 @@ class GraphRuntime:
     # ------------------------------------------------------------------ lifecycle
     def start(self) -> None:
         with self.lock:
-            self.ensure_synced(build_clusters=False)
+            try:
+                self.ensure_synced(build_clusters=False)
+            except Exception:
+                # The customer flow must start: run with an empty graph; the next change or check tries again.
+                log.warning("graph: first load from the database failed; starting with an empty graph", exc_info=True)
             if self._worker_thread is None or not self._worker_thread.is_alive():
                 self._stop.clear()
                 self._worker_thread = threading.Thread(target=self._worker_loop, name="graph-worker", daemon=True)

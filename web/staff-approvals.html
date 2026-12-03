@@ -18,8 +18,11 @@
     <h2>Chờ nhân viên quyết định</h2>
     <details class="about"><summary>Hai nhóm tài khoản này là gì</summary>
     <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: có liên kết trực tiếp với tài khoản đỏ
-      (qua SĐT, link, số TK phụ hoặc dòng tiền) trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên
+      (qua SĐT, link hoặc số TK phụ; dòng tiền không đủ để gắn vàng) trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên
       duyệt hoặc gỡ.</p>
+    <p class="muted"><b>Điểm gần TK lừa đảo</b>: số từ 0 đến 1 do chương trình tính từ các mối nối của tài khoản (SĐT, link,
+      TK phụ, dòng tiền) và từ các báo cáo về nó. Càng gần 1 thì tài khoản càng gần các tài khoản đã xác nhận lừa đảo. Số
+      này chỉ để xếp thứ tự xem; nhân viên quyết định.</p>
     <p class="muted"><b>Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")</b>: khách đó thấy câu nhắc
       riêng; khách khác thấy một lời nhắc nhẹ, không có băng vàng (tắt bằng LIGHT_YELLOW_OTHERS=khong). Khách thứ hai thì
       tài khoản chuyển vàng cho mọi người. Gỡ thì xoá số đếm, xoá lời nhắc và không tự gắn vàng lại.</p>
@@ -62,7 +65,7 @@ const reportsOf = (so_tk) => BY_TK[so_tk] || [];
 // Each queue with only the columns it has: the tab says why an account is there, so a row carries the account (holder
 // and label under it), its numbers and the two decisions.
 const QUEUES = {
-  "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm GBDT", "Báo cáo"],
+  "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm gần TK lừa đảo", "Báo cáo"],
     cells: (a) => [gbdtScore(a.diem_do_thi), reportsOf(a.so_tk).length], empty: "Không có tài khoản nào chờ.",
     note: "Có liên kết trực tiếp với tài khoản đã xác nhận lừa đảo (qua SĐT, link, số TK phụ hoặc dòng tiền), trong báo cáo của ít nhất 2 khách khác nhau."},
   "vang-nhat": {items: () => R.cho_duyet_vang_nhat, key: "l", heads: ['Khách kết luận "giống chiêu lừa"', "Báo cáo"],
@@ -124,7 +127,7 @@ async function openAccount(k) {
   showDetail(`Tài khoản ${so_tk} - ${a.chu_tk || "chưa rõ chủ tài khoản"}`, `
     <dl class="fact-rows">
       <dt>Nhãn</dt><dd>${nhan(a.nhan)}${graph ? ` <span class="muted">[đồ thị gắn vàng]</span>` : ""}</dd>
-      ${graph ? `<dt>Điểm GBDT</dt><dd>${gbdtScore(a.diem_do_thi)}</dd>` : ""}
+      ${graph ? `<dt>Điểm gần TK lừa đảo</dt><dd>${gbdtScore(a.diem_do_thi)}</dd>` : ""}
       ${graph && (a.bang_chung_do_thi || []).length ? `<dt>Bằng chứng</dt><dd><ul class="evidence">${a.bang_chung_do_thi.map(x => `<li>${esc(x)}</li>`).join("")}</ul></dd>` : ""}
       ${ho_so ? `<dt>Tài khoản</dt><dd>${esc(ho_so.cau.join(" "))}</dd>` : ""}
       ${!graph ? `<dt>Vì sao ở đây</dt><dd>${esc(a.ly_do)}</dd>` : ""}

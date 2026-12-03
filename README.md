@@ -12,8 +12,8 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
   that kind of situation (only when it looks like a scam), and the things to check. It never blocks: the customer
   decides.
 - Every conclusion becomes a structured report for fraud staff. Staff confirm or clear the account; a confirmed
-  account warns the next sender. A later session whose story or screenshot contains a phone number or link that also
-  appears in reports about a confirmed account gets a warning.
+  account warns the next sender. A later session whose story or screenshot contains a phone number, link or backup
+  account linked to a confirmed account, with a trained score at or over its stored threshold, gets a warning.
 - For whom: the wallet's customers at the moment of payment, and the fraud staff who review what they report.
 
 ## How to try it
@@ -27,13 +27,15 @@ thuật" beside it shows what the system did at each step:
    lừa".
 2. Người quen nhắn mượn tiền gấp: a cousin asks on Messenger for urgent money. Expect "giống chiêu lừa".
 3. Trả tiền cho quán quen: a coffee shop the customer knows. Expect "giống giao dịch bình thường".
-4. Kể quá ít để kết luận: "Chuyển cho chị Tâm." and little else. Expect "chưa đủ căn cứ".
+4. Kể quá ít để kết luận: "Chuyển cho chị Tâm." and little else. Expect "chưa đủ căn cứ" on the fine-tuned chat
+   model, as in all three runs of 2 Dec. On the fallback chat chain it ended "giống chiêu lừa" after one answer in one
+   check on 3 Dec, so this expectation does not hold on every chain.
 5. Số điện thoại người bán trùng với một tài khoản lừa đảo đã xác nhận: a camera bought from a Facebook group; the
    phone number in the story also appears in reports about a staff-confirmed scam account. Expect a warning line in
    the chat, and never "giống giao dịch bình thường".
 6. Người bán dặn chuyển sang một tài khoản phụ đã bị xác nhận lừa đảo: the story names a backup account that staff
    confirmed. Same expectation as 5.
-7. Đường link người bán gửi trùng với đường dây lừa đảo đã biết: the link in the story also appears in reports about
+7. Đường link trong lời kể trùng với đường dây lừa đảo đã biết: the link in the story also appears in reports about
    a confirmed account. Same expectation as 5.
 
 Then log in as `admin`: the report is on the staff page "Báo cáo", the account waits on "Phê duyệt" to be confirmed
@@ -93,8 +95,8 @@ flowchart TD
 ## Headline numbers
 
 Rows 1-3: simulated users on 475 test cases (225 scam, 250 ordinary), one run each; real users would do worse (see
-[How to read the numbers](EXPERIMENTS.md#how-to-read-the-numbers)). Row 4: a replay on a synthetic account world.
-Rows 5-6: real and synthetic screenshots, one or two runs.
+[How to read the numbers](EXPERIMENTS.md#how-to-read-the-numbers)). Rows 4-5: replays on a synthetic account world (the one-step rule of M4, and the trained scorer of M5).
+Rows 6-7: real and synthetic screenshots, one or two runs.
 
 | What | Number | Section |
 |---|---|---|
@@ -216,7 +218,10 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 - Test cases and training stories come from the same generator; 231 of the 475 test cases share a story table with
   a training story. There is no out-of-distribution test.
 - The 56 real screenshots were read error by error during development, so they are no longer a clean test.
-- The graph is measured on a synthetic world written by the same team as the rule.
+- The graph is measured on a synthetic world written by the same team as the rule. The trained scorer (M5) has more
+  limits: the backup accounts in its training and test sets are made up from the generator's ring and scam labels; the
+  negatives use hand-set cuts, so the score steps near them; the replay covers three presets; the persistent yellow
+  and the backup-account path are not replayed; one feature (`ppr_co_collector`) has no effect on the score.
 - A customer coached by the scammer was never simulated (E8).
 - Most configurations were run once.
 - Resistance to instructions hidden in a message or a screenshot was not measured.
@@ -247,7 +252,7 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 | E1b, T1b, T4b | Follow-ups of E1, T1 and T4, in the same section |
 | U3a, U3b | The money-flow rule (rejected) and the demo world, in U3 |
 | Part A2, B2, C, D | Parts of T6: rewrite of 45 cases, simulated-user fix, baseline, image-model trial |
-| Session warning | The graph warning for one session; the warning itself writes nothing |
+| Session warning | The graph warning for one session; the warning writes no label and no report (a check may first load the graph again) |
 | Graph floor | With a session warning or a graph-yellow receiver, an ordinary guess ends "chưa đủ căn cứ" |
 | Look-alike floor | An ordinary guess of a scenario with `kho_phan_biet_voi` (only `bt_mua_online_nguoi_ban_moi`) ends "chưa đủ căn cứ" with a fixed sentence and the scenario's own checks |
 | Jev | TypeSafe's typed-decision API; in the product only an optional staff-queue score |

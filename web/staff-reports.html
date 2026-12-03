@@ -85,7 +85,7 @@ function draw() {
   page = s.page;
   $("queue_count").textContent = s.n === Q.length ? `${Q.length} báo cáo` : `${s.n} / ${Q.length} báo cáo khớp bộ lọc`;
   $("queue").innerHTML = s.n ? `<table class="rows"><tr><th>Báo cáo</th><th>Kết luận</th><th>Tình huống</th><th>Tài khoản</th>
-    <th>Người dùng bấm</th><th class="num">Điểm GBDT</th><th class="num">Điểm tham khảo (Jev)</th><th>Ghi chú</th></tr>${s.rows.map(b => `<tr data-k="${b.id}">
+    <th>Người dùng bấm</th><th class="num">Điểm gần TK lừa đảo (0-1)</th><th class="num">Điểm tham khảo (Jev)</th><th>Ghi chú</th></tr>${s.rows.map(b => `<tr data-k="${b.id}">
     <td class="nowrap"><a href="#">#${b.id}</a><span class="sub">${shortTime(b.tao_luc)}</span></td><td>${muc(b.muc)}${b.dung_som ? " (dừng sớm)" : ""}${
       floor(b.san_do_thi, b.du_doan)}${similar(b.san_kho_phan_biet)}</td>
     <td>${b.kich_ban_tu === "bang_cau_chuyen" ? scenario(true, b.kich_ban, b.du_doan, NAMES) : esc(b.kich_ban)}</td><td>${b.so_tk}</td><td>${nut(b.nut)}</td><td class="num">${gbdtScore(b.diem_do_thi)}</td><td class="num">${b.jev_diem == null ? "-" : b.jev_diem.toFixed(2)}</td>
