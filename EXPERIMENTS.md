@@ -1249,6 +1249,15 @@ behind it quotes a wrongly filled field, which is a table-fill question).
   wrote ("người kia xưng là bác sĩ, bảo vợ bạn được truyền máu ở bệnh viện"), one says "trước khi chuyển" twice; in
   the extra draws, 1 of 135 runs the clause and the customer's words together ("tiền đặt cọc cọc trước 1 triệu để
   giữ hàng") and 1 of 3 on one input drops "người kia xưng là" ("anh bên thuế gọi điện cho bạn").
+- **The bare request to transfer:** on the deployed tree, try-out 3 ended "giống một giao dịch bình thường vì người
+  kia yêu cầu bạn chuyển tiền": its only point, which is true of everyone on the page. Under an ordinary verdict that
+  point (the value `chuyen_tien` alone) now goes to the writer only with the customer's words, and the points behind
+  it still need a log-likelihood ratio of 0.5; with none left the writer names the kind of transaction. On that
+  try-out's table, the same with a weak second point, and a bill payment with only that point (4 draws each), the
+  old input gave that reason in 12 of 12 and the new one the kind of transaction in 12 of 12, with nothing from
+  outside the input; each of the 45 inputs above gives the writer the same input as before. A scam verdict keeps the
+  point: given no point (`gia_cong_an__5`, its only point), the writer filled the reason with general words in 4 of
+  4 ("Mình thấy những điểm này khá quen thuộc."), so a scam message can still give that reason.
 
 Run / report: the input builder, the comparison script and the 45 pairs are not in the archive.
 
