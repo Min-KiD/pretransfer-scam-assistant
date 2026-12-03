@@ -15,6 +15,7 @@ app/build_world.py
 !scenarios/*.yaml
 !web/*.html
 !web/*.css
+!web/*.js
 !web/fonts/*.ttf
 !web/fonts/OFL.txt
 !web/samples/*.png
