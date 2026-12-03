@@ -2,18 +2,23 @@
 
 ## What the app runs
 
-The app imports three modules of this folder:
+The app imports these modules of this folder and one file:
 
 - `service.py` (imported by `app/main.py` and `app/seed.py`): labels, warnings and the staff view;
-- `one_step.py`: the warning rule `service.py` applies (constants in `service.py`, `ONE_STEP`);
-- `graph_engine.py`: clue normalisation, masking, PPR and Louvain for the staff view.
+- `multigraph.py`: the four-edge graph, propagation, shortest paths and Louvain groups;
+- `scorer.py`: loads `artifacts/graph_gbdt.joblib` and scores a row (the fallback formula runs, under its own name,
+  if the file is missing or fails);
+- `worker.py`: the runtime that keeps the graph in RAM and loads it again after every change;
+- `one_step.py`: the one-step rule, one path of the persistent yellow (constants in `service.py`, `ONE_STEP`);
+- `graph_engine.py`: clue normalisation, masking and the public-hub filter.
 
 Everything else is offline experiment code the app never imports:
 
 | Module | What it is |
 |---|---|
 | `gen_graph.py`, `chat_confusion.py`, `chat_confusion.json` | the synthetic account world, schema `e7-synth-v2`, and the measured chat-verdict tables it draws from |
-| `onestep_replay.py` | replay of the shipped rule (EXPERIMENTS.md, M4) |
+| `onestep_replay.py` | replay of the one-step rule of M4 (EXPERIMENTS.md, M4) |
+| `train_gbdt.py`, `shipped_replay.py` | training of the artifact, and the replay of the shipped session warning (EXPERIMENTS.md, M5) |
 | `eval.py`, `flow_eval.py`, `models.py`, `report.py` | benchmark of the first graph design (EXPERIMENTS.md, E7) |
 | `gen_transfers.py`, `money.py`, `money_replay.py` | the money-flow rule, rejected (EXPERIMENTS.md, U3) |
 
@@ -42,7 +47,7 @@ on a laptop CPU.
 
    Writes `data/E7T/<preset>/transfers.jsonl` for the three presets.
 
-3. **Replay of the shipped rule** (numpy; reads step 1; about 10 s):
+3. **Replay of the one-step rule** (numpy; reads step 1; about 10 s):
 
    ```bash
    python -m e7.onestep_replay
@@ -71,7 +76,26 @@ on a laptop CPU.
    steps, the output is not the same bytes on every run: it records run times (`fit_ms`, `infer_ms`, the `CPU ms`
    column), and some of its scores depend on the installed scikit-learn and networkx versions (EXPERIMENTS.md, E7).
 
-6. **Demo world** (reads `data/E7/base` and `data/E7T/base/transfers.jsonl`; about 2 s):
+6. **Training** (scikit-learn; reads steps 1 and 2; about 2 min with `OMP_NUM_THREADS=1`):
+
+   ```bash
+   python -m e7.train_gbdt
+   ```
+
+   Writes `e7/artifacts/graph_gbdt.joblib` (the file the app loads) and prints its metrics. Training is repeatable on
+   one machine with one scikit-learn version; the file is not byte for byte the same across versions. The backup accounts
+   in the training and test sets are made up by `augment_backup_accounts` from the generator's ring and scam labels
+   (EXPERIMENTS.md, M5).
+
+7. **Replay of the shipped session warning** (reads steps 1 and 2 and the artifact; about 2 min):
+
+   ```bash
+   python -m e7.shipped_replay
+   ```
+
+   Writes `results/graph_scorer/replay.jsonl` and prints it. Run it after step 6 if the artifact was written again.
+
+8. **Demo world** (reads `data/E7/base` and `data/E7T/base/transfers.jsonl`; about 2 s):
 
    ```bash
    python -m app.build_world
@@ -80,5 +104,6 @@ on a laptop CPU.
    Writes `app/demo_world.json`, the file the seed loads (`--out` writes elsewhere). Steps 1 and 2 reproduce the
    tracked file byte for byte.
 
-Tests: `tests/test_one_step.py`, `tests/test_money.py`, `tests/test_m4.py` run in the app's environment;
+Tests: `tests/test_one_step.py`, `tests/test_money.py`, `tests/test_m4.py`, `tests/test_multigraph_upgrade.py`,
+`tests/test_scorer_fallback.py` run in the app's environment;
 `tests/test_e7.py` needs `requirements-eval.txt` and skips without it.

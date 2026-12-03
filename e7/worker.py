@@ -1,9 +1,9 @@
 """Sequential background graph worker, in-RAM runtime cache, and SQLite persistence coordinator.
 
 Three kinds of work:
-1. A customer's check (/transfer/check, /sessions, /messages): reads a stored score, or scores one live row in RAM
-   (a few milliseconds; the line below says when it waits). The scoring itself writes nothing, but if the database
-   changed since the last look, the graph is first rebuilt from it and its tables are written (`ensure_synced`).
+1. A customer's check (/transfer/check, /sessions, /messages): reads a stored score, or scores one live row in RAM.
+   The scoring itself writes nothing; but if the database changed since the last look, the graph is first rebuilt
+   from it and its tables are written (`ensure_synced`).
 2. A change (report, transfer, staff label): the whole graph is loaded again from the database (`full_rebuild`, 0.2 s
    on the demo data), so a score never depends on the order of the changes that led to it. The accounts around the
    changed ones are then looked at for yellow promotions and recalls (`affected_neighborhood`).

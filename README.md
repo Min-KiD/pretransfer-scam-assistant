@@ -20,20 +20,24 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
 
 The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. On the transfer
 page, "Gợi ý dùng thử" (a column beside the transfer form on a wide screen, a folding card above it on a phone) lists
-five try-outs, each with the account to type and what to expect:
+seven try-outs, each with the account to type and what to expect:
 
 1. Việc làm cộng tác viên online: a job offer on Telegram; send the sample screenshot when asked. Expect "giống chiêu
    lừa".
 2. Người quen nhắn mượn tiền gấp: a cousin asks on Messenger for urgent money. Expect "giống chiêu lừa".
 3. Trả tiền cho quán quen: a coffee shop the customer knows. Expect "giống giao dịch bình thường".
 4. Kể quá ít để kết luận: "Chuyển cho chị Tâm." and little else. Expect "chưa đủ căn cứ".
-5. Số điện thoại trùng với tài khoản lừa đảo đã xác nhận: a camera bought from a Facebook group; the phone number in
-   the story also appears in reports about a staff-confirmed scam account. Expect the graph warning, and never
-   "giống giao dịch bình thường".
+5. Số điện thoại người bán trùng với một tài khoản lừa đảo đã xác nhận: a camera bought from a Facebook group; the
+   phone number in the story also appears in reports about a staff-confirmed scam account. Expect a warning line in
+   the chat, and never "giống giao dịch bình thường".
+6. Người bán dặn chuyển sang một tài khoản phụ đã bị xác nhận lừa đảo: the story names a backup account that staff
+   confirmed. Same expectation as 5.
+7. Đường link người bán gửi trùng với đường dây lừa đảo đã biết: the link in the story also appears in reports about
+   a confirmed account. Same expectation as 5.
 
 Then log in as `admin`: the report is on the staff page "Báo cáo", the account waits on "Phê duyệt" to be confirmed
-or cleared, and the warning changes for the next sender. Each try-out was run three times through the live chain
-([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
+or cleared, and the warning changes for the next sender. Try-outs 1 to 5 were run three times each through the live chain on 2 Dec, and try-outs 5 to 7 three times each on
+3 Dec on a different chain ([U4](EXPERIMENTS.md#u4-try-outs-on-the-live-chain)).
 
 ## What is real and what is simulated
 
@@ -72,8 +76,9 @@ flowchart TD
     P --> Q[Staff confirm or clear; account graph updates]
 ```
 
-- **The graph:** a phone number or link in the customer's story or screenshot that also appears in reports about a
-  staff-confirmed account warns that session. With that warning, a graph-yellow or confirmed receiver, or an early
+- **The graph:** a phone number, link or backup account in the customer's story or screenshot that is linked to a
+  staff-confirmed account, and a trained score at or above its stored threshold, warns that session. Staff alone make
+  an account red; the graph raises at most to yellow, and money flow never does. With that warning, a graph-yellow or confirmed receiver, or an early
   stop, the conclusion is never "looks ordinary".
 - **Look-alike floor:** an ordinary guess of buying from a new online seller, which the scenario file says cannot be
   told apart from a deposit scam by the story alone, ends "chưa đủ căn cứ" with a fixed sentence and two checks.
@@ -95,7 +100,8 @@ Rows 5-6: real and synthetic screenshots, one or two runs.
 | Fine-tuned chat model, with the account line the product sends: right scenario | 87.8% (417 of 475) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: scams called ordinary | 3 of 225 (`gemini-3.5-flash-lite`: 15 of 225) | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
 | Same: ordinary transfers called a scam | 4 of 250 | [E17](EXPERIMENTS.md#e17-chat-models-with-the-account-line-the-product-sends) |
-| Account graph, synthetic world (preset `base`, days 71-90): sessions warned, scam / ordinary, without the graph and with it. A session counts as warned when its account is red or yellow at entry, or when the clues of this session reach the threshold. The world and this replay regenerate from the tree ([`e7/README.md`](e7/README.md)) | 65.3% / 0.27% without; 93.2% / 1.51% with | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
+| Account graph, synthetic world (preset `base`, days 71-90): sessions warned, scam / ordinary, without the graph and with it. A session counts as warned when its account is red or yellow at entry, or when the clues of this session reach the threshold. The world and this replay regenerate from the tree ([`e7/README.md`](e7/README.md)) | 65.3% / 0.27% without; 93.2% / 1.51% with the one-step rule of M4 (the app ran it until 3 Dec) | [M4](EXPERIMENTS.md#m4-account-graph-in-the-product) |
+| Account graph, since 3 Dec: the trained scorer's session warning on the same kind of sessions, with a stand-in for "already yellow at entry" (a different count from the row above, so compare only inside the M5 table): label or one-step rule against label or shipped rule | base 92.49% / 1.65% against 91.61% / 0.85%; `s2_high_heterophily` 92.20% / 2.10% against 92.43% / 0.79%; `holdout_mixed` 90.29% / 0.80% against 90.07% / 0.49% | [M5](EXPERIMENTS.md#m5-trained-graph-scorer-in-the-product-3-dec-2026) |
 | Screenshot reader on 56 real screenshots: strings found | 88.0% (103 of 117) | [E15](EXPERIMENTS.md#e15-the-products-screenshot-reader-on-real-screenshots) |
 | OCR cross-check, 56 real screenshots, two reader runs: wrong numbers caught (flagged or repaired) with the shipped rules, chosen after the data; with the rules set before. Right numbers wrongly flagged or repaired, all sets | 7 of 11 and 3 of 8; 5 of 11 and 2 of 8. 0 of 302 | [E14](EXPERIMENTS.md#e14-ocr-cross-check-of-numbers-read-from-a-screenshot) |
 
@@ -110,7 +116,7 @@ Reading order for a first look: this file, then [`EXPERIMENTS.md`](EXPERIMENTS.m
 | `core/` | The product's logic: session, chat prompt, reader, OCR check, account lookup, model chain |
 | `web/` | The transfer page, the four staff pages (Tổng quan, Báo cáo, Phê duyệt, Nhóm liên quan), the try-outs, fonts |
 | `scenarios/` | The 25 scenarios: the 15 scams written from published police and news warnings, the 10 ordinary ones written by the team ([`scenarios/README.md`](scenarios/README.md)) |
-| `e7/` | The account graph (`one_step.py`, `service.py`), the synthetic world generator (`gen_graph.py`) and the replays; [`e7/README.md`](e7/README.md) lists what the app imports and the commands that regenerate the numbers |
+| `e7/` | The account graph (`multigraph.py`, `scorer.py`, `worker.py`, `service.py`, `one_step.py`, the artifact `artifacts/graph_gbdt.joblib`), the synthetic world generator (`gen_graph.py`), the training script and the replays; [`e7/README.md`](e7/README.md) lists what the app imports and the commands that regenerate the numbers |
 | `sim/` | Simulated users, test set v2 (`sim/cases_v2/`), chat experiment runners ([`sim/README.md`](sim/README.md)) |
 | `e1/`, `e6/`, `teacher/` | Image experiments and the fine-tune; classifier experiments and reports; teacher dialogues |
 | `deploy/` | Deployment: compose file, HTTPS proxy, watcher, GPU-box scripts ([`deploy/README.md`](deploy/README.md)) |
@@ -137,8 +143,9 @@ What the team considers its strongest parts:
   `<` in the customer's text differ on purpose ([S1](EXPERIMENTS.md#s1-runtime-fixes-after-a-pre-submission-read)).
 - Input is bounded before any model call: text up to 2,000 characters, uploads up to 8 MB and only PNG, JPEG or
   WebP, account number and amount checked, one turn at a time per session (`tests/test_runtime_limits.py`).
-- The product and the graph replay run the same rule file (`e7/one_step.py`); the simulator runs the product's chat
-  prompt from `core/`.
+- The product's session warning and its replay call the same function (`e7/service.py::session_warning_holds`), and
+  the persistent yellow's one-step path is `e7/one_step.py`, the file the M4 replay measured; the simulator runs the
+  product's chat prompt from `core/`.
 - The account-graph numbers regenerate from the tree: the synthetic world is rebuilt in seconds, and two result
   files (`results/U2/replay.jsonl`, `results/U3/replay.jsonl`) come out byte for byte; the commands are in
   [`e7/README.md`](e7/README.md).
@@ -183,7 +190,7 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 - **Models:** LangChain chat models over the Gemini, Anthropic and OpenAI-compatible APIs; vLLM 0.34 serving
   `Qwen/Qwen3-4B-Instruct-2507` with a LoRA adapter trained with PEFT; PP-OCRv6 (PaddleOCR) for the cross-check;
   Jev (TypeSafe) for the optional queue score.
-- **Graph:** NetworkX, NumPy, SciPy.
+- **Graph:** NetworkX, NumPy, SciPy, scikit-learn (`HistGradientBoostingClassifier` and joblib for the trained scorer).
 - **Deployment:** Docker Compose, Caddy, an SSH reverse tunnel, a watcher with healthchecks.io pings. The live app
   box runs two images that a GitHub Actions workflow builds from the submission tag and that are pulled from
   Docker Hub by digest; building on the box from this archive uses the same two Dockerfiles
@@ -235,11 +242,11 @@ with an access token that is not part of the archive, and `deploy/gpu/start.sh` 
 | Run A, B, C | The three fine-tune runs of E13; Run C epoch 2 is in the product |
 | Q-known, Q-unknown, F-unknown | The E17 arms: fine-tuned model with the name match known or unknown; `gemini-3.5-flash-lite` with it unknown |
 | M1, M2, M3 | Rules for the open screenshot reader (E4), open chat model (E5) and CPU classifier (E6) |
-| M4 | The account graph (one-step rule) |
+| M4, M5 | The account graph: the one-step rule (M4), the trained scorer in the product since 3 Dec (M5) |
 | E1b, T1b, T4b | Follow-ups of E1, T1 and T4, in the same section |
 | U3a, U3b | The money-flow rule (rejected) and the demo world, in U3 |
 | Part A2, B2, C, D | Parts of T6: rewrite of 45 cases, simulated-user fix, baseline, image-model trial |
-| Session warning | The graph warning for one session; writes nothing |
+| Session warning | The graph warning for one session; the warning itself writes nothing |
 | Graph floor | With a session warning or a graph-yellow receiver, an ordinary guess ends "chưa đủ căn cứ" |
 | Look-alike floor | An ordinary guess of a scenario with `kho_phan_biet_voi` (only `bt_mua_online_nguoi_ban_moi`) ends "chưa đủ căn cứ" with a fixed sentence and the scenario's own checks |
 | Jev | TypeSafe's typed-decision API; in the product only an optional staff-queue score |

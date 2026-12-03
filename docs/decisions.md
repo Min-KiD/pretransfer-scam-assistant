@@ -51,7 +51,12 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
 - The customer can stop at any time ("Dừng, tôi muốn chuyển"); replayed, a stop after the first answer still flags 204
   of 225 scams and never says "looks ordinary" (U2).
 
-## Why one step from confirmed accounts, not PageRank or a classifier
+## Why one step from confirmed accounts, not PageRank or a classifier (M4; replaced for the session warning on 3 Dec)
+
+This was the reasoning for M4. On 3 Dec the product owner moved the session warning to a trained scorer over the same
+clues plus backup accounts and money flow (M5 in `EXPERIMENTS.md`), because it warned fewer ordinary sessions on all three
+presets (37 to 19, 48 to 18, 18 to 11) at about the same share of scam sessions. The one-step rule stays as one path of
+the persistent yellow. The points below were true of M4 and are kept as the record.
 
 - **Same result, simpler rule.** The first design's personalised PageRank looked better than its one-step baseline,
   but the baseline lacked the rarity weight and threshold PPR had. Given the same weight and threshold, one step
@@ -71,12 +76,14 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
   29-36% of the right conclusions at any confidence, so as a second opinion it would mostly cast doubt on right
   answers (T6). The product never imports `e6/`.
 
-## Why the money-flow rule was rejected
+## Why the money-flow rule was rejected (and why money flow still never promotes an account)
 
 - Its rule, set in advance, asked for at least 5 more points of scam sessions warned on 2 of 3 presets. It added
   0.42 to 1.20 points (U3a).
 - The scams it cannot reach are rings with no confirmed account and hijacked accounts; money from a red account says
-  nothing about them. Transfer history is shown only as facts in the account profile.
+  nothing about them. Transfer history is shown as facts in the account profile; since M5 it is also a feature of the trained scorer, but a
+  review on 3 Dec found a new account paid once by a confirmed account turning yellow, so money flow no longer counts
+  toward the persistent yellow.
 
 ## Why two different customers before an account turns yellow
 
@@ -93,8 +100,9 @@ section in [`EXPERIMENTS.md`](../EXPERIMENTS.md).
   made while the prompt lived in `sim/run.py`, and it moved to `core/chat.py` on 29 Nov unchanged. (b) The product
   builds its chat prompt from the same template (`tests/test_chat.py` pins the template and one rendered prompt) and
   differs in two declared ways: a screenshot adds a block the E17 runs did not have (E10 measured that flow), and a
-  `<` in customer text is sent as `＜` (S1; no measured conversation contains one). The graph rule the app runs is
-  `e7/one_step.py`, the one the replay measured; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14
+  `<` in customer text is sent as `＜` (S1; no measured conversation contains one). The session warning the app runs is
+  `e7/service.py::session_warning_holds`, the function `e7/shipped_replay.py` measured, and the one-step path of the
+  persistent yellow is `e7/one_step.py`; the OCR service on the GPU box is `e1/ocr_service.py`, the one E14
   measured.
 - Renaming packages or fields after the measurements would break that link and every stored row (`results/` uses
   the same keys). Identifiers follow the scenario files, which are written in Vietnamese for Vietnamese users:

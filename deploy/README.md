@@ -220,8 +220,8 @@ accounts. The page's "Tài khoản thử" list
 check about it ended "giống bình thường"; a "Bỏ qua, chuyển" or a "Vẫn chuyển" after a warning never makes it
 familiar. Visitors share one database: "giống chiêu lừa" sessions from two different customers turn an account to
 "đang bị báo cáo" (yellow) for every later visitor; reports that share a phone number or link put the related
-accounts on the staff graph. While the session's phone numbers or links are shared with a staff-confirmed account, or
-the receiver is yellow from the account graph, a check never ends "giống bình thường": it ends "chưa đủ căn cứ" with
+accounts on the staff graph. While the session's phone numbers, links or backup accounts are linked to a staff-confirmed account (and the trained
+score is at its threshold), or the receiver is yellow from the account graph, a check never ends "giống bình thường": it ends "chưa đủ căn cứ" with
 a fixed sentence and two fixed checks (no wording model call), and the staff queue marks the report (`san_do_thi`,
 the model's guess in `du_doan`). A "Bỏ qua, chuyển" is listed on the staff page "Tổng quan" under "Chuyển không kiểm
 tra" and never changes a label; "Không nhắc lại với tài khoản này" holds per customer until the account looks worse.

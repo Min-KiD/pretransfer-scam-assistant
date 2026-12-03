@@ -34,6 +34,11 @@ python results/score.py --pair results/E17/q_unknown/sessions.jsonl results/E17/
 `--pair` prints, on all cases and on each half of the split, the scams only one of the two runs calls ordinary and
 the cases only one gets right.
 
+## Account graph
+
+`graph_scorer/replay.jsonl`: one JSON line per preset, the replay of the session warning the app ships against the
+one-step rule (EXPERIMENTS.md, M5). Written by `python -m e7.shipped_replay` after `python -m e7.train_gbdt`.
+
 `shared_tables.txt` lists the 231 test cases whose (scenario, story table) equals that of a story in the Run C
 training file, written by `python -m teacher.check_train_file --shared-out results/shared_tables.txt` (needs the
 training data, not in the archive).
