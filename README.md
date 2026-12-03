@@ -108,7 +108,7 @@ Reading order for a first look: this file, then [`EXPERIMENTS.md`](EXPERIMENTS.m
 |---|---|
 | `app/` | FastAPI app: routes, SQLite store, logins, demo world. Not used by the experiments |
 | `core/` | The product's logic: session, chat prompt, reader, OCR check, account lookup, model chain |
-| `web/` | The transfer page, the three staff pages (Tổng quan, Báo cáo, Phê duyệt), the try-outs, fonts |
+| `web/` | The transfer page, the four staff pages (Tổng quan, Báo cáo, Phê duyệt, Nhóm liên quan), the try-outs, fonts |
 | `scenarios/` | The 25 scenarios: the 15 scams written from published police and news warnings, the 10 ordinary ones written by the team ([`scenarios/README.md`](scenarios/README.md)) |
 | `e7/` | The account graph (`one_step.py`, `service.py`), the synthetic world generator (`gen_graph.py`) and the replays; [`e7/README.md`](e7/README.md) lists what the app imports and the commands that regenerate the numbers |
 | `sim/` | Simulated users, test set v2 (`sim/cases_v2/`), chat experiment runners ([`sim/README.md`](sim/README.md)) |

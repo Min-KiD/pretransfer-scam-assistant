@@ -341,6 +341,15 @@ def _extract_seeds(accounts: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
     return red, cleared
 
 
+def _path_words(p: dict, acc_by_id: dict[str, dict]) -> dict:
+    """One evidence path of the staff graph as fields the staff page writes a sentence from: the red account it reaches
+    (`tk_do`, its holder), the steps from that red account to this one (`qua`: each a masked phone or link, the account
+    on the red side of it and the reports that name it), and the step count."""
+    return {"so_buoc": p["hops"], "tk_do": p["seed_account"], "chu_tk_do": acc_by_id.get(p["seed_account"], {}).get("chu_tk"),
+            "qua": [{"loai": "sdt" if v["entity_type"] == "phone" else "link", "gia_tri": v["entity_masked"],
+                     "tu_tk": v["from_account"], "bao_cao": v["report_ids"]} for v in p["via"]]}
+
+
 def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRiskConfig = STAFF_GRAPH_CONFIG) -> dict:
     """`/staff/clusters`: every graph-yellow account pending review (`cho_duyet_tu_do_thi`), every light-yellow
     account (`cho_duyet_vang_nhat`, U2), Louvain groups of
@@ -381,7 +390,8 @@ def build_staff_clusters(db: Any, scen_map: dict[str, Any], *, config: GraphRisk
                 max_sc = max(max_sc, sc)
             acc_rows.append({"so_tk": a, "nhan": meta["nhan"], "dat_boi": meta.get("dat_boi"),
                              "chu_tk": meta.get("chu_tk"), "diem_do_thi": round(sc, 4),
-                             "bang_chung_do_thi": [p["summary"] for p in info.get("evidence_paths", [])]})
+                             "bang_chung_do_thi": [p["summary"] for p in info.get("evidence_paths", [])],
+                             "duong_toi_do": [_path_words(p, acc_by_id) for p in info.get("evidence_paths", [])]})
         rs = cl["reports"]
         out.append({
             "tai_khoan": acc_rows, "sdt": cl["phones"], "link": cl["domains"],

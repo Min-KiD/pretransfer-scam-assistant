@@ -9,8 +9,8 @@ routes need the admin login):
   staff     GET /staff/clusters, /staff/queue, /staff/abandoned, /staff/reports/{rid}, /staff/skips;
             POST /staff/accounts/{so_tk}/label, /staff/reset
   login     POST /login; GET /logout, /me
-  pages     GET /, /web/index.html (logged in); /web/staff.html, /web/staff-reports.html, /web/staff-approvals.html
-            (admin); the rest of web/ (StaticFiles)
+  pages     GET /, /web/index.html (logged in); /web/staff.html, /web/staff-reports.html, /web/staff-approvals.html,
+            /web/staff-groups.html (admin); the rest of web/ (StaticFiles)
   health    GET /healthz
 """
 from __future__ import annotations
@@ -718,6 +718,11 @@ def staff_reports_page(request: Request):
 @app.get("/web/staff-approvals.html")
 def staff_approvals_page(request: Request):
     return _page(request, "staff-approvals.html", staff=True)
+
+
+@app.get("/web/staff-groups.html")
+def staff_groups_page(request: Request):
+    return _page(request, "staff-groups.html", staff=True)
 
 
 @app.get("/")

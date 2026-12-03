@@ -2,94 +2,210 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F8C0D4">
 <title>Chuyển tiền · Kiểm tra trước khi chuyển</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="customer">
+<!-- The customer page is a simulated wallet app: on a computer a phone (status bar, app screens with a back arrow, a
+     bottom action bar) with "Gợi ý dùng thử" beside it; under 900 px the page is the app screen itself and the
+     try-outs open from the header as a bottom sheet. Screens: enter (v_nhap), receiver and our check (v_nhan), the
+     chat (v_chat), confirm (v_xacnhan), result (v_xong). Only the confirm screen's button moves (mock) money. -->
 <header class="topbar">
-  <div class="row"><h1>Chuyển tiền đến ngân hàng</h1><span id="who" class="pill hidden"></span></div>
-  <div class="sub">
-    <label class="switch"><input type="checkbox" id="tech_sw"> Xem chi tiết kỹ thuật</label>
+  <div class="row">
+    <h1>Kiểm tra trước khi chuyển tiền</h1>
+    <button type="button" id="open_tryouts" class="pill-btn" aria-controls="tryouts" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="3"/><path d="M8 8.5h8M8 12h8M8 15.5h5"/></svg> Gợi ý dùng thử</button>
+    <span id="who" class="pill hidden"></span>
     <span id="staff_link" class="pill hidden"><a href="staff.html">Trang nhân viên</a></span>
     <span class="pill"><a href="/logout">Đăng xuất</a></span>
   </div>
 </header>
-<main>
-  <details id="tryouts" class="card">
-    <summary>Gợi ý dùng thử</summary>
-    <p class="muted">Chọn một tình huống: trang điền sẵn tài khoản và số tiền, rồi đặt câu chuyện vào ô trả lời khi trợ
-      lý bắt đầu hỏi. Bạn vẫn tự bấm gửi và tự trả lời các câu tiếp theo.</p>
-    <div id="tryout_list"></div>
-  </details>
+<p id="guide_bar" class="guide-bar hidden" aria-live="polite"></p>
+<main class="stage">
+  <div class="device">
+    <div class="screen" id="screen">
+      <div class="statusbar" aria-hidden="true"><span id="clock">9:41</span><span class="island"></span><span class="sb-icons">
+        <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+        <svg viewBox="0 0 16 12"><path d="M8 11.5l2.4-2.9a3.4 3.4 0 00-4.8 0zM3.6 6.3a6.4 6.4 0 018.8 0l1.6-1.9a8.9 8.9 0 00-12 0zM.2 2.3a11.6 11.6 0 0115.6 0"/></svg>
+        <svg viewBox="0 0 27 12" class="batt"><rect x=".5" y=".5" width="23" height="11" rx="3" fill="none"/><rect x="2.5" y="2.5" width="17" height="7" rx="1.5"/><path d="M25 4v4a2 2 0 000-4z"/></svg>
+      </span></div>
+      <div class="views">
 
-  <div class="phone">
-  <section id="transfer" class="card">
-    <h2>Người nhận và số tiền</h2>
-    <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" inputmode="numeric"
-      placeholder="Nhập số tài khoản"></label>
-    <datalist id="mau"></datalist>
-    <label>Số tiền chuyển <span class="money-field"><input id="so_tien" class="amount" inputmode="numeric"
-      autocomplete="off" value="30.000"><span class="unit">đ</span></span></label>
-    <p id="tryout_note" class="muted hidden"></p>
-    <button id="btn_check" class="primary block">Tiếp tục</button>
-    <details>
-      <summary class="muted">Tài khoản thử (dữ liệu tự dựng), bấm để điền</summary>
-      <ul id="mau_list" class="demo-list"></ul>
-      <p class="muted small">Khi một người kiểm tra và được kết luận "giống chiêu lừa", người đó được nhắc lại ở lần sau,
-        người khác được hỏi nhanh vài câu. Khi hai người khác nhau cùng được kết luận như vậy, tài khoản chuyển sang
-        "đang bị nghi ngờ lừa đảo" cho mọi người.</p>
-    </details>
-  </section>
-
-  <section id="check_result" class="card hidden"></section>
-
-  <section id="chat" class="card hidden">
-    <div class="chat-head"><div class="av"></div><div><b>Kiểm tra nhanh</b>
-      <span class="muted">Vài câu hỏi trước khi bạn chuyển</span></div></div>
-    <div id="warn" class="hidden"></div>
-    <div id="log"></div>
-    <form id="send">
-      <label class="file" title="Gửi ảnh">Ảnh<input id="img" type="file" accept="image/png,image/jpeg,image/webp"></label>
-      <input id="msg" autocomplete="off" maxlength="2000" placeholder="Nhập câu trả lời...">
-      <button class="primary" id="send_btn">Gửi</button>
-    </form>
-    <div id="attach" class="attach hidden"><img id="attach_img" alt=""><span id="attach_name"></span>
-      <button type="button" class="ghost" id="attach_x">Bỏ ảnh</button></div>
-    <p id="goi_y_anh" class="muted">Bạn có thể gửi ảnh chụp đoạn chat với người nhận: chụp phần có lời đề nghị chuyển tiền, số tài khoản, số điện thoại hoặc đường link.</p>
-    <button id="stop" type="button" class="block">Dừng, tôi muốn chuyển</button>
-    <div id="end" class="hidden">
-      <button data-nut="dung_lai" class="primary">Dừng lại</button>
-      <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
-      <button data-nut="van_chuyen">Vẫn chuyển</button>
+  <section class="view on" id="v_nhap" aria-labelledby="t_nhap">
+    <header class="appbar"><span class="back-slot"></span><h2 id="t_nhap">Chuyển tiền đến ngân hàng</h2><span class="back-slot"></span></header>
+    <div class="view-body">
+      <div class="card" id="transfer">
+        <label>Số tài khoản nhận <input id="so_tk" list="mau" autocomplete="off" inputmode="numeric"
+          placeholder="Nhập số tài khoản"></label>
+        <datalist id="mau"></datalist>
+        <label>Số tiền chuyển <span class="money-field"><input id="so_tien" class="amount" inputmode="numeric"
+          autocomplete="off" value="30.000"><span class="unit">đ</span></span></label>
+      </div>
+      <p id="tryout_note" class="note hidden" role="status"></p>
+      <p id="nhap_err" class="notice hidden" role="alert"></p>
+      <p class="in-app-demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</p>
     </div>
-    <p id="done_note" class="muted"></p>
+    <div class="view-foot"><button id="btn_check" class="primary block">Tiếp tục</button></div>
   </section>
+
+  <section class="view" id="v_nhan" aria-labelledby="t_nhan">
+    <header class="appbar"><button type="button" class="back" aria-label="Quay lại"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="t_nhan">Người nhận</h2><span class="back-slot"></span></header>
+    <div class="view-body"><div id="check_result"></div></div>
+    <div class="view-foot" id="nhan_foot"></div>
+  </section>
+
+  <section class="view chat" id="v_chat" aria-labelledby="t_chat">
+    <header class="appbar chat-head"><button type="button" class="back" aria-label="Quay lại"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="who"><span class="av" aria-hidden="true"></span><div><h2 id="t_chat">Kiểm tra nhanh</h2>
+      <span>Vài câu hỏi trước khi bạn chuyển</span></div></div></header>
+    <div class="view-body" id="chat_body">
+      <div id="chat_top"></div>
+      <div id="warn" class="hidden"></div>
+      <div id="log" aria-live="polite"></div>
+      <p id="done_note" class="muted" role="status"></p>
+    </div>
+    <div class="view-foot" id="chat">
+      <div id="attach" class="attach hidden"><img id="attach_img" alt=""><span id="attach_name"></span>
+        <button type="button" class="ghost" id="attach_x">Bỏ ảnh</button></div>
+      <form id="send">
+        <label class="file" title="Gửi ảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg><span class="sr">Gửi ảnh</span><input id="img" type="file" accept="image/png,image/jpeg,image/webp"></label>
+        <input id="msg" autocomplete="off" maxlength="2000" placeholder="Nhập câu trả lời..." aria-label="Câu trả lời">
+        <button class="primary" id="send_btn">Gửi</button>
+      </form>
+      <p id="goi_y_anh" class="muted">Bạn có thể gửi ảnh chụp đoạn chat với người nhận: chụp phần có lời đề nghị chuyển tiền, số tài khoản, số điện thoại hoặc đường link.</p>
+      <button id="stop" type="button" class="block">Dừng, tôi muốn chuyển</button>
+      <div id="end" class="hidden">
+        <button data-nut="dung_lai" class="primary">Dừng lại</button>
+        <button data-nut="kiem_tra_them">Tôi sẽ kiểm tra thêm</button>
+        <button data-nut="van_chuyen">Vẫn chuyển</button>
+      </div>
+      <button id="ve_dau" type="button" class="block hidden">Về màn hình chuyển tiền</button>
+    </div>
+  </section>
+
+  <section class="view" id="v_xacnhan" aria-labelledby="t_xacnhan">
+    <header class="appbar"><button type="button" class="back" aria-label="Quay lại"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="t_xacnhan">Xác nhận giao dịch</h2><span class="back-slot"></span></header>
+    <div class="view-body">
+      <div class="card xn">
+        <span class="xn-label">Số tiền</span>
+        <b id="xn_tien" class="xn-amount"></b>
+        <dl class="xn-rows">
+          <div><dt>Người nhận</dt><dd id="xn_ten"></dd></div>
+          <div><dt>Số tài khoản</dt><dd id="xn_tk"></dd></div>
+          <div><dt>Ngân hàng</dt><dd id="xn_nh"></dd></div>
+        </dl>
+      </div>
+      <p class="muted small xn-mock">Giao dịch mẫu: không có tiền thật được chuyển.</p>
+      <p id="xn_err" class="notice hidden" role="alert"></p>
+    </div>
+    <div class="view-foot"><button id="xn_go" class="primary block">Xác nhận</button></div>
+  </section>
+
+  <section class="view" id="v_xong" aria-labelledby="t_xong">
+    <header class="appbar"><span class="back-slot"></span><h2>Kết quả giao dịch</h2><span class="back-slot"></span></header>
+    <div class="view-body">
+      <div class="card done-card">
+        <span class="done-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+        <h3 id="t_xong">Đã chuyển (giao dịch mẫu).</h3>
+        <b id="xong_tien" class="xn-amount"></b>
+        <p id="xong_den" class="muted"></p>
+        <p id="xong_note" class="muted hidden">Lần sau chuyển cho người nhận này, trang sẽ không hỏi lại.</p>
+      </div>
+    </div>
+    <div class="view-foot"><button id="moi" class="primary block">Chuyển tiền mới</button></div>
+  </section>
+
+      </div>
+      <div id="sheet" class="sheet-bg hidden">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet_title">
+          <h2 id="sheet_title">Xác nhận chuyển tiền</h2>
+          <div class="state do"><span class="title">Đã xác nhận lừa đảo</span><span id="sheet_text"></span></div>
+          <div class="actions"><button id="sheet_no" class="primary">Quay lại</button><button id="sheet_yes">Vẫn chuyển</button></div>
+        </div>
+      </div>
+    </div>
   </div>
+
+  <div id="tryouts_bg" class="tryouts-bg" hidden></div>
+  <aside id="tryouts" class="tryouts" aria-label="Bảng dùng thử">
+    <div class="tryouts-head">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab_cases" aria-selected="true" aria-controls="panel_cases">Gợi ý dùng thử</button>
+        <button type="button" role="tab" id="tab_tech" aria-selected="false" aria-controls="panel_tech" tabindex="-1">Chi tiết kỹ thuật<span
+          id="tech_new" class="badge hidden"></span></button>
+      </div>
+      <button type="button" id="close_tryouts" class="icon-btn" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="tryouts-scroll" id="panel_cases" role="tabpanel" aria-labelledby="tab_cases">
+      <p class="lead">Chọn một tình huống: trang điền sẵn tài khoản, số tiền và câu chuyện, rồi chỉ bạn bước tiếp theo
+        trên điện thoại. Bạn vẫn tự bấm gửi và tự trả lời.</p>
+      <div id="tryout_list"></div>
+      <details class="accounts">
+        <summary>Tài khoản thử (dữ liệu tự dựng), bấm để điền</summary>
+        <ul id="mau_list" class="demo-list"></ul>
+        <p class="muted small">Khi một người kiểm tra và được kết luận "giống chiêu lừa", người đó được nhắc lại ở lần sau,
+          người khác được hỏi nhanh vài câu. Khi hai người khác nhau cùng được kết luận như vậy, tài khoản chuyển sang
+          "đang bị nghi ngờ lừa đảo" cho mọi người.</p>
+      </details>
+    </div>
+    <div class="tryouts-scroll hidden" id="panel_tech" role="tabpanel" aria-labelledby="tab_tech">
+      <p class="lead">Hệ thống làm gì ở mỗi bước. Khách hàng không thấy phần này.</p>
+      <ol id="tech_log" class="tech-log"></ol>
+      <p id="tech_empty" class="tech-empty">Chưa có bước nào. Chọn một tình huống và bấm Tiếp tục trên điện thoại: nhãn
+        của người nhận, lời đoán của mô hình, cách đọc ảnh, mô hình nào trả lời và mất bao lâu sẽ hiện ở đây.</p>
+    </div>
+  </aside>
 </main>
 <footer class="demo">Sản phẩm dự thi MoMo Tech Contest 2026. Không phải ứng dụng MoMo; tài khoản và tiền ở đây là mô phỏng.</footer>
-
-<div id="sheet" class="sheet-bg hidden">
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet_title">
-    <h2 id="sheet_title">Xác nhận chuyển tiền</h2>
-    <div class="state do"><span class="title">Đã xác nhận lừa đảo</span><span id="sheet_text"></span></div>
-    <div class="actions"><button id="sheet_no" class="primary">Quay lại</button><button id="sheet_yes">Vẫn chuyển</button></div>
-  </div>
-</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 let sid = null, rcv = null, names = {}, done = false;  // rcv: the receiver of the open check
 let pending = null, pendingImg = null;  // the try-out whose story goes into the input when its chat opens
-// "Xem chi tiết kỹ thuật": the model's guess, the screenshot reading, which model answered and how long each call took.
-// Off by default for customers; remembered in this browser; ?debug=1 still turns it on.
+// "Chi tiết kỹ thuật": the receiver's label, the model's guess, the screenshot reading, which model answered and how
+// long each call took. Never inside the phone (a customer would not see it): a tab beside "Gợi ý dùng thử", one entry
+// per step. The tab last chosen is remembered in this browser; ?debug=1 opens it.
 const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
-$("tech_sw").checked = DEBUG || localStorage.getItem("ky_thuat") === "1";
-document.body.classList.toggle("tech-on", $("tech_sw").checked);
-$("tech_sw").onchange = () => {
-  localStorage.setItem("ky_thuat", $("tech_sw").checked ? "1" : "0");
-  document.body.classList.toggle("tech-on", $("tech_sw").checked);
+function tab(name) {
+  const tech = name === "tech";
+  $("tab_cases").setAttribute("aria-selected", String(!tech));
+  $("tab_tech").setAttribute("aria-selected", String(tech));
+  $("tab_cases").tabIndex = tech ? -1 : 0;
+  $("tab_tech").tabIndex = tech ? 0 : -1;
+  $("panel_cases").classList.toggle("hidden", tech);
+  $("panel_tech").classList.toggle("hidden", !tech);
+  if (tech) { $("tech_new").classList.add("hidden"); $("tech_new").textContent = ""; }
+  localStorage.setItem("ky_thuat", tech ? "1" : "0");
+}
+$("tab_cases").onclick = () => tab("cases");
+$("tab_tech").onclick = () => tab("tech");
+for (const b of [$("tab_cases"), $("tab_tech")]) b.onkeydown = (e) => {  // arrow keys move between the two tabs
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const to = b.id === "tab_cases" ? "tech" : "cases";
+  tab(to); $(to === "tech" ? "tab_tech" : "tab_cases").focus();
 };
+tab(DEBUG || localStorage.getItem("ky_thuat") === "1" ? "tech" : "cases");
+let techTurnNo = 0;
+function techAdd(label, el) {  // one entry in the tab; a count on the tab while it is not the one shown
+  const li = document.createElement("li");
+  const v = el.dataset.verdict;
+  li.innerHTML = `<div class="step"><span>${esc(label)}${v ? ` <span class="tag ${esc(v)}">${esc(VERDICT[v] || v)}</span>` : ""}</span>${el.dataset.meta ? `<span class="time">${esc(el.dataset.meta)}</span>` : ""}</div>`;
+  if (el.innerHTML.trim()) li.appendChild(el);
+  $("tech_log").appendChild(li);
+  $("tech_empty").classList.add("hidden");
+  if ($("panel_tech").classList.contains("hidden")) {
+    const n = +($("tech_new").textContent || 0) + 1;
+    $("tech_new").textContent = n;
+    $("tech_new").classList.remove("hidden");
+  } else requestAnimationFrame(() => $("panel_tech").scrollTo({top: $("panel_tech").scrollHeight}));
+}
+function techReset() {
+  $("tech_log").innerHTML = "";
+  $("tech_empty").classList.remove("hidden");
+  $("tech_new").classList.add("hidden"); $("tech_new").textContent = "";
+  techTurnNo = 0;
+}
 const VERDICT = {giong_chieu_lua: "Giống chiêu lừa", giong_binh_thuong: "Giống giao dịch bình thường",
   chua_du_can_cu: "Chưa đủ căn cứ để kết luận"};
 const NHAN = {moi: "người nhận mới", quen: "người nhận quen", dang_bi_bao_cao: "đang bị nghi ngờ lừa đảo",
@@ -104,7 +220,7 @@ fetch("/demo/accounts").then(r => r.ok ? r.json() : []).then(list => {
     const a = document.createElement("a");
     a.href = "#";
     a.textContent = x.so_tk;
-    a.onclick = (e) => { e.preventDefault(); $("so_tk").value = x.so_tk; };
+    a.onclick = (e) => { e.preventDefault(); $("so_tk").value = x.so_tk; home(); closeTryouts(); };
     li.append(a, ` — ${x.mo_ta}`);
     $("mau_list").appendChild(li);
   }
@@ -118,22 +234,41 @@ fetch("/me").then(r => r.ok ? r.json() : null).then(u => {
 });
 
 // "Gợi ý dùng thử" (web/samples/tryouts.json): a button only fills the fields and the input; sending stays the
-// customer's, through the same form as typing. From 900 px wide the list is a column next to the phone frame and
-// stays open (style.css); on a phone it is the folding card above the form, open only when the customer opens it.
+// customer's, through the same form as typing. From 900 px wide the list is a column next to the phone; on a phone it
+// is a bottom sheet opened from the header and closed once a case is picked.
 const WIDE = matchMedia("(min-width: 900px)");
-if (WIDE.matches) $("tryouts").open = true;
-WIDE.addEventListener("change", (e) => { if (e.matches) $("tryouts").open = true; });
-$("tryouts").addEventListener("toggle", () => { if (WIDE.matches && !$("tryouts").open) $("tryouts").open = true; });
+function openTryouts() {
+  if (WIDE.matches) return;
+  $("tryouts").classList.add("open");
+  $("tryouts_bg").hidden = false;
+  $("open_tryouts").setAttribute("aria-expanded", "true");
+  $("close_tryouts").focus();
+}
+function closeTryouts() {
+  if (!$("tryouts").classList.contains("open")) return;
+  $("tryouts").classList.remove("open");
+  $("tryouts_bg").hidden = true;
+  $("open_tryouts").setAttribute("aria-expanded", "false");
+  $("open_tryouts").focus();
+}
+$("open_tryouts").onclick = openTryouts;
+$("close_tryouts").onclick = closeTryouts;
+$("tryouts_bg").onclick = closeTryouts;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTryouts(); });
+WIDE.addEventListener("change", closeTryouts);
 fetch("samples/tryouts.json").then(r => r.ok ? r.json() : []).then(list => {
   for (const t of list) {
-    const d = document.createElement("div");
+    const d = document.createElement("article");
     d.className = "tryout";
-    d.innerHTML = `<b>${t.id}. ${esc(t.tieu_de)}</b><span class="muted">${esc(t.mong_doi)}</span>
-      <span class="muted small">Tài khoản ${esc(t.so_tk)} · ${money(t.so_tien)}</span>
-      <div class="row"><button type="button" class="primary use">Dùng tình huống này</button>${t.anh
-        ? `<button type="button" class="use_img">Dùng ảnh mẫu</button>
-           <a class="small" href="samples/${esc(t.anh)}" download>Tải ảnh</a>` : ""}</div>
-      <p class="hint">Nếu trợ lý hỏi thêm: ${esc(t.neu_duoc_hoi)}</p>`;
+    d.dataset.id = t.id;
+    TRYOUTS[t.id] = t;
+    // collapsed: a row to click (title, what should happen); the picked one opens on the next step and the answers
+    d.innerHTML = `<button type="button" class="use" aria-expanded="false"><span class="n">${t.id}</span><span class="t"><b>${
+      esc(t.tieu_de)}</b><span class="expect">${esc(t.mong_doi)}</span></span><span class="go">Thử</span></button>
+      <div class="more"><p class="guide" aria-live="polite"></p>${t.anh ? `<div class="row"><button type="button"
+        class="use_img">Dùng ảnh mẫu</button><a class="small" href="samples/${esc(t.anh)}" download>Tải ảnh</a></div>` : ""}
+      <p class="hint"><b>Nếu trợ lý hỏi thêm:</b> ${esc(t.neu_duoc_hoi)}</p>
+      <p class="acct">Tài khoản <span class="num">${esc(t.so_tk)}</span> · <span class="num">${money(t.so_tien)}</span></p></div>`;
     d.querySelector(".use").onclick = () => useTryout(t);
     if (t.anh) d.querySelector(".use_img").onclick = () => useSample(t);
     $("tryout_list").appendChild(d);
@@ -151,20 +286,52 @@ $("so_tien").addEventListener("input", () => {
   while (i < el.value.length && seen < digitsBefore) if (/\d/.test(el.value[i++])) seen++;
   el.setSelectionRange(i, i);
 });
-function chatOpenFor(so_tk) { return sid && !done && rcv === so_tk && !$("chat").classList.contains("hidden"); }
+function chatOpenFor(so_tk) { return sid && !done && rcv === so_tk && current() === "v_chat"; }
+const TRYOUTS = {};
+let active = null;  // the picked try-out: its row stays open and says what to do next on the phone
+function markTryout(t) {
+  active = t;
+  document.querySelectorAll(".tryout").forEach(d => {
+    const on = !!t && d.dataset.id === String(t.id);
+    d.classList.toggle("active", on);
+    d.querySelector(".use").setAttribute("aria-expanded", on ? "true" : "false");
+    d.querySelector(".go").textContent = on ? "Đang thử" : "Thử";
+  });
+  $("open_tryouts").lastChild.textContent = t ? ` Tình huống ${t.id}` : " Gợi ý dùng thử";
+  guide();
+}
+function guide() {  // the next step of the picked try-out, after the screen the phone shows
+  if (!active) return;
+  const v = current(), img = active.anh && active.anh_luc !== "sau";
+  const text = v === "v_nhap" ? (img ? "Bấm Dùng ảnh mẫu nếu muốn gửi kèm ảnh, rồi bấm Tiếp tục trên điện thoại."
+      : "Bấm Tiếp tục trên điện thoại.")
+    : v === "v_nhan" ? ($("yes") ? "Bấm Kiểm tra để trợ lý bắt đầu hỏi." : "Xem người nhận, rồi chọn trên điện thoại.")
+    : v === "v_chat" ? (done ? "Trợ lý đã kết luận: chọn một trong các nút dưới cùng."
+      : sid && !$("log").querySelector(".bubble.user") ? "Câu chuyện đã nằm sẵn trong ô trả lời: bấm Gửi."
+      : active.anh_luc === "sau" ? "Khi trợ lý hỏi thêm: bấm Dùng ảnh mẫu, rồi Gửi."
+      : "Trả lời câu hỏi của trợ lý theo gợi ý bên dưới, hoặc theo ý bạn.")
+    : v === "v_xacnhan" ? "Bấm Xác nhận để hoàn tất giao dịch mẫu."
+    : "Xong. Chọn một tình huống khác để thử tiếp.";
+  const g = document.querySelector(".tryout.active .guide");
+  if (g) g.textContent = text;
+  $("guide_bar").textContent = `Tình huống ${active.id}: ${text}`;  // under 900 px the list is in a closed sheet
+  $("guide_bar").classList.remove("hidden");
+}
 function useTryout(t) {
+  markTryout(t);
+  closeTryouts();
   if (chatOpenFor(t.so_tk)) { $("msg").value = t.cau_chuyen; $("msg").focus(); return; }
   $("so_tk").value = t.so_tk;
   setAmount(t.so_tien);
   pending = t;
   pendingImg = null;
+  home();
   note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện sẽ nằm sẵn trong ô trả lời.`);
-  // On a phone the form is below the list: bring it up. On a wide screen it is beside the list: scroll only if needed.
-  $("transfer").scrollIntoView({behavior: "smooth", block: WIDE.matches ? "nearest" : "start"});
 }
 function useSample(t) {
-  if (chatOpenFor(t.so_tk)) { attachSample(t.anh); return; }
-  if ($("so_tk").value !== t.so_tk) useTryout(t);
+  if (chatOpenFor(t.so_tk)) { markTryout(t); closeTryouts(); attachSample(t.anh); return; }
+  if ($("so_tk").value !== t.so_tk || current() !== "v_nhap") useTryout(t);
+  else { markTryout(t); closeTryouts(); }
   if (t.anh_luc === "sau") return;  // this sample answers the assistant's question: attach it once the chat is open
   pendingImg = t.anh;
   note(`Đã điền tình huống ${t.id}. Bấm Tiếp tục; câu chuyện và ảnh mẫu sẽ nằm sẵn ở ô trả lời.`);
@@ -206,7 +373,11 @@ async function api(path, body, form) {
   }
   return r.json();
 }
-function add(el) { $("log").appendChild(el); $("log").scrollTop = 1e9; return el; }
+function add(el) {
+  $("log").appendChild(el);
+  requestAnimationFrame(() => $("chat_body").scrollTo({top: $("chat_body").scrollHeight, behavior: REDUCED ? "auto" : "smooth"}));
+  return el;
+}
 function say(role, text, imgUrl) {
   const d = document.createElement("div");
   d.className = "bubble " + role;
@@ -233,6 +404,7 @@ async function turn(run) {
   catch (e) { say("assistant", e.message); }
   finally {
     typing.remove();
+    guide();
     for (const el of [$("send_btn"), $("msg"), $("img"), $("stop")]) el.disabled = false;
   }
 }
@@ -253,7 +425,8 @@ function showTurn(t, secs) {
   if (t.canh_bao_do_thi && !$("warn").classList.contains("do")) {  // this session's clues (M4): one fixed sentence
     showState({cls: "do_thi", title: "Trùng thông tin với tài khoản lừa đảo", text: t.loi_do_thi});
   }
-  add(techTurn(t, secs));
+  techAdd(t.ket_luan ? "Kết luận" : !$("log").querySelector(".bubble.user") ? "Câu hỏi mở đầu"
+    : `Lượt ${++techTurnNo}`, techTurn(t, secs));
   if (t.done) {
     done = true;
     $("send").classList.add("hidden");
@@ -261,46 +434,63 @@ function showTurn(t, secs) {
     $("end").classList.remove("hidden");
   }
 }
+// The tab's entries: a timeline, one entry per step; rows of label and value (dl), plain text, the model calls as
+// one line each with a bar scaled to the step's slowest call.
+const kv = (k, v) => `<dt>${esc(k)}</dt><dd>${v}</dd>`;
+const csv = (xs) => xs.map(esc).join(", ");
 function techTurn(t, secs) {
   const d = document.createElement("div");
   d.className = "tech";
-  const rows = [];
-  if (t.kind === "xac_nhan") rows.push(`Câu xác nhận số tài khoản: ${esc(t.vi_sao.y_nghia)}.`);
-  else if (t.vi_sao) rows.push(`Câu ${t.so_cau_da_hoi}/3. Mô hình đang đoán: <b>${esc(t.vi_sao.ten)}</b>.`);
+  let main = "";
+  if (t.kind === "xac_nhan") main += kv("Câu xác nhận", esc(t.vi_sao.y_nghia));
+  else if (t.vi_sao) main += kv("Mô hình đoán", `<em>${esc(t.vi_sao.ten)}</em>`) + kv("Đã hỏi", `${t.so_cau_da_hoi}/3 câu`);
   else if (t.ket_luan) {
-    const k = t.ket_luan;
-    // where the scenario comes from, as on the staff page: for "chưa đủ căn cứ" the model chose none (except under the
-    // look-alike floor, which keeps its pick), so the name is the story table's nearest, a reference only
-    const guess = k.du_doan === "chua_du_can_cu" ? "chưa đủ căn cứ" : esc(names[k.du_doan] || k.du_doan || "không có");
-    const from = k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet
-      ? `gần nhất theo bảng câu chuyện (tham khảo): ${esc(names[k.top] || k.top)}; mô hình đoán: ${guess}`
-      : `do mô hình chọn: ${esc(names[k.top] || k.top)}`;
-    rows.push(`Kết luận <b>${esc(VERDICT[k.muc] || k.muc)}</b>; tình huống ${from}.
-      Căn cứ trong bảng câu chuyện: ${esc(k.can_cu.map(c => `${c.truong}=${c.gia_tri} (log-likelihood ratio ${c.llr})`)
-      .join("; ") || "chưa có")}.`);
-    if (k.san_do_thi) rows.push(`Hạ do cảnh báo đồ thị: lời đoán gốc của mô hình là <b>${
-      esc(names[k.du_doan] || k.du_doan)}</b> (${esc(VERDICT.giong_binh_thuong)}), kết luận hạ xuống ${
-      esc(VERDICT[k.muc] || k.muc)}.`);
-    if (k.san_kho_phan_biet) rows.push(`Hạ do khó phân biệt: lời đoán gốc của mô hình là <b>${
-      esc(names[k.du_doan] || k.du_doan)}</b> (${esc(VERDICT.giong_binh_thuong)}), nhưng chỉ qua lời kể không phân biệt
-      được với <b>${esc(names[k.san_kho_phan_biet] || k.san_kho_phan_biet)}</b>; kết luận hạ xuống ${
-      esc(VERDICT[k.muc] || k.muc)}.`);
+    const k = t.ket_luan, nm = (x) => esc(names[x] || x);
+    d.dataset.verdict = k.muc;  // shown in the entry's title line, not as a row
+    // for "chưa đủ căn cứ" the model chose none (except under the look-alike floor, which keeps its pick), so the
+    // name is the story table's nearest, a reference only
+    const guess = k.du_doan === "chua_du_can_cu" ? "chưa đủ căn cứ" : nm(k.du_doan || "không có");
+    main += k.muc === "chua_du_can_cu" && !k.san_kho_phan_biet
+      ? kv("Tình huống", `${nm(k.top)}<span class="meta">gần nhất theo bảng câu chuyện, chỉ để tham khảo; mô hình đoán:
+        ${guess}</span>`)
+      : kv("Tình huống", `<em>${nm(k.top)}</em>`);
+    main += kv("Căn cứ", k.can_cu.length ? k.can_cu.map(c => `<span class="ev">${esc(c.truong)} = ${esc(c.gia_tri)}
+      <span class="meta" title="log-likelihood ratio">LLR ${esc((+c.llr).toFixed(2))}</span></span>`).join("") : "chưa có");
+    if (k.san_do_thi) main += kv("Hạ mức", `Do cảnh báo đồ thị: mô hình đoán ${nm(k.du_doan)} (${
+      esc(VERDICT.giong_binh_thuong)}), hạ xuống ${esc(VERDICT[k.muc] || k.muc)}.`);
+    if (k.san_kho_phan_biet) main += kv("Hạ mức", `Do khó phân biệt: mô hình đoán ${nm(k.du_doan)} (${
+      esc(VERDICT.giong_binh_thuong)}), nhưng chỉ qua lời kể không phân biệt được với ${nm(k.san_kho_phan_biet)};
+      hạ xuống ${esc(VERDICT[k.muc] || k.muc)}.`);
   }
+  let anh = "";
   if (t.doc_anh) {
     const a = t.doc_anh, fix = Object.entries(a.ocr_sua || {}).flatMap(([k, m]) =>
       Object.entries(m).map(([x, y]) => `${k} ${x} → ${y}`));
-    rows.push(`Đọc từ ảnh: trường ${esc(a.truong.join(", ") || "không có")}; chuỗi ${esc(Object.entries(a.chuoi)
-      .filter(([, v]) => v.length).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ") || "không có")}${
-      a.khong_chac.length ? `; chưa chắc: ${esc(a.khong_chac.join(", "))}` : ""}${
-      a.mau_thuan.length ? `; mâu thuẫn: ${esc(a.mau_thuan.join("; "))}` : ""}; OCR sửa: ${esc(fix.join(", ") || "không")}.`);
+    anh += kv("Trường", a.truong.length ? csv(a.truong) : "không có");
+    for (const [k, v] of Object.entries(a.chuoi)) if (v.length) anh += kv(k, csv(v));
+    if (a.khong_chac.length) anh += kv("Chưa chắc", csv(a.khong_chac));
+    if (a.mau_thuan.length) anh += kv("Mâu thuẫn", a.mau_thuan.map(esc).join("<br>"));
+    if (fix.length) anh += kv("OCR sửa", csv(fix));
   }
-  for (const c of t.ky_thuat || []) {
+  const calls = t.ky_thuat || [], max = Math.max(0.1, ...calls.map(c => c.giay));
+  const models = [...new Set(calls.map(c => c.mo_hinh || ""))];
+  const one = models.length === 1 && models[0];  // one model for every call: named once, in the section label
+  const seen = {}, total = {};  // a kind called more than once in a step (the per-message table fills, in parallel)
+  for (const c of calls) total[c.loai] = (total[c.loai] || 0) + 1;
+  const callRows = calls.map(c => {
     const before = c.du_phong_sau.map(f => `${esc(f.model)}: ${esc(f.reason)}`).join(", ");
-    rows.push(`${esc(KIND[c.loai] || c.loai)}: ${c.mo_hinh ? `<b>${esc(c.mo_hinh)}</b>` : "không mô hình nào trả lời"}${
-      before ? ` (dự phòng sau ${before})` : ""} · ${c.giay.toFixed(1)} s`);
-  }
-  if (secs) rows.push(`Cả lượt: ${secs.toFixed(1)} s.`);
-  d.innerHTML = rows.map(r => `<div>${r}</div>`).join("");
+    const nth = total[c.loai] > 1 ? ` <span class="meta">lần ${seen[c.loai] = (seen[c.loai] || 0) + 1}/${total[c.loai]}</span>` : "";
+    return `<li><span class="what">${esc(KIND[c.loai] || c.loai)}${nth}${one ? "" : `<span class="meta model">${
+      c.mo_hinh ? esc(c.mo_hinh) : "không mô hình nào trả lời"}</span>`}</span><span class="bar"><i style="width:${
+      Math.max(4, Math.round(100 * c.giay / max))}%"></i></span><span class="s">${c.giay.toFixed(1)} s</span>${
+      before ? `<span class="fallback">Dự phòng sau ${before}</span>` : ""}</li>`;
+  }).join("");
+  // the calls are one more label-and-value row, so every value in the entry starts on the same line
+  d.innerHTML = (main ? `<dl>${main}</dl>` : "")
+    + (anh ? `<h4>Đọc từ ảnh</h4><dl>${anh}</dl>` : "")
+    + (callRows ? `<dl class="calls-row">${kv("Gọi mô hình", `${one ? `<span class="meta">${esc(one)}</span>` : ""
+      }<ol class="calls">${callRows}</ol>`)}</dl>` : "");
+  d.dataset.meta = callRows || secs >= 0.05 ? `${(secs || 0).toFixed(1)} s` : "câu cố định, không gọi mô hình";
   return d;
 }
 const RED_SKIP = "Tài khoản này đã được xác nhận lừa đảo. Bạn vẫn chắc chắn muốn chuyển?";
@@ -334,28 +524,58 @@ function askRed() {  // the red receiver's "Bỏ qua, chuyển" asks once more
     $("sheet_no").onclick = () => { $("sheet").classList.add("hidden"); res(false); };
   });
 }
+const CANH_BAO = {do: "đỏ, đã xác nhận lừa đảo", vang: "vàng, đang bị nghi ngờ"};
+const TRO_CHUYEN = {bat_luon: "mở ngay", moi_kiem_tra: "mời kiểm tra", khong: "không hỏi"};
 function techCheck(c) {
-  return `<div class="tech">Nhãn: ${esc(c.nhan)}; cảnh báo: ${esc(c.canh_bao ?? "không")}; đồ thị: ${c.do_thi ? "có" : "không"};
-    vàng nhạt: ${c.vang_nhat ? (c.khach_da_bao ? "có, từ lần kiểm tra của bạn" : "có, lời nhắc nhẹ") : "không"}; trò chuyện:
-    ${esc(c.tro_chuyen)}${c.quen_voi_khach ? "; quen với bạn" : ""}.</div>`;
+  const d = document.createElement("div");
+  d.className = "tech";
+  const canh = c.vang_nhat ? (c.khach_da_bao ? "vàng nhạt, từ lần kiểm tra trước của bạn" : "vàng nhạt, lời nhắc nhẹ")
+    : c.canh_bao ? (CANH_BAO[c.canh_bao] || c.canh_bao) : "không";
+  d.innerHTML = `<dl>${kv("Nhãn", esc(NHAN[c.nhan] || c.nhan))}${kv("Cảnh báo", esc(canh))}${
+    kv("Đồ thị", c.do_thi ? "trùng thông tin với tài khoản lừa đảo" : "không")}${
+    kv("Trò chuyện", esc(TRO_CHUYEN[c.tro_chuyen] || c.tro_chuyen))}${c.quen_voi_khach ? kv("Quen với bạn", "có") : ""}</dl>`;
+  return d;
 }
+// Screens: a stack, as in the app. The back arrow pops one; "Chuyển tiền mới" and a try-out go back to the first.
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const stack = ["v_nhap"];
+const current = () => stack[stack.length - 1];
+function show(id, dir) {
+  document.querySelectorAll(".view").forEach(v => {
+    const on = v.id === id;
+    v.classList.toggle("on", on);
+    v.inert = !on;
+    if (on) { v.dataset.dir = dir; v.style.animation = "none"; void v.offsetWidth; v.style.animation = ""; }
+  });
+  guide();
+}
+function go(id) { if (current() !== id) stack.push(id); show(id, "fwd"); }
+function back() { if (stack.length > 1) { stack.pop(); show(current(), "back"); } }
+function home() { if (current() !== "v_nhap") { stack.length = 1; show("v_nhap", "back"); } }
+document.querySelectorAll(".view .back").forEach(b => b.onclick = back);
+show("v_nhap", "fwd");
+// the status bar shows this computer's time, as a phone would
+const tick = () => { const d = new Date(); $("clock").textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
+tick(); setInterval(tick, 20000);
+
+let cur = null;  // the receiver of the open check (POST /transfer/check)
 $("btn_check").onclick = async () => {
-  $("chat").classList.add("hidden");
-  $("end").classList.add("hidden");
-  $("send").classList.remove("hidden");
-  $("stop").classList.remove("hidden");
-  $("done_note").textContent = "";
   $("tryout_note").classList.add("hidden");
+  $("nhap_err").classList.add("hidden");
   $("btn_check").disabled = true;
   let c;
   try { c = await api("/transfer/check", {so_tk: $("so_tk").value, so_tien: amount()}); }
-  catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
+  catch (e) { $("nhap_err").textContent = e.message; $("nhap_err").classList.remove("hidden"); return; }
   finally { $("btn_check").disabled = false; }
+  cur = c;
+  techReset();
+  techAdd(`Người nhận ${c.so_tk}`, techCheck(c));
   showReceiver(c, c.khong_nhac);
 };
-function box(html) {
+function box(html, foot) {  // the receiver screen: the card and facts, the buttons in the bottom bar
   $("check_result").innerHTML = html;
-  $("check_result").classList.remove("hidden");
+  $("nhan_foot").innerHTML = foot;
+  go("v_nhan");
 }
 function receiverCard(c, strip) {
   const bank = (c.ngan_hang || "").replace(/\s+/g, "").slice(0, 3).toUpperCase() || "?";
@@ -364,63 +584,81 @@ function receiverCard(c, strip) {
     esc(c.chu_tk || "Chưa có thông tin chủ tài khoản")}</b><span>${esc(c.so_tk)}${c.ngan_hang ? ` - ${esc(c.ngan_hang)}` : ""
     }</span></div></div><div class="strip">${esc(strip)}</div></div>${facts}`;
 }
+function skipButtons(c) {  // "Bỏ qua, chuyển" and, when offered, "Không nhắc lại"
+  return `<button type="button" class="skip block">Bỏ qua, chuyển</button>${c.co_the_khong_nhac
+    ? `<label class="check"><input type="checkbox" class="no_remind"> Không nhắc lại với tài khoản này</label>` : ""}`;
+}
+function wireSkip(root, c) {
+  root.querySelector(".skip").onclick = async () => {
+    if (c.canh_bao === "do" && !(await askRed())) return;
+    const nr = root.querySelector(".no_remind");
+    confirmTransfer(c, "skip", !!(nr && nr.checked));
+  };
+}
 function showReceiver(c, quiet) {
   if (c.tro_chuyen === "khong") {
-    box(receiverCard(c, "Người nhận quen") + `<button id="go" class="primary block">Chuyển</button>` + techCheck(c));
-    $("go").onclick = () => doneTransfer(c.so_tk);
+    box(receiverCard(c, "Người nhận quen"), `<button id="go" class="primary block">Chuyển</button>`);
+    $("go").onclick = () => confirmTransfer(c, "done");
     return;
   }
   if (quiet) {  // "Không nhắc lại" holds for this customer: one quiet line, no invitation, no chat
     box(receiverCard(c, "Bạn đã chọn không nhắc lại với tài khoản này") + `<p class="muted">${
-      esc(warnText(c) || "Người nhận mới.")}</p><div class="actions"><button id="again">Kiểm tra lại</button>
-      <button id="skip" class="primary">Chuyển</button></div>` + techCheck(c));
-    $("again").onclick = () => showReceiver(c, false);
-    $("skip").onclick = () => skipCheck(c, false);
+      esc(warnText(c) || "Người nhận mới.")}</p>`,
+      `<div class="actions"><button id="again">Kiểm tra lại</button><button id="skip" class="primary">Chuyển</button></div>`);
+    $("again").onclick = () => { stack.pop(); showReceiver(c, false); };
+    $("skip").onclick = () => confirmTransfer(c, "skip", false);
     return;
   }
-  const opt = c.co_the_khong_nhac
-    ? `<label class="check"><input type="checkbox" id="no_remind"> Không nhắc lại với tài khoản này</label>` : "";
   if (c.tro_chuyen === "moi_kiem_tra") {
-    box(receiverCard(c, "Người nhận mới") + `<p class="invite">${esc(c.loi_moi)}</p>
-      <button id="yes" class="primary block">Kiểm tra</button><button id="skip" class="block">Bỏ qua, chuyển</button>${opt}`
-      + techCheck(c));
+    box(receiverCard(c, "Người nhận mới") + `<p class="invite">${esc(c.loi_moi)}</p>`,
+      `<button id="yes" class="primary block">Kiểm tra</button>${skipButtons(c)}`);
     $("yes").onclick = () => begin(c);
-  } else {  // yellow, red, light yellow: the chat opens as before, with a way past it
-    const s = stateOf(c);
-    box(receiverCard(c, s ? s.title : "Người nhận mới") + `<button id="skip" class="block">Bỏ qua, chuyển</button>${opt}`
-      + techCheck(c));
+    wireSkip($("nhan_foot"), c);
+  } else {  // yellow, red, light yellow: the chat opens at once, with a way past it at its top
     begin(c);
   }
-  $("skip").onclick = async () => {
-    if (c.canh_bao === "do" && !(await askRed())) return;
-    skipCheck(c, !!($("no_remind") && $("no_remind").checked));
+}
+// The confirm screen; its button records the (mock) transfer: a skip for staff (/transfer/skip) or a transfer
+// (/transfer/done). Familiar next time only after "Vẫn chuyển" on a check of yours that ended "giống giao dịch bình
+// thường" (nguon sau_binh_thuong, app/world.py); a skip or any other transfer changes nothing for next time.
+function confirmTransfer(c, mode, noRemind) {
+  $("xn_tien").textContent = money(amount());
+  $("xn_ten").textContent = c.chu_tk || "Chưa có thông tin chủ tài khoản";
+  $("xn_tk").textContent = c.so_tk;
+  $("xn_nh").textContent = c.ngan_hang || "Chưa có thông tin";
+  $("xn_err").classList.add("hidden");
+  $("xn_go").onclick = async () => {
+    $("xn_go").disabled = true;
+    let r;
+    try {
+      r = mode === "skip" ? await api("/transfer/skip", {so_tk: c.so_tk, so_tien: amount(), khong_nhac: noRemind})
+        : await api("/transfer/done", {so_tk: c.so_tk, so_tien: amount()});
+    } catch (e) { $("xn_err").textContent = e.message; $("xn_err").classList.remove("hidden"); return; }
+    finally { $("xn_go").disabled = false; }
+    $("xong_tien").textContent = money(amount());
+    $("xong_den").textContent = c.chu_tk ? `đến ${c.chu_tk} · ${c.so_tk}` : `đến tài khoản ${c.so_tk}`;
+    $("xong_note").classList.toggle("hidden", r.nguon !== "sau_binh_thuong");
+    stack.length = 0;
+    go("v_xong");
   };
+  go("v_xacnhan");
 }
-async function skipCheck(c, noRemind) {  // the transfer is a mock; the skip is recorded for staff
-  try { await api("/transfer/skip", {so_tk: c.so_tk, so_tien: amount(), khong_nhac: noRemind}); }
-  catch (e) { box(`<p>${esc(e.message)}</p>`); return; }
-  $("chat").classList.add("hidden");
-  box("<p>Đã chuyển (giao dịch mẫu).</p>");
-}
-// A completed (mock) transfer. Familiar next time only after "Vẫn chuyển" on a check of yours that ended "giống giao
-// dịch bình thường" (nguon sau_binh_thuong, app/world.py); a skip or any other transfer changes nothing for next time.
-async function doneTransfer(so_tk) {
-  let r;
-  try { r = await api("/transfer/done", {so_tk, so_tien: amount()}); }
-  catch (e) { box(`<p>${esc(e.message)}</p>`); return false; }
-  box("<p>Đã chuyển (giao dịch mẫu).</p>" + (r.nguon === "sau_binh_thuong"
-    ? `<p class="muted">Lần sau chuyển cho người nhận này, trang sẽ không hỏi lại.</p>` : ""));
-  return true;
-}
+$("moi").onclick = () => { markTryout(null); home(); };
+$("ve_dau").onclick = () => home();
 async function begin(c) {
+  $("chat_top").innerHTML = receiverCard(c, (stateOf(c) || {}).title || "Người nhận mới") + skipButtons(c);
+  wireSkip($("chat_top"), c);
   showState(stateOf(c));
-  $("chat").classList.remove("hidden");
+  for (const el of [$("send"), $("stop")]) el.classList.remove("hidden");
+  for (const el of [$("end"), $("ve_dau")]) el.classList.add("hidden");
+  $("done_note").textContent = "";
   rcv = c.so_tk;
   done = false;
   sid = null;
   $("log").innerHTML = "";
   $("img").value = "";
   showAttach();
+  go("v_chat");
   await turn(async () => {
     const t = await api("/sessions", {so_tk: c.so_tk, so_tien: amount()});
     sid = t.session_id;
@@ -429,7 +667,6 @@ async function begin(c) {
   if (pending && pending.so_tk === c.so_tk) $("msg").value = pending.cau_chuyen;
   if (pendingImg && pending && pending.so_tk === c.so_tk) await attachSample(pendingImg);
   pending = pendingImg = null;
-  $("chat").scrollIntoView({behavior: "smooth", block: "start"});
 }
 $("send").onsubmit = async (ev) => {
   ev.preventDefault();
@@ -452,7 +689,8 @@ document.querySelectorAll("#end button").forEach(b => b.onclick = async () => {
   $("done_note").textContent = `${r.report_id == null ? "Đã ghi lựa chọn của bạn. Dữ liệu mẫu vừa được khôi phục nên "
     + "báo cáo của phiên này không còn trong danh sách của nhân viên." : `Đã ghi lựa chọn của bạn (báo cáo #${
     r.report_id}).`} Tài khoản nhận hiện là ${NHAN[r.nhan_tai_khoan] || "người nhận mới"}.`;
-  if (b.dataset.nut === "van_chuyen") doneTransfer(rcv);
+  if (b.dataset.nut === "van_chuyen") confirmTransfer(cur, "done");
+  else $("ve_dau").classList.remove("hidden");
 });
 </script>
 </body>
