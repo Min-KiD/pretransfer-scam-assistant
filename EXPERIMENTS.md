@@ -960,7 +960,8 @@ user; here it is a login.
 
 Built: logins `user1`-`user3` and `admin` with one shared password from the environment, skip buttons for yellow and
 red accounts, "do not remind me" per customer, a staff button that restores the demo data, and a screenshot hint. No
-measurement beyond the test suite (`tests/test_api.py`) and one live smoke session.
+measurement beyond the test suite (`tests/test_api.py`) and one live smoke session. Since 3 Dec "Bỏ qua, chuyển" and
+"Vẫn chuyển" open a confirm screen, and only its "Xác nhận" records the skip or the transfer.
 
 Run / report: `pytest`.
 
@@ -1065,6 +1066,12 @@ the fine-tuned chat model, the reader and the OCR service.
   and the try-out was rerun.
 - The try-out stories were checked against every case and training file (897 files): at most 4 shared word
   4-grams.
+- On 3 Dec the page was reworked (the customer page as a simulated phone with a confirm screen, a fourth staff page
+  for groups of related accounts with the path to a confirmed account). On a fresh seed in a preview, with the chat
+  on the fallback model, the five try-outs ended as expected once each (1 and 2 "giống chiêu lừa", 3 "giống giao dịch
+  bình thường" with no question, 4 "chưa đủ căn cứ", 5 with the graph warning and "giống chiêu lừa"); the four
+  staff pages, both label actions and the restore button were checked by hand. The three runs per try-out on the
+  live chain were not repeated on the reworked page.
 
 Run / report: not in the archive.
 

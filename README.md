@@ -18,9 +18,10 @@ Entry for MoMo Tech Contest 2026, topics "Anti-fraud" and "AI assistant".
 
 ## How to try it
 
-The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. On the transfer
-page, "Gợi ý dùng thử" (a column beside the transfer form on a wide screen, a folding card above it on a phone) lists
-five try-outs, each with the account to type and what to expect:
+The link and the logins (`user1`-`user3` for customers, `admin` for staff) are in the submitted PDF. The transfer
+page is a simulated phone. "Gợi ý dùng thử" (a column beside the phone on a wide screen, a sheet opened from the
+header on a phone) lists five try-outs, each with the account to type and what to expect; the tab "Chi tiết kỹ
+thuật" beside it shows what the system did at each step:
 
 1. Việc làm cộng tác viên online: a job offer on Telegram; send the sample screenshot when asked. Expect "giống chiêu
    lừa".
