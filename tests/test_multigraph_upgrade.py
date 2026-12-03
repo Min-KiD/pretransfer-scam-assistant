@@ -455,6 +455,23 @@ def test_a_runtime_that_cannot_be_built_never_fails_the_customer(app_client, mon
     monkeypatch.setattr(service, "runtime", real_runtime)  # the fixture's teardown stops the real runtime
 
 
+def test_a_transfer_is_recorded_even_when_the_graph_cannot_hear_it(app_client, monkeypatch):
+    import e7.service as service
+
+    def no_runtime(db):
+        raise RuntimeError("graph is down")
+
+    client, db = app_client
+    user = as_user(client, "user1")
+    target = "999008899001"
+    real_runtime = service.runtime
+    monkeypatch.setattr(service, "runtime", no_runtime)
+    r = user.post("/transfer/done", json={"so_tk": target, "so_tien": 500_000})
+    assert r.status_code == 200 and r.json()["da_ghi"] is True
+    assert [t for t in db.all_transfers() if t["den"] == target]
+    monkeypatch.setattr(service, "runtime", real_runtime)
+
+
 def test_a_score_does_not_depend_on_the_order_of_changes(app_client):
     """The incremental update is the full rebuild: scores after several single changes equal those of one rebuild."""
     client, db = app_client

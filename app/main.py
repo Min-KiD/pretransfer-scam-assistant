@@ -232,7 +232,7 @@ def transfer_skip(body: SkipIn, user: dict = Depends(auth.current_user)):
     db.add_skip(user["ten"], view["so_tk"], view["nhan"], view["canh_bao"], body.so_tien)
     sender = W.own_account(db, user["ten"])
     db.add_transfer(sender, view["so_tk"], body.so_tien, nguon=W.SKIP)  # never familiar
-    on_transfer_recorded(db, sender, view["so_tk"], body.so_tien)
+    _graph_hears_transfer(sender, view["so_tk"], body.so_tien)
     keep = body.khong_nhac and view["canh_bao"] != "do"
     if keep:
         db.set_no_remind(user["ten"], view["so_tk"], muc_of(view))
@@ -255,7 +255,7 @@ def transfer_done(body: TransferIn, user: dict = Depends(auth.current_user)):
         nguon = W.TO_FAMILIAR
     sender = W.own_account(db, user["ten"])
     db.add_transfer(sender, view["so_tk"], body.so_tien, nguon=nguon, phien=phien)
-    on_transfer_recorded(db, sender, view["so_tk"], body.so_tien)
+    _graph_hears_transfer(sender, view["so_tk"], body.so_tien)
     return {"da_ghi": True, "nguon": nguon}
 
 
@@ -322,6 +322,16 @@ def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str]
         domains.update(d)
         backups.update(extract_backup_accounts(t, exclude_account=so_tk, exclude_phones=phones, exclude_accounts=own))
     return sorted(phones), sorted(domains), sorted(a for a in backups if a not in phones)
+
+
+def _graph_hears_transfer(sender: str, receiver: str, amount: int) -> None:
+    """Tell the graph about a recorded transfer. A failure of the graph never fails the request: it is logged, and the
+    next load of the graph reads the transfer from the database."""
+    try:
+        on_transfer_recorded(db, sender, receiver, amount)
+    except Exception:
+        logging.getLogger("uvicorn.error").warning("graph: the transfer was recorded but the graph missed it",
+                                                   exc_info=True)
 
 
 def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:

@@ -37,7 +37,17 @@ the cases only one gets right.
 ## Account graph
 
 `graph_scorer/replay.jsonl`: one JSON line per preset, the replay of the session warning the app ships against the
-one-step rule (EXPERIMENTS.md, M5). Written by `python -m e7.shipped_replay` after `python -m e7.train_gbdt`.
+one-step rule (EXPERIMENTS.md, M5). Written by `python -m e7.shipped_replay` after `python -m e7.train_gbdt`, on the data of these commands (the
+`holdout_mixed` seed is 20261127, not the preset's own 20261203, which gives a different draw):
+
+```bash
+python -m e7.gen_graph --preset base s2_high_heterophily
+python -m e7.gen_graph --preset holdout_mixed --seed 20261127
+python -m e7.gen_transfers && python -m e7.train_gbdt && python -m e7.shipped_replay
+```
+
+The byte-for-byte checks of `U2` and `U3` below need the preset's own seed for `holdout_mixed`: write it again with
+`python -m e7.gen_graph --preset holdout_mixed` before them.
 
 `shared_tables.txt` lists the 231 test cases whose (scenario, story table) equals that of a story in the Run C
 training file, written by `python -m teacher.check_train_file --shared-out results/shared_tables.txt` (needs the
