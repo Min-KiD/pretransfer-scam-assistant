@@ -2,7 +2,8 @@
 # and the demo world app/demo_world.json, both copied with app/) and the watcher (deploy/watcher.py), one image.
 # Built by docker compose (docker-compose.yml); see deploy/README.md. Only what .dockerignore lets in is copied: no
 # .env, data, caches, test images or weights, no offline world builder (app/build_world.py), and of e7/ only the
-# three modules the app imports (service.py, one_step.py, graph_engine.py) and __init__.py. The packages are
+# runtime modules (service.py, one_step.py, graph_engine.py, multigraph.py, scorer.py, worker.py), __init__.py, and
+# the trained GBDT artifact (e7/artifacts/graph_gbdt.joblib). The packages are
 # requirements.lock as it is, so the test runner (pytest) is installed too.
 FROM python:3.12-slim
 

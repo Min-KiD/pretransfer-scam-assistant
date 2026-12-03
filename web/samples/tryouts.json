@@ -39,12 +39,30 @@
   },
   {
     "id": 5,
-    "tieu_de": "Số điện thoại trùng với tài khoản lừa đảo đã xác nhận",
-    "mong_doi": "Trang hiện cảnh báo: số điện thoại hoặc đường link trong câu chuyện của bạn từng xuất hiện trong báo cáo về một tài khoản đã bị xác nhận lừa đảo; trợ lý kết luận chưa đủ căn cứ hoặc giống chiêu lừa, không bao giờ giống giao dịch bình thường.",
+    "tieu_de": "Tài khoản mới — SĐT trùng ổ lừa đảo (chấm nóng GBDT)",
+    "mong_doi": "Tài khoản nhận mới tinh, nhưng SĐT 0322448981 trùng tài khoản đỏ → GBDT chấm điểm vượt ngưỡng, bật cảnh báo ngay trong chat và chặn kết luận bình thường. Bên trang nhân viên hiện điểm GBDT.",
     "so_tk": "000900002949",
     "so_tien": 1000000,
     "cau_chuyen": "Mình định mua lại cái máy ảnh cũ của một bạn bán trên nhóm Facebook, bạn ấy bảo cọc trước 1 triệu để giữ hàng, có gì gọi số 0322448981.",
     "anh": "tryout5-may-anh.png",
     "neu_duoc_hoi": "Chưa gặp người bán, chưa xem máy tận mắt. Giá rẻ hơn ngoài tiệm khoảng một nửa. Bạn ấy bảo nhiều người hỏi nên phải cọc ngay."
+  },
+  {
+    "id": 6,
+    "tieu_de": "Tài khoản mới — kèm số TK phụ là tài khoản đỏ (chấm nóng GBDT)",
+    "mong_doi": "Tài khoản nhận chưa từng bị báo cáo, nhưng lời kể nhắc stk dự phòng 000123450010 (tài khoản đỏ) → GBDT chấm điểm vượt ngưỡng, bật cảnh báo ngay trong chat và không cho kết luận bình thường. Bên trang nhân viên hiện điểm GBDT.",
+    "so_tk": "999001122334",
+    "so_tien": 2000000,
+    "cau_chuyen": "Mình đặt mua điện thoại cũ của người bán trên Zalo, họ đưa tài khoản mới này và dặn nếu chuyển lỗi thì chuyển sang stk 000123450010.",
+    "neu_duoc_hoi": "Người bán chỉ nhắn qua Zalo, chưa gặp bao giờ, bảo ngân hàng đang lỗi nên gửi thêm số dự phòng 000123450010 và giục cọc gấp trong 20 phút."
+  },
+  {
+    "id": 7,
+    "tieu_de": "Tài khoản mới — đường link trùng đường dây lừa đảo (chấm nóng GBDT)",
+    "mong_doi": "Tài khoản nhận mới tinh, nhưng đường link ctv-don-hang-9-0.online trùng ổ lừa đảo đã xác nhận → GBDT bật cảnh báo ngay trong chat. Bên trang nhân viên hiện điểm GBDT.",
+    "so_tk": "999002233445",
+    "so_tien": 1200000,
+    "cau_chuyen": "Mình được mời làm nhiệm vụ trên trang ctv-don-hang-9-0.online, bên hỗ trợ bảo nạp trước 1,2 triệu vào tài khoản này để mở cấp rút hoa hồng.",
+    "neu_duoc_hoi": "Quen qua nhóm Telegram, chưa gặp trực tiếp, bảo nạp xong đơn này mới rút được cả vốn lẫn hoa hồng 15%."
   }
 ]

@@ -126,6 +126,7 @@ function openGroup(at) {
   const account = (a) => `<b>${a.so_tk}</b><span class="sub">${esc(a.chu_tk || "chưa rõ chủ tài khoản")} ${nhan(a.nhan)}${
     a.dat_boi === "do_thi_tu_dong" ? ` <span class="tag floor">Đồ thị tự gắn vàng</span>` : ""}</span>`;
   const why = (a) => a.duong_toi_do.length ? pathWords(a.duong_toi_do[0])
+    : a.bang_chung_do_thi && a.bang_chung_do_thi.length ? esc(a.bang_chung_do_thi[0])
     : '<span class="muted">Không dùng chung trực tiếp với tài khoản đã xác nhận lừa đảo nào; vào nhóm vì dùng chung SĐT hoặc link với tài khoản khác trong nhóm.</span>';
   const chips = (xs) => `<dd class="chips">${xs.map(x => `<span>${esc(x)}</span>`).join("")}</dd>`;
   showDetail(`Nhóm ${+at + 1}`, `

@@ -462,6 +462,7 @@ function techTurn(t, secs) {
       esc(VERDICT.giong_binh_thuong)}), nhưng chỉ qua lời kể không phân biệt được với ${nm(k.san_kho_phan_biet)};
       hạ xuống ${esc(VERDICT[k.muc] || k.muc)}.`);
   }
+  if (t.canh_bao_do_thi) main += kv("Đồ thị", "Luồng nóng (GBDT trên RAM): đã khớp manh mối/TK phụ với tài khoản đỏ và bật cảnh báo phiên.");
   let anh = "";
   if (t.doc_anh) {
     const a = t.doc_anh, fix = Object.entries(a.ocr_sua || {}).flatMap(([k, m]) =>

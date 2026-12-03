@@ -14,10 +14,10 @@ def test_tryouts_fit_the_demo_world(app_db):  # noqa: F811
     """Every try-out opens the chat for user1..3 as a new receiver would (none familiar, none already warned), its
     sample exists, and try-out 5's phone number is tied to a staff-confirmed account (the in-session graph warning)."""
     from app import seed
-    from e7.service import session_warning
+    from e7.service import extract_backup_accounts, extract_clues_from_text, session_warning
     app, db = app_db
     seed.seed(db)
-    assert [t["id"] for t in TRYOUTS] == [1, 2, 3, 4, 5]
+    assert [t["id"] for t in TRYOUTS] == [1, 2, 3, 4, 5, 6, 7]
     for u in ("user1", "user2", "user3"):
         c = login(app, u)
         for t in TRYOUTS:
@@ -28,9 +28,12 @@ def test_tryouts_fit_the_demo_world(app_db):  # noqa: F811
         assert t["cau_chuyen"] and t["tieu_de"] and t["mong_doi"]
         if t.get("anh"):
             assert (SAMPLES / t["anh"]).read_bytes()[:4] == b"\x89PNG"
-    five = TRYOUTS[4]
-    phone = next(w.strip(".,") for w in five["cau_chuyen"].split() if w.strip(".,").isdigit() and len(w.strip(".,")) == 10)
-    assert session_warning(db, five["so_tk"], [phone], [])
+    # Try-out 5 (shared phone), 6 (backup account tk_phu), 7 (shared scam domain) all fire GBDT session_warning
+    for idx in (4, 5, 6):
+        t = TRYOUTS[idx]
+        phones, domains = extract_clues_from_text(t["cau_chuyen"], exclude_account=t["so_tk"])
+        backups = extract_backup_accounts(t["cau_chuyen"], exclude_account=t["so_tk"], exclude_phones=phones)
+        assert session_warning(db, t["so_tk"], phones, domains, backups), t["id"]
 
 
 def test_turn_technical_details_carry_names_and_seconds_only(app_db, monkeypatch):  # noqa: F811

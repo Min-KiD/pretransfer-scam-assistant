@@ -14,10 +14,11 @@ langchain-core==1.8.5
 langchain-google-genai==4.5.3
 langchain-openai==1.8.5
 langchain-anthropic==1.7.13
-# account graph (EXPERIMENTS.md, M4; e7/): the app's clue index and the staff view's ranking and grouping
+# account graph (multi-relation PPR, Louvain, and single GBDT risk scorer)
 networkx==3.7
 numpy==2.5.5
 scipy==1.18.1
+scikit-learn==1.9.1
 # tests (the app image installs the lock, so it carries pytest too)
 pytest==9.2.0
 # HTTP client: the app (OCR cross-check, Jev, /healthz), the watcher, and the tests' FastAPI TestClient

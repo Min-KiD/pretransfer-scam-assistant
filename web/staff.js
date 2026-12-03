@@ -14,6 +14,7 @@ const nut = (n) => n ? esc(NUT[n] || n) : "Chưa chọn";
 const nhan = (n) => `<span class="tag ${esc(n)}">${esc(NHAN[n] || n)}</span>`;
 const money = (v) => v == null ? "-" : `${String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")} đ`;
 const time = (t) => new Date(t * 1000).toLocaleString("vi-VN");
+const gbdtScore = (v) => v == null ? "-" : (Number(v) >= 0.5 ? `<b style="color:var(--red)">${Number(v).toFixed(4)}</b>` : Number(v).toFixed(4));
 let NAMES = {};
 // The account-graph floor lowered an ordinary guess to "chưa đủ căn cứ": say so, with the chat model's own guess.
 const floor = (on, g) => on ? `<br><span class="tag floor">Hạ do cảnh báo đồ thị</span> <small class="muted">Lời đoán gốc: ${
@@ -123,6 +124,7 @@ async function openReport(id, over = false) {
       <dt>Người dùng bấm</dt><dd><b>${nut(r.nut)}</b></dd>
       <dt>Số tiền</dt><dd>${money(n.so_tien)}</dd>
       <dt>Tài khoản</dt><dd>${esc(r.ho_so.cau.join(" "))}</dd>
+      <dt>Điểm GBDT</dt><dd>${r.diem_do_thi == null ? "chưa có" : gbdtScore(r.diem_do_thi)}</dd>
       <dt>Điểm tham khảo (Jev)</dt><dd>${r.jev_diem == null ? "chưa có" : `${r.jev_diem.toFixed(2)}; Jev chọn: ${esc(names[r.jev_chon] || r.jev_chon)} (${(100 * r.jev_p).toFixed(0)}%), ${esc(r.jev_model)}`}</dd>
     </dl>
     <h3>Bảng câu chuyện</h3>${rows ? `<table><tr><th>Trường</th><th>Giá trị</th><th>Nguồn</th></tr>${rows}</table>`

@@ -17,9 +17,9 @@
   <section class="card fill" id="cho-duyet">
     <h2>Chờ nhân viên quyết định</h2>
     <details class="about"><summary>Hai nhóm tài khoản này là gì</summary>
-    <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: dùng chung trực tiếp một số điện thoại
-      hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên duyệt
-      hoặc gỡ.</p>
+    <p class="muted"><b>Tài khoản đồ thị gắn vàng, chờ nhân viên quyết định</b>: có liên kết trực tiếp với tài khoản đỏ
+      (qua SĐT, link, số TK phụ hoặc dòng tiền) trong báo cáo của ít nhất 2 khách khác nhau. Nằm ở đây đến khi nhân viên
+      duyệt hoặc gỡ.</p>
     <p class="muted"><b>Tài khoản vàng nhạt (mới 1 khách có kết luận "giống chiêu lừa")</b>: khách đó thấy câu nhắc
       riêng; khách khác thấy một lời nhắc nhẹ, không có băng vàng (tắt bằng LIGHT_YELLOW_OTHERS=khong). Khách thứ hai thì
       tài khoản chuyển vàng cho mọi người. Gỡ thì xoá số đếm, xoá lời nhắc và không tự gắn vàng lại.</p>
@@ -62,9 +62,9 @@ const reportsOf = (so_tk) => BY_TK[so_tk] || [];
 // Each queue with only the columns it has: the tab says why an account is there, so a row carries the account (holder
 // and label under it), its numbers and the two decisions.
 const QUEUES = {
-  "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm đồ thị", "Báo cáo"],
-    cells: (a) => [a.diem_do_thi, reportsOf(a.so_tk).length], empty: "Không có tài khoản nào chờ.",
-    note: "Dùng chung trực tiếp một SĐT hoặc link hiếm với tài khoản đã xác nhận lừa đảo, trong báo cáo của ít nhất 2 khách khác nhau."},
+  "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm GBDT", "Báo cáo"],
+    cells: (a) => [gbdtScore(a.diem_do_thi), reportsOf(a.so_tk).length], empty: "Không có tài khoản nào chờ.",
+    note: "Có liên kết trực tiếp với tài khoản đã xác nhận lừa đảo (qua SĐT, link, số TK phụ hoặc dòng tiền), trong báo cáo của ít nhất 2 khách khác nhau."},
   "vang-nhat": {items: () => R.cho_duyet_vang_nhat, key: "l", heads: ['Khách kết luận "giống chiêu lừa"', "Báo cáo"],
     cells: (a) => [a.so_khach, reportsOf(a.so_tk).length], empty: "Không có tài khoản nào.",
     note: 'Mới 1 khách có kết luận "giống chiêu lừa". Khách thứ hai thì tài khoản chuyển vàng cho mọi người.'},
@@ -123,14 +123,13 @@ async function openAccount(k) {
   if (!ho_so && reps.length) ho_so = (await call(`/staff/reports/${reps[0].id}`).catch(() => ({}))).ho_so;
   showDetail(`Tài khoản ${so_tk} - ${a.chu_tk || "chưa rõ chủ tài khoản"}`, `
     <dl class="fact-rows">
-      <dt>Nhãn</dt><dd>${nhan(a.nhan)} ${graph ? `<span class="muted">[đồ thị gắn vàng, điểm ${a.diem_do_thi}]</span>` : ""}</dd>
+      <dt>Nhãn</dt><dd>${nhan(a.nhan)}${graph ? ` <span class="muted">[đồ thị gắn vàng]</span>` : ""}</dd>
+      ${graph ? `<dt>Điểm GBDT</dt><dd>${gbdtScore(a.diem_do_thi)}</dd>` : ""}
       ${ho_so ? `<dt>Tài khoản</dt><dd>${esc(ho_so.cau.join(" "))}</dd>` : ""}
-      <dt>Vì sao ở đây</dt><dd>${graph ? "dùng chung trực tiếp một số điện thoại hoặc link hiếm với tài khoản đỏ, trong báo cáo của ít nhất 2 khách khác nhau."
-        : esc(a.ly_do)}</dd>
+      ${!graph ? `<dt>Vì sao ở đây</dt><dd>${esc(a.ly_do)}</dd>` : ""}
       ${!graph && a.khach.length ? `<dt>Khách</dt><dd>${a.khach.map(esc).join(", ")}</dd>` : ""}
       ${graph && a.sdt.length ? `<dt>SĐT</dt><dd>${a.sdt.map(esc).join(", ")}</dd>` : ""}${graph && a.link.length ? `<dt>Link</dt><dd>${a.link.map(esc).join(", ")}</dd>` : ""}
     </dl>
-    ${graph && a.bang_chung_do_thi.length ? `<h3>Bằng chứng</h3><ul>${a.bang_chung_do_thi.map(s => `<li><small>${esc(s)}</small></li>`).join("")}</ul>` : ""}
     <h3>Báo cáo về tài khoản này</h3>${reportTable(reps)}
     <div class="actions-row">${labelButtons(so_tk)}</div>`);
 }
