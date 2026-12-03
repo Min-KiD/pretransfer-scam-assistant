@@ -67,7 +67,7 @@ const reportsOf = (so_tk) => BY_TK[so_tk] || [];
 const QUEUES = {
   "do-thi": {items: () => R.cho_duyet_tu_do_thi, key: "g", heads: ["Điểm gần TK lừa đảo", "Báo cáo"],
     cells: (a) => [gbdtScore(a.diem_do_thi), reportsOf(a.so_tk).length], empty: "Không có tài khoản nào chờ.",
-    note: "Có liên kết trực tiếp với tài khoản đã xác nhận lừa đảo (qua SĐT, link, số TK phụ hoặc dòng tiền), trong báo cáo của ít nhất 2 khách khác nhau."},
+    note: "Có liên kết trực tiếp với tài khoản đã xác nhận lừa đảo (qua SĐT, link hoặc số TK phụ), trong báo cáo của ít nhất 2 khách khác nhau."},
   "vang-nhat": {items: () => R.cho_duyet_vang_nhat, key: "l", heads: ['Khách kết luận "giống chiêu lừa"', "Báo cáo"],
     cells: (a) => [a.so_khach, reportsOf(a.so_tk).length], empty: "Không có tài khoản nào.",
     note: 'Mới 1 khách có kết luận "giống chiêu lừa". Khách thứ hai thì tài khoản chuyển vàng cho mọi người.'},

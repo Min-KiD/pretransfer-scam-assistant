@@ -8,11 +8,12 @@
 
 Safety rules preserved:
 - Only staff make an account red (`da_xac_nhan`). The graph alone raises an account at most to yellow (`do_thi_tu_dong`).
-- A session warning writes no label and no report (`session_warning_holds`: a link to a confirmed account in this session and the
-  trained score at the stored session threshold).
+- A session warning writes no label and no report (`session_warning_holds`: a link to a confirmed account in this
+  session and the trained score at the stored session threshold).
 - Persistent graph yellow requires saved reports from at least 2 distinct customers (`ONE_STEP.min_sessions`) and
-  either the one-step rule (`one_step.qualifies`) or a saved backup account that is a confirmed one with the trained
-  score over the promote threshold. Money flow (transfers, shared receivers) never promotes an account.
+  either the one-step rule (`one_step.qualifies`) or a backup-account edge straight to a confirmed account (either
+  account named the other in a saved report) with `ppr_backup >= 0.18` and the trained score over the promote
+  threshold. Money flow (transfers, shared receivers) never promotes an account.
   `quen` and staff-cleared (`nhan_vien_go`) accounts are never touched.
 - Known abuses of the one-step path (pinned by `tests/test_m4.py::test_persistent_yellow_needs_saved_reports_of_two_
   customers` and `tests/test_one_step.py::test_dilution_by_saved_reports_of_one_login`; no rule was changed): two logins
@@ -399,7 +400,8 @@ def _qualifies_persistent(
 
 
 def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = None) -> list[str]:
-    """After a saved report or staff confirmation: load the graph again (when `seed_accounts` is given) and promote newly qualifying unlabelled accounts to graph yellow (`do_thi_tu_dong`)."""
+    """After a saved report or staff confirmation: load the graph again (when `seed_accounts` is given) and promote
+    newly qualifying unlabelled accounts to graph yellow (`do_thi_tu_dong`)."""
     accounts = db.accounts()
     red = _red(accounts)
     rt = runtime(db)
@@ -417,8 +419,9 @@ def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = N
         else:
             candidates = []
     else:
-        rt.ensure_synced(build_clusters=False)
-        candidates = sorted(set(rt.graph.report_rows.keys()) | set(rt.graph.node_scores.keys()))
+        with rt.lock:
+            rt.ensure_synced(build_clusters=False)
+            candidates = sorted(set(rt.graph.report_rows.keys()) | set(rt.graph.node_scores.keys()))
 
     if not red:
         return []
@@ -461,7 +464,7 @@ def promote_related_accounts(db: Any, *, seed_accounts: Iterable[str] | None = N
 
 
 def reconcile_auto_yellow_accounts(db: Any, *, seed_accounts: Iterable[str] | None = None) -> list[str]:
-    """After staff remove a red label: recompute affected BFS neighborhood and recall every graph yellow that
+    """After staff remove a red label: score the accounts around it again and recall every graph yellow that
     no longer qualifies."""
     accounts = db.accounts()
     autos = [a["so_tk"] for a in accounts if is_graph_yellow(a)]

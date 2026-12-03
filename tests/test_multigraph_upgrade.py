@@ -420,6 +420,41 @@ def test_the_app_starts_when_the_first_graph_load_fails(app_client, monkeypatch)
         assert c.get("/healthz").status_code == 200
 
 
+def test_a_graph_failure_on_a_request_never_fails_the_customer(app_client, monkeypatch):
+    import app.main
+
+    def boom(*a, **k):
+        raise RuntimeError("graph is down")
+
+    monkeypatch.setattr(app.main, "session_warning", boom)
+    monkeypatch.setattr(app.main, "promote_related_accounts", boom)
+    client, db = app_client
+    r = client.post("/sessions", json={"so_tk": "999007788990", "so_tien": 500_000, "tin_mo_dau": f"shop dặn stk {RED}"})
+    assert r.status_code == 200 and r.json()["canh_bao_do_thi"] is False
+    t = client.post(f"/sessions/{r.json()['session_id']}/messages", data={"text": "đúng rồi"})
+    assert t.status_code == 200 and t.json()["done"] is True  # the report is saved although the update fails
+    assert [x for x in db.report_clues() if x["so_tk"] == "999007788990"]
+
+
+def test_a_runtime_that_cannot_be_built_never_fails_the_customer(app_client, monkeypatch):
+    """`runtime(db)` builds the scorer (the model load) and the graph; when that raises on a request, the customer's
+    check and its report still go through, without a graph warning."""
+    import e7.service as service
+
+    def no_runtime(db):
+        raise RuntimeError("model load failed")
+
+    client, db = app_client
+    real_runtime = service.runtime
+    monkeypatch.setattr(service, "runtime", no_runtime)
+    r = client.post("/sessions", json={"so_tk": "999007788991", "so_tien": 500_000, "tin_mo_dau": f"shop dặn stk {RED}"})
+    assert r.status_code == 200 and r.json()["canh_bao_do_thi"] is False
+    t = client.post(f"/sessions/{r.json()['session_id']}/messages", data={"text": "đúng rồi"})
+    assert t.status_code == 200 and t.json()["done"] is True
+    assert [x for x in db.report_clues() if x["so_tk"] == "999007788991"]
+    monkeypatch.setattr(service, "runtime", real_runtime)  # the fixture's teardown stops the real runtime
+
+
 def test_a_score_does_not_depend_on_the_order_of_changes(app_client):
     """The incremental update is the full rebuild: scores after several single changes equal those of one rebuild."""
     client, db = app_client

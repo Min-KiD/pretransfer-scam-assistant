@@ -325,9 +325,14 @@ def _session_clues(so_tk: str, state: dict, texts: list[str]) -> tuple[list[str]
 
 
 def _graph_warning(so_tk: str, state: dict, texts: list[str]) -> bool:
-    """Graph warning for this session only: one live row scored in RAM; the warning writes nothing."""
+    """Graph warning for this session only: one live row scored in RAM; the warning writes no label and no report.
+    A failure of the graph never fails the customer's request: it is logged and there is no graph warning."""
     phones, domains, backups = _session_clues(so_tk, state, texts)
-    warn = session_warning(db, so_tk, phones, domains, backups)
+    try:
+        warn = session_warning(db, so_tk, phones, domains, backups)
+    except Exception:
+        logging.getLogger("uvicorn.error").warning("graph: the session warning failed; none shown", exc_info=True)
+        return False
     if warn:
         state["do_thi_da_canh_bao"] = True
     return warn
@@ -507,7 +512,10 @@ def _save_report(sid: str, so_tk: str, so_tien, state: dict) -> int | None:
     )
     if c["muc"] == "giong_chieu_lua":
         apply_report_label(db, so_tk)  # yellow for everyone from 2 different customers; 1: light yellow (U2)
-    promote_related_accounts(db, seed_accounts=[so_tk, *backups])  # local BFS 2-3 hop incremental update
+    try:
+        promote_related_accounts(db, seed_accounts=[so_tk, *backups])  # loads the graph again, may promote to yellow
+    except Exception:
+        logging.getLogger("uvicorn.error").warning("graph: the update after a saved report failed", exc_info=True)
     if jev.enabled():  # the staff queue's score, in the background: the customer already has the answer
         jev.submit(state, SCEN, lambda fields: db.set_jev(rid, **fields))
     return rid

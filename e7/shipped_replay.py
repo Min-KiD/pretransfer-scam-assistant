@@ -2,8 +2,10 @@
 
     python -m e7.shipped_replay [--data-dir data/E7] [--transfers-dir data/E7T] [--out results/graph_scorer/replay.jsonl]
 
-Needs the three presets of `e7/train_gbdt.py::EVAL_PRESETS` (`python -m e7.gen_graph --preset base
-s2_high_heterophily holdout_mixed`, then `python -m e7.gen_transfers`; `ensure_datasets` writes them when missing).
+Needs the three presets of `e7/train_gbdt.py::EVAL_PRESETS` (`python -m e7.gen_graph --preset base s2_high_heterophily`, then `python -m e7.gen_graph --preset holdout_mixed
+--seed 20261127`, then `python -m e7.gen_transfers`; `ensure_datasets` writes missing presets with seed 20261127). The
+tracked rows use seed 20261127 for `holdout_mixed`; the preset's own seed in `gen_graph.SEEDS`, 20261203, gives a
+different draw and different `holdout_mixed` figures.
 
 Every session of days 71 to 90 is taken at the graph state it was scored in, the one `e7/train_gbdt.py::
 build_temporal_snapshots` builds (staff labels of day k apply from day k+1, a session sees only the reports and

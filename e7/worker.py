@@ -289,11 +289,12 @@ class GraphRuntime:
         return self.db.graph_node_score(so_tk)
 
     def on_report_saved(self, so_tk: str, *, now_ts: float | None = None) -> dict[str, dict[str, Any]]:
-        """Incremental BFS update right after a report is saved; cluster refresh goes to background queue."""
+        """Load the graph again right after a report is saved and score the accounts around it; the clusters refresh
+        in the background."""
         now = time.time() if now_ts is None else now_ts
         so_tk = normalise_account(so_tk)
         with self.lock:
-            # Reload new report(s) cleanly and run local BFS neighborhood scoring
+            # Reload everything, then score the accounts around the seeds
             self.ensure_synced(build_clusters=False)
             updated = self._recompute_neighborhood_locked([so_tk], now)
             self._watermark = self.db.graph_watermark()
@@ -308,7 +309,8 @@ class GraphRuntime:
         *,
         now_ts: float | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """Incremental BFS update when staff confirm (red) or clear an account; cluster refresh goes to background."""
+        """Load the graph again when staff confirm (red) or clear an account and score the accounts around it; the
+        clusters refresh in the background."""
         now = time.time() if now_ts is None else now_ts
         so_tk = normalise_account(so_tk)
         with self.lock:

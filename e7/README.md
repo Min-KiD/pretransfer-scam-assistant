@@ -35,6 +35,12 @@ on a laptop CPU.
    python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed
    ```
 
+   For the M5 training and replay the holdout preset needs the seed `ensure_datasets` uses, 20261127, which differs from
+   the preset's own seed (20261203, used by M4 and U2): run the first command with `--preset base s2_high_heterophily`
+   and then `python -m e7.gen_graph --preset holdout_mixed --seed 20261127`, and run step 2 after it. Steps 3 and 4
+   (the byte-for-byte results of M4 and U3) need the preset's own seed: write `holdout_mixed` again with the plain
+   command before them.
+
    Writes `data/E7/<preset>/` (`accounts`, `entities`, `reports`, `label_events`, `staff_calendar` as JSONL,
    `public_entities.json`, `graph_manifest.json` with the seed and a sha256 per file, `sample_preview.json`). Each
    preset has its own seed (`SEEDS` in `gen_graph.py`); `--seed` and `--out` override it for one preset. The other

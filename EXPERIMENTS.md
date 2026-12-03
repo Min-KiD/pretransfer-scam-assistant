@@ -984,9 +984,8 @@ The change of the session rule was decided by the product owner on 3 Dec after r
 - **Staff pages:** "Nhóm liên quan" groups accounts by weighted multi-layer Louvain over all four kinds of edge, and
   each account in a group carries its shortest path to a confirmed account (`duong_toi_do`).
 - **Start-up and locking:** if the first load of the graph fails at start-up, the log says so and the app starts with an
-  empty graph (`tests/test_multigraph_upgrade.py::test_the_app_starts_when_the_first_graph_load_fails`). Every read of
-  the graph by a warning or a promotion happens inside the runtime's lock, and the database lock is always taken
-  after it; 20 resets with the worker busy all return (`tests/test_runtime_limits.py`).
+  empty graph (`tests/test_multigraph_upgrade.py::test_the_app_starts_when_the_first_graph_load_fails`). The session warning, the promotion after a saved report and the recall after a staff decision read the graph inside
+  the runtime's lock (or from a snapshot taken in it), and the database lock is always taken after the runtime's; 20 resets with the worker busy all return (`tests/test_runtime_limits.py`).
 - **Customers** get a boolean and fixed sentences only. If the artifact is missing, unreadable or fails on a
   prediction, the log says so and a fixed formula runs under its own name and thresholds
   (`fallback-monotonic-v1`, 0.45 and 0.50); the staff view shows that name, never the trained model's.
@@ -1063,9 +1062,15 @@ ordinary sessions on all three presets and about the same number of scam session
   19 digits after those words is kept, and the customer's own account is known only for the three demo logins, so for
   any other login it is not excluded.
 
-Run / report: `python -m e7.gen_graph --preset base s2_high_heterophily holdout_mixed`, `python -m e7.gen_transfers`,
-`python -m e7.train_gbdt`, then `python -m e7.shipped_replay` ([`e7/README.md`](e7/README.md), steps 1, 2, 6 and 7).
+Run / report: `python -m e7.gen_graph --preset base s2_high_heterophily`, `python -m e7.gen_graph --preset holdout_mixed
+--seed 20261127`, `python -m e7.gen_transfers`, `python -m e7.train_gbdt`, then `python -m e7.shipped_replay` ([`e7/README.md`](e7/README.md), steps 1, 2, 6 and 7).
 Training and the replay take about 2 minutes each on a laptop CPU with `OMP_NUM_THREADS=1`.
+
+The seed matters for one preset. M5 (training and replay) uses seed 20261127 for all three presets, which is what
+`ensure_datasets` writes. M4 and U2 used the preset's own seed in `e7/gen_graph.py`, 20261203, for `holdout_mixed`. So the
+`holdout_mixed` sessions of M5 are another draw of that preset than the ones of M4, and the two holdout rows are not the
+same sessions. Run with the preset's own seed (plain `--preset holdout_mixed`), a separate rerun of the commands gave 88.77 / 1.08 for
+"label or one-step" and 88.98 / 0.77 for "label or shipped" on that draw. That rerun is not in the tracked file.
 
 What this does not show: real-world recall; behaviour on rings that use one phone per account; how often customers
 type a backup account in a chat.
@@ -1142,7 +1147,7 @@ tracked file byte for byte. In the first file every report time was a day count 
 409 world reports dated up to 69 days after the load); a hand check of the staff page on 2 Dec found that a staff
 clear left 21 of the 24 light-yellow accounts in the list. The file now has the true report and opening times; the
 accounts, transfers and examples are the ones first chosen (`app/build_world.py` says how), and a fresh seed gives
-the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (in one run on 3 Dec: 106 in the engine, 19 with 2 or more accounts on the page and 86 single accounts hidden), not 124: the groups are now built over all four kinds of edge. The Louvain seed is fixed, yet the count was 105, 106 or 107 between runs and the cause is not found, so quote it as about 105.
+the same 22 red, 1 graph-yellow, 11 report-yellow and 24 light-yellow accounts and 124 staff clusters as before. On 3 Dec, with the trained scorer in the app, a fresh seed gave the same 22 red, 1 graph-yellow and 11 report-yellow accounts, and 105 to 107 staff clusters (in one run on 3 Dec: 106 in the engine, 19 with 2 or more accounts on the page and 86 single accounts hidden), not 124: the groups are now built over all four kinds of edge. The Louvain seed is fixed, yet the count was 105, 106 or 107 between runs and the cause is not found.
 
 **Graph floor.** (Measured in U3 with the M4 session rule; not measured again under M5, so these counts say nothing about the trained scorer's warnings.) When the graph warning holds for a session, an ordinary guess ends "not enough evidence" with a
 fixed sentence (`core/session.py`, `tests/test_graph_floor.py`). Replayed on days 71-90 with the two-customer rule:
@@ -1204,7 +1209,7 @@ were deleted. Try-out 6 names the backup account 000123450010 in the story; try-
 No run ended "looks ordinary". The wording of try-outs 5 to 7 was changed on 3 Dec to plain words; the stories of 5 and 7
 are as before, and the story of 6 now says "tài khoản dự phòng" and not "stk".
 
-Try-out 4 was not rerun in the three runs of 3 Dec. In one other check on 3 Dec on the fallback chat chain it ended "giống chiêu lừa" after one answer. `core/` was unchanged, so this is the fallback model's variance and is possible on any tip: "not enough evidence" for try-out 4 holds for the runs listed above, not for every chain.
+Try-out 4 was not rerun in the three runs of 3 Dec. In one other check on 3 Dec on the fallback chat chain it ended "giống chiêu lừa" after one answer. The chat prompts and the decision code of `core/` are the same as in the 2 Dec runs; only two fixed sentences shown to the customer in the graph floors changed, and they do not enter the chat. So this is most likely the fallback model's variance, and it is possible on any build: "not enough evidence" for try-out 4 holds for the runs listed above, not for every chain.
 
 What this does not show: three runs of seven stories are a smoke test; the runs of 3 Dec used a different chat model from
 the runs of 2 Dec.

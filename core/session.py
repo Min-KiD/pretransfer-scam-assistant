@@ -57,8 +57,8 @@ GRAPH_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình t
                     "khoản phụ trong câu chuyện của bạn có liên quan tới một tài khoản đã bị xác nhận lừa đảo, nên "
                     "bạn hãy kiểm tra thêm trước khi chuyển.")
 GRAPH_YELLOW_FLOOR_TEXT = ("Câu chuyện của bạn giống một giao dịch bình thường, nhưng tài khoản này có liên quan tới một "
-                           "tài khoản đã bị xác nhận lừa đảo (dùng chung số điện thoại, đường link hoặc tài khoản "
-                           "phụ), nên bạn hãy kiểm tra thêm trước khi chuyển.")
+                           "tài khoản đã bị xác nhận lừa đảo qua số điện thoại, đường link hoặc tài khoản phụ, nên "
+                           "bạn hãy kiểm tra thêm trước khi chuyển.")
 GRAPH_FLOOR_ACCOUNT = "tai_khoan"
 # The look-alike floor: an ordinary guess of a scenario with kho_phan_biet_voi (its file: from the story alone it
 # cannot be told apart from that scam scenario, and the expected conclusion is chưa đủ căn cứ) ends chua_du_can_cu
