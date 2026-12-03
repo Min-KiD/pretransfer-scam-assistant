@@ -342,8 +342,11 @@ def test_every_file_the_app_needs_at_run_time_goes_into_the_image(tmp_path):
         p = Path(f).resolve()
         if p.is_relative_to(ROOT) and "site-packages" not in p.parts:
             need.add(p)
+    from e7.scorer import DEFAULT_MODEL_PATH  # the trained graph model is loaded at run time, not imported
+    need.add(Path(DEFAULT_MODEL_PATH))
     rels = sorted(p.resolve().relative_to(ROOT).as_posix() for p in need)
     assert "web/staff.js" in rels and "core/session.py" in rels  # the scan found the pages' script and the modules
+    assert {"e7/multigraph.py", "e7/scorer.py", "e7/worker.py", "e7/artifacts/graph_gbdt.joblib"} <= set(rels)
     assert [r for r in rels if not (ROOT / r).is_file()] == []
     assert [r for r in rels if not lets_in(r)] == []
     for src in re.findall(r"^COPY\s+(\S+)\s+\S+\s*$", (ROOT / "Dockerfile").read_text(), re.M):
